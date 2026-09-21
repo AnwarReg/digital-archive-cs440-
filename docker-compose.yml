@@ -1,0 +1,22 @@
+# Local development database only. Use dummy data here (SRS DC-2); real archive data never goes in it.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: archive
+      POSTGRES_PASSWORD: archive
+      POSTGRES_DB: archive
+    ports:
+      # Host port 5433 avoids clashing with a locally installed Postgres on 5432.
+      # Binding to 127.0.0.1 keeps the database off your Wi-Fi network.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U archive -d archive"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  pgdata:
