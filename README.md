@@ -69,6 +69,77 @@ uvicorn app.main:app --reload --port 5001
 
 Run backend tests with `pytest` (from `backend/`, database running). Tests use a separate `archive_test` database that is created automatically, and every test is rolled back afterwards, so tests never touch your dev data. Use the `client` fixture for API tests and `db_session` for direct database access (see `tests/conftest.py`). Stop the database with `docker compose down`. Your data is kept in a Docker volume; `docker compose down -v` deletes it.
 
+## Data model
+
+The planned schema. Only `documents` exists so far; the other tables are planned and may change as we learn more about the client's data.
+
+```mermaid
+erDiagram
+    locations |o--o{ documents : "is the place of"
+    locations ||--o{ location_images : "has photos"
+    documents ||--o{ document_pages : "has pages"
+
+    documents {
+        int id PK
+        string reference "indexed, NOT unique"
+        string author "indexed"
+        string subject "indexed"
+        string description
+        int year_from "indexed"
+        int year_to "must be >= year_from"
+        int location_id FK "planned, optional"
+        timestamptz created_at "set by the database"
+        timestamptz updated_at "set by the database"
+        string updated_by "email of last editor, set once auth exists"
+        timestamptz deleted_at "soft delete, empty = live"
+    }
+
+    locations {
+        int id PK
+        string name
+        string description
+        float latitude "optional, for the map view"
+        float longitude "optional, for the map view"
+        timestamptz created_at
+        timestamptz updated_at
+        string updated_by
+        timestamptz deleted_at
+    }
+
+    document_pages {
+        int id PK
+        int document_id FK
+        int page_number "unique per document"
+        string file_key "path in file storage, not the image itself"
+        timestamptz created_at
+    }
+
+    location_images {
+        int id PK
+        int location_id FK
+        string file_key "path in file storage"
+        string caption
+        timestamptz created_at
+    }
+```
+
+| Table | Status | Notes |
+|---|---|---|
+| `documents` | Built | One archival item (a letter, a ledger...). No title: the client's metadata doesn't have one. A document needs at least a `reference` or a `description`. |
+| `locations` | Planned | A place related to documents. Adds the optional `documents.location_id` foreign key. |
+| `document_pages` | Planned | One row per scanned page. Text extracted from a page (SRS 5.2.3) will also be stored here. |
+| `location_images` | Planned | Photos of a location. |
+
+**Relationships and delete rules**
+
+- A document has **zero or one** location; a location has many documents. The foreign key lives on the "many" side (`documents.location_id`).
+- Deleting a **location** keeps its documents (`location_id` is set to empty) and deletes its photos.
+- Deleting a **document** deletes its pages.
+- Documents and locations are normally **soft-deleted** (`deleted_at` is set) so nothing is lost by accident.
+- Image files are never stored in the database, only their `file_key` (SRS 5.1).
+
+**Later, when the features that need them are built:** users / allowlist (auth), keywords and categories (search and browse, SRS 2.2), related documents (SRS 3.5), and text-extraction jobs (SRS 5.2.3).
+
 ## Changing the database schema
 
 1. Edit or add models in `backend/app/models/`. A new model file must be imported in `app/models/__init__.py`, or Alembic won't see it.
