@@ -11,6 +11,23 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # Same setup as docker-compose.yml; tests create their own archive_test database in it.
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_USER: archive
+          POSTGRES_PASSWORD: archive
+          POSTGRES_DB: archive
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U archive -d archive"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgresql+psycopg://archive:archive@localhost:5433/archive
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

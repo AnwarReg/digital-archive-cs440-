@@ -66,7 +66,7 @@ alembic upgrade head             # apply migrations your teammates merged
 uvicorn app.main:app --reload --port 5001
 ```
 
-Run backend tests with `pytest` (from `backend/`). Stop the database with `docker compose down`. Your data is kept in a Docker volume; `docker compose down -v` deletes it.
+Run backend tests with `pytest` (from `backend/`, database running). Tests use a separate `archive_test` database that is created automatically, and every test is rolled back afterwards, so tests never touch your dev data. Use the `client` fixture for API tests and `db_session` for direct database access (see `tests/conftest.py`). Stop the database with `docker compose down`. Your data is kept in a Docker volume; `docker compose down -v` deletes it.
 
 ## Changing the database schema
 
