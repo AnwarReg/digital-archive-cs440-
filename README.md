@@ -147,6 +147,18 @@ erDiagram
 3. **Read the generated file in `alembic/versions/`**. Autogenerate misses some changes (e.g. renames look like drop + add).
 4. Apply it: `alembic upgrade head`
 5. Commit the model change and the migration together.
+6. If tables or relationships changed, update the [Data model](#data-model) diagram in the same pull request.
+
+**Before merging a pull request that has a migration**, pull the latest `main` into your branch and run `alembic heads`. If it prints **more than one** revision, a teammate's migration was merged first and both now claim to come next. Fix it by rebuilding yours on top of theirs:
+
+```bash
+alembic downgrade -1          # undo your migration in your local database
+# delete your migration file from alembic/versions/
+alembic upgrade head          # apply the teammate's migration
+alembic revision --autogenerate -m "your message"   # regenerate yours, now after theirs
+```
+
+Never edit a migration that is already on `main`; teammates' databases have already applied it. Write a new migration instead.
 
 ## Git workflow
 

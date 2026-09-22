@@ -6,6 +6,14 @@
 # Secrets
 .env
 
+# Real archive data must never be committed (SRS DC-2, REQ-3.9).
+# Keep any local files in data/ at the repo root: git ignores that folder entirely.
+/data/
+*.dump
+*.backup
+*.tif
+*.tiff
+
 # Python
 .venv/
 __pycache__/
