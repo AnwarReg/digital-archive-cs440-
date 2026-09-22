@@ -1,0 +1,32 @@
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, DateTime, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+class Document(Base):
+    """One archival item (e.g. a letter or a ledger), described by its metadata."""
+
+    __tablename__ = "documents"
+    __table_args__ = (
+        CheckConstraint("year_to >= year_from", name="year_range"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    reference: Mapped[str | None] = mapped_column(index=True)
+    author: Mapped[str | None] = mapped_column(index=True)
+    subject: Mapped[str | None] = mapped_column(index=True)
+    description: Mapped[str | None]
+    year_from: Mapped[int | None] = mapped_column(index=True)
+    year_to: Mapped[int | None]
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    updated_by: Mapped[str | None]
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

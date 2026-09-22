@@ -5,9 +5,10 @@ React (Vite) frontend, FastAPI backend, PostgreSQL database.
 ```
 frontend/            React app (Vite)               http://localhost:5173
 backend/             FastAPI                        http://localhost:5001  (API docs: /docs)
-  app/main.py        app entry point, mounts routes under /api
-  app/routes.py      API endpoints
-  app/models.py      SQLAlchemy models
+  app/main.py        app entry point, mounts routers under /api
+  app/routers/       API endpoints, one file per resource (documents.py, health.py)
+  app/schemas/       Pydantic schemas: the JSON shapes the API accepts and returns
+  app/models/        SQLAlchemy models, one file per table (import each in __init__.py)
   app/db.py          database engine, session, and get_db dependency
   app/config.py      settings loaded from backend/.env
   alembic/           database migrations
@@ -66,11 +67,11 @@ alembic upgrade head             # apply migrations your teammates merged
 uvicorn app.main:app --reload --port 5001
 ```
 
-Run backend tests with `pytest` (from `backend/`). Stop the database with `docker compose down`. Your data is kept in a Docker volume; `docker compose down -v` deletes it.
+Run backend tests with `pytest` (from `backend/`, database running). Tests use a separate `archive_test` database that is created automatically, and every test is rolled back afterwards, so tests never touch your dev data. Use the `client` fixture for API tests and `db_session` for direct database access (see `tests/conftest.py`). Stop the database with `docker compose down`. Your data is kept in a Docker volume; `docker compose down -v` deletes it.
 
 ## Changing the database schema
 
-1. Edit models in `backend/app/models.py`.
+1. Edit or add models in `backend/app/models/`. A new model file must be imported in `app/models/__init__.py`, or Alembic won't see it.
 2. Generate a migration: `alembic revision --autogenerate -m "add documents table"`
 3. **Read the generated file in `alembic/versions/`**. Autogenerate misses some changes (e.g. renames look like drop + add).
 4. Apply it: `alembic upgrade head`
