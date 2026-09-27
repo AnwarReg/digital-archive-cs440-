@@ -47,10 +47,25 @@ function Thumbnail({ page }) {
   const [failed, setFailed] = useState(false)
   return failed || !page.thumbnail ? <div className={styles.thumbnail}>Image unavailable</div> : <img className={styles.thumbnail} loading="lazy" src={page.thumbnail} alt={`Thumbnail: ${page.reference}`} onError={() => setFailed(true)} />
 }
+function SuggestedPaths() {
+  const { data } = useArchive('getFilters', null)
+  const suggestions = ['location', 'subject'].flatMap(field =>
+    [...new Set((data?.[field] || []).filter(value => value.trim()))]
+      .slice(0, 2)
+      .map(value => ({ field, value })),
+  )
+  if (!suggestions.length) return null
+  return <div className={styles.suggested}>{suggestions.map(({ field, value }) =>
+    <a key={`${field}:${value}`} href={href({ view: 'browse', [field]: value })} aria-label={`Browse ${field}: ${value}`}>
+      {value}<span aria-hidden="true">↗</span>
+    </a>,
+  )}</div>
+}
+
 function Home({ route }) {
   return <>
     <section className={styles.hero}><div className={styles.heroCopy}><p className={styles.eyebrow}>DOCUMENTS · PLACES · HISTORIES</p><h1>Read the records.<br />Explore the history.</h1><p>A digital archive for researching the trans-Atlantic slave trade and colonial history through documents, handwritten records, and the places connected to them.</p><Search route={route} large /><p className={styles.hint}>Search across archival metadata and extracted handwritten text.</p></div><div className={styles.heroArt} aria-hidden="true"><span>TRANS-ATLANTIC SLAVE TRADE · A DIGITAL ARCHIVE</span></div></section>
-    <div className={styles.homeBody}><aside><p className={styles.eyebrow}>BEGIN YOUR RESEARCH</p><h2>Paths into the archive</h2><p>Start with a place or subject, or browse an archival file.</p><div className={styles.suggested}>{['Annamaboe', 'Cape Coast', 'Timber', 'Correspondence'].map(q => <a key={q} href={href({ view: 'browse', q })}>{q}<span aria-hidden="true">↗</span></a>)}</div></aside><section><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>EXPLORE THE COLLECTION</p><h2>Archival files</h2></div><a href={href({ view: 'browse' })}>Browse all pages →</a></div><FileCards /></section></div>
+    <div className={styles.homeBody}><aside><p className={styles.eyebrow}>BEGIN YOUR RESEARCH</p><h2>Paths into the archive</h2><p>Start with a place or subject, or browse an archival file.</p><SuggestedPaths /></aside><section><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>EXPLORE THE COLLECTION</p><h2>Archival files</h2></div><a href={href({ view: 'browse' })}>Browse all pages →</a></div><FileCards /></section></div>
     <section className={styles.contextBand}><p className={styles.eyebrow}>CONTEXT MATTERS</p><h2>Records of the past. Read with care.</h2><p>Archival records reflect the perspectives and power structures of their creators. This project places the scan alongside its extracted text, supporting careful reading and comparison with the source.</p><a href={href({ view: 'guide' })}>Research guide →</a></section>
   </>
 }
@@ -94,7 +109,7 @@ function ResearchGuide() {
     <p className={styles.lead}>Find a record, follow it to the page, and read it in context.</p>
     <h2>Search across records and text</h2>
     <p>Enter a place, subject, archive reference, or phrase. Search covers both descriptive metadata and available extracted text. Try alternate spellings when a term returns no results.</p>
-    <div className={styles.suggested}>{['Annamaboe', 'Cape Coast', 'Timber'].map(q => <a key={q} href={href({ view: 'browse', q })}>Search “{q}” →</a>)}</div>
+    <SuggestedPaths />
     <h2>Narrow your results</h2><p>Use the author, location, subject, archival file, and year filters, then select Apply filters. Clear individual filters to broaden your search. Each result identifies a page within its book and archival file.</p>
     <h2>Read the scan alongside the text</h2><p>Open a result to view its page image and metadata. Use the zoom controls to inspect handwriting, then drag or use arrow keys in the image panel to move around. Previous and Next stay within the same book.</p>
     <p>Search terms are highlighted in the extracted text. Machine recognition can misread handwriting or omit words, so check the scan before relying on a transcription. Pages awaiting transcription can still be found through their metadata.</p>
