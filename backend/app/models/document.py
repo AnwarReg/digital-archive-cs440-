@@ -1,6 +1,7 @@
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, func
+from sqlalchemy import CheckConstraint, DateTime, String, func
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -15,10 +16,13 @@ class Document(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    reference: Mapped[str | None] = mapped_column(index=True)
-    author: Mapped[str | None] = mapped_column(index=True)
-    subject: Mapped[str | None] = mapped_column(index=True)
-    description: Mapped[str | None]
+    reference: Mapped[str] = mapped_column(index=True)
+    authors: Mapped[list[str]] = mapped_column(
+        ARRAY(String), default=list, server_default="{}"
+    )
+    subjects: Mapped[list[str]] = mapped_column(
+        ARRAY(String), default=list, server_default="{}"
+    )
     year_from: Mapped[int | None] = mapped_column(index=True)
     year_to: Mapped[int | None]
 

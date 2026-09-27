@@ -24,21 +24,23 @@ def test_only_year_from_is_accepted():
 
 
 def test_empty_document_is_rejected():
-    with pytest.raises(ValidationError, match="reference or a description"):
+    with pytest.raises(ValidationError):
         DocumentCreate()
 
 
-def test_description_alone_is_enough():
-    DocumentCreate(description="Letter about a land sale")
+def test_missing_reference_is_rejected():
+    with pytest.raises(ValidationError):
+        DocumentCreate(year_from=1850)
 
 
 def test_whitespace_is_stripped():
-    doc = DocumentCreate(reference="MS-1", author="  Smith ")
-    assert doc.author == "Smith"
+    doc = DocumentCreate(reference="  MS-1  ", authors=["  Smith "])
+    assert doc.reference == "MS-1"
+    assert doc.authors == ["Smith"]
 
 
 def test_blank_strings_count_as_missing():
-    doc = DocumentCreate(reference="MS-1", author="   ")
-    assert doc.author is None
-    with pytest.raises(ValidationError, match="reference or a description"):
-        DocumentCreate(reference="   ", description="")
+    doc = DocumentCreate(reference="MS-1", authors=["   "])
+    assert doc.authors == []
+    with pytest.raises(ValidationError, match="reference cannot be blank"):
+        DocumentCreate(reference="   ")
