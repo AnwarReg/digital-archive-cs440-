@@ -6,13 +6,13 @@ from app.models import Document
 def test_create_document(client):
     res = client.post(
         "/api/documents",
-        json={"reference": "MS-1", "author": "Smith", "year_from": 1850, "year_to": 1860},
+        json={"reference": "MS-1", "authors": ["Smith"], "year_from": 1850, "year_to": 1860},
     )
     assert res.status_code == 201
     body = res.json()
     assert isinstance(body["id"], int)
     assert body["reference"] == "MS-1"
-    assert body["author"] == "Smith"
+    assert body["authors"] == ["Smith"]
     assert body["created_at"] is not None
     assert body["updated_by"] is None  # set from the signed-in user once auth exists
     assert "deleted_at" not in body
@@ -33,7 +33,7 @@ def test_create_rejects_empty_document(client):
 
 def test_get_document_returns_created_document(client):
     created = client.post(
-        "/api/documents", json={"reference": "MS-2", "description": "Land sale letter"}
+        "/api/documents", json={"reference": "MS-2", "authors": ["Smith"]}
     ).json()
 
     res = client.get(f"/api/documents/{created['id']}")

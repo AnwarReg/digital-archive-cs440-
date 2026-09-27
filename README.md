@@ -81,10 +81,9 @@ erDiagram
 
     documents {
         int id PK
-        string reference "indexed, NOT unique"
-        string author "indexed"
-        string subject "indexed"
-        string description
+        string reference "indexed, required, NOT unique"
+        string_array authors "defaults to empty array"
+        string_array subjects "defaults to empty array"
         int year_from "indexed"
         int year_to "must be >= year_from"
         int location_id FK "planned, optional"
@@ -125,7 +124,7 @@ erDiagram
 
 | Table | Status | Notes |
 |---|---|---|
-| `documents` | Built | One archival item (a letter, a ledger...). No title: the client's metadata doesn't have one. A document needs at least a `reference` or a `description`. |
+| `documents` | Built | One archival item (a letter, a ledger...). No title: the client's metadata doesn't have one. A document requires a `reference`. |
 | `locations` | Planned | A place related to documents. Adds the optional `documents.location_id` foreign key. |
 | `document_pages` | Planned | One row per scanned page. Text extracted from a page (SRS 5.2.3) will also be stored here. |
 | `location_images` | Planned | Photos of a location. |
@@ -163,3 +162,39 @@ Never edit a migration that is already on `main`; teammates' databases have alre
 ## Git workflow
 
 Don't commit to `main` directly. Create a branch (`git checkout -b feature/short-name`), push it, and open a pull request. CI runs the backend tests and the frontend lint and build on every pull request.
+
+## Archive API scaffold
+
+The read-only archive routes are contracts only: valid requests return HTTP **501**
+with `{"detail":"This archive endpoint is not implemented yet."}`. Invalid query
+parameters return 422. No database queries, image serving, search, or authentication
+are implemented by these stubs. Add Clerk validation and project authorization
+before implementing protected data responses. Existing document routes are unchanged.
+
+- `GET /api/documents?page=1&page_size=6`: paginated archival file cards.
+- `GET /api/search`: paginated page results. Optional query parameters: `q`, `file`,
+  `author`, `location`, `subject`, `from`, `to`, `sort`, `page`, `page_size`.
+  Omit `q` to browse. Sort values: `reference` (default), `oldest`, `newest`, `relevance`.
+- `GET /api/filters`: dropdown values keyed by `file`, `author`, `location`, `subject`.
+- `GET /api/pages/{page_id}`: page metadata, text, image URL, and previous/next IDs.
+- `GET /api/pages/{page_id}/image?variant=full`: browser derivative; use
+  `variant=thumbnail` for thumbnails. Neither variant exposes originals.
+
+Paginated JSON contracts contain `items`, `total`, `page`, and `pageCount`.
+Full response schemas are in `/docs`. Authors and subjects are arrays matching the
+existing document model; unavailable descriptive metadata may be null.
+
+`frontend/src/services/archiveApi.js` exposes `listDocuments`, `search`, `getFilters`,
+`getPage`, and `imageUrl`, using the existing Vite `/api` proxy. JSON methods return
+promises, accept an optional `{ signal }`, and reject unsuccessful responses (including
+501). `frontend/src/services/api.js` provides the shared transport for future services.
+
+When integrating with `feat/frontend-setup`, replace static file/filter imports and
+`previewArchive` calls with these asynchronous methods and loading/error states.
+Render `authors`/`subjects` arrays, use result `snippet` rather than full extracted
+text, use returned thumbnails/page counts for cards, and navigate using
+`previousPageId`/`nextPageId`. The current scaffold does not modify those screens or
+fall back to static records when the backend is unavailable.
+
+Add future contracts in `app/schemas`, routes in `app/routers`, and data operations
+in `app/services`. This scaffold adds no database schema or migrations.
