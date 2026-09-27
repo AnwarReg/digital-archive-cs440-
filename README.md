@@ -189,12 +189,12 @@ existing document model; unavailable descriptive metadata may be null.
 promises, accept an optional `{ signal }`, and reject unsuccessful responses (including
 501). `frontend/src/services/api.js` provides the shared transport for future services.
 
-When integrating with `feat/frontend-setup`, replace static file/filter imports and
-`previewArchive` calls with these asynchronous methods and loading/error states.
-Render `authors`/`subjects` arrays, use result `snippet` rather than full extracted
-text, use returned thumbnails/page counts for cards, and navigate using
-`previousPageId`/`nextPageId`. The current scaffold does not modify those screens or
-fall back to static records when the backend is unavailable.
+The archive screens now call these services with loading/error states and retry
+controls. Search sends only supported query parameters. File cards and results use
+server pagination; the viewer uses `previousPageId`/`nextPageId`, metadata arrays,
+and returned image URLs. Failed requests do not fall back to static records.
+Until backend services are implemented, archive screens show the 501 unavailable
+state. The research guide and other editorial content remain static.
 
 Add future contracts in `app/schemas`, routes in `app/routers`, and data operations
 in `app/services`. This scaffold adds no database schema or migrations.

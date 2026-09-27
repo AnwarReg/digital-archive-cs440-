@@ -1,16 +1,46 @@
-# React + Vite
+# Trans-Atlantic Slave Trade: A Digital Archive
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Read-only frontend built with React, Vite, JavaScript, and CSS Modules. Archive
+screens request data from the backend; no sample records or preview images are bundled.
 
-Currently, two official plugins are available:
+## Run
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```sh
+npm ci
+npm run dev
+```
 
-## React Compiler
+Open http://localhost:5173. Vite forwards `/api` requests to FastAPI on port 5001.
+See the root README for backend setup. The archive endpoints currently return
+501 until their service logic is implemented; the UI displays an unavailable
+message with retry controls.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Validate
 
-## Expanding the Oxlint configuration
+```sh
+npm run lint
+npm run build
+node --test src/services/archiveApi.test.js
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Research flow
+
+Home → browse/search → filter → open matching page → compare scan and text →
+previous/next page → return to results. Hash URLs preserve search filters, sort,
+and pagination. An empty query browses pages. Search and pagination run on the
+backend; the frontend displays returned snippets and highlights the query.
+
+## Structure
+
+- `src/App.jsx`: home, search results, file cards, viewer, and research guide.
+- `src/App.module.css`: responsive component styles.
+- `src/index.css`: shared styles.
+- `src/components/ScanViewer.jsx`: image loading/error states, zoom, and pan.
+- `src/hooks/useArchive.js`: request state, cancellation, and retries.
+- `src/services/api.js`: shared JSON request and error handling.
+- `src/services/archiveApi.js`: archive endpoint functions.
+
+File cards, filters, results, page metadata, extracted text, navigation IDs, and
+image URLs come from the API. Errors never fall back to sample data. Editorial
+content remains static. This frontend does not implement authentication, uploads,
+editing, original downloads, maps, or OCR processing.
