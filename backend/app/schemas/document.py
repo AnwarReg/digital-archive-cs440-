@@ -1,15 +1,14 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class DocumentBase(BaseModel):
     """Fields shared by what the API receives and what it returns."""
 
-    reference: str | None = None
-    author: str | None = None
-    subject: str | None = None
-    description: str | None = None
+    reference: str
+    authors: list[str] = Field(default_factory=list)
+    subjects: list[str] = Field(default_factory=list)
     year_from: int | None = None
     year_to: int | None = None
 
@@ -19,11 +18,18 @@ class DocumentCreate(DocumentBase):
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    @field_validator("reference", "author", "subject", "description")
+    @field_validator("reference")
     @classmethod
-    def blank_to_none(cls, value: str | None) -> str | None:
-        # After stripping, "   " becomes "": store that as "not given" (NULL), not an empty string.
-        return value or None
+    def reference_not_blank(cls, value: str) -> str:
+        if not value or not value.strip():
+            raise ValueError("reference cannot be blank")
+        return value.strip()
+
+    @field_validator("authors", "subjects")
+    @classmethod
+    def clean_string_list(cls, values: list[str]) -> list[str]:
+        # Strip whitespace from each item and filter out empty strings
+        return [v.strip() for v in values if v and v.strip()]
 
     @model_validator(mode="after")
     def check_document(self) -> "DocumentCreate":
@@ -33,14 +39,11 @@ class DocumentCreate(DocumentBase):
             and self.year_to < self.year_from
         ):
             raise ValueError("year_to must be the same as or later than year_from")
-        # With no title field, a document needs something to identify it in search results.
-        if self.reference is None and self.description is None:
-            raise ValueError("a document needs at least a reference or a description")
         return self
 
 
 class DocumentRead(DocumentBase):
-    """What the API returns. Soft-deleted documents are never returned, so there's no deleted_at."""
+    """What the API returns."""
 
     model_config = ConfigDict(from_attributes=True)
 

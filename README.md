@@ -81,10 +81,9 @@ erDiagram
 
     documents {
         int id PK
-        string reference "indexed, NOT unique"
-        string author "indexed"
-        string subject "indexed"
-        string description
+        string reference "indexed, required, NOT unique"
+        string_array authors "defaults to empty array"
+        string_array subjects "defaults to empty array"
         int year_from "indexed"
         int year_to "must be >= year_from"
         int location_id FK "planned, optional"
@@ -125,7 +124,7 @@ erDiagram
 
 | Table | Status | Notes |
 |---|---|---|
-| `documents` | Built | One archival item (a letter, a ledger...). No title: the client's metadata doesn't have one. A document needs at least a `reference` or a `description`. |
+| `documents` | Built | One archival item (a letter, a ledger...). No title: the client's metadata doesn't have one. A document requires a `reference`. |
 | `locations` | Planned | A place related to documents. Adds the optional `documents.location_id` foreign key. |
 | `document_pages` | Planned | One row per scanned page. Text extracted from a page (SRS 5.2.3) will also be stored here. |
 | `location_images` | Planned | Photos of a location. |
