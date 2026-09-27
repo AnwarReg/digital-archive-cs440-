@@ -1,6 +1,6 @@
-import { request } from './api'
+import { request } from './api.js'
 
-// Separate from the preview service on feat/frontend-setup to simplify integration.
+// Live archive access. No fallback to preview records.
 export const archiveApi = {
   listDocuments: (params = {}, options = {}) => request('/documents', { ...options, params }),
   search: (params = {}, options = {}) => {
@@ -11,6 +11,8 @@ export const archiveApi = {
     })
   },
   getFilters: (options = {}) => request('/filters', options),
-  getPage: (id, options = {}) => request(`/pages/${encodeURIComponent(id)}`, options),
+  getPage: (id, options = {}) => id == null || id === ''
+    ? Promise.reject(new Error('No archive page was selected.'))
+    : request(`/pages/${encodeURIComponent(id)}`, options),
   imageUrl: (id, variant = 'full') => `/api/pages/${encodeURIComponent(id)}/image?${new URLSearchParams({ variant })}`,
 }

@@ -18,9 +18,9 @@ export default function ScanViewer({ page }) {
       onPointerDown={event => { if (zoom > 1) { drag.current = { x: event.clientX, y: event.clientY, left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop }; event.currentTarget.setPointerCapture(event.pointerId) } }}
       onPointerMove={event => { if (drag.current) { event.currentTarget.scrollLeft = drag.current.left + drag.current.x - event.clientX; event.currentTarget.scrollTop = drag.current.top + drag.current.y - event.clientY } }}
       onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}>
-      {failed ? <p role="alert">This image could not be loaded. <button onClick={() => { setFailed(false); setLoaded(false) }}>Retry</button></p> : <>
+      {failed || !page.image ? <p role="alert">This image could not be loaded. <button onClick={() => { setFailed(false); setLoaded(false) }}>Retry</button></p> : <>
         {!loaded && <p role="status">Loading page…</p>}
-        <img draggable="false" src={page.image} alt={`Fictional sample page for ${page.file}, ${page.reference}. Not an original archival scan.`} style={{ width: `${zoom * 100}%`, maxWidth: 'none' }} onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />
+        <img draggable="false" src={page.image} alt={`Scanned page for ${page.file}, ${page.reference}.`} style={{ width: `${zoom * 100}%`, maxWidth: 'none' }} onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />
       </>}
     </div>
   </section>
