@@ -193,7 +193,6 @@ The archive screens now call these services with loading/error states and retry
 controls. Search sends only supported query parameters. File cards and results use
 server pagination; the viewer uses `previousPageId`/`nextPageId`, metadata arrays,
 and returned image URLs. Failed requests do not fall back to static records.
-The old preview data/service remain isolated for existing preview tests.
 Until backend services are implemented, archive screens show the 501 unavailable
 state. The research guide and other editorial content remain static.
 
