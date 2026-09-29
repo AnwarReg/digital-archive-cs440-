@@ -1,0 +1,7 @@
+# Never put local secrets, test data or virtual environments into an image.
+.env*
+.venv
+__pycache__
+**/__pycache__
+.pytest_cache
+tests
