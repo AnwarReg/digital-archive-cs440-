@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import ProtectedImage from './components/ProtectedImage'
 import { useArchive } from './hooks/useArchive'
 
 const PAGE_SIZE = 6
@@ -45,7 +46,8 @@ function Search({ route, large = false }) {
 }
 function Thumbnail({ page }) {
   const [failed, setFailed] = useState(false)
-  return failed || !page.thumbnail ? <div className={styles.thumbnail}>Image unavailable</div> : <img className={styles.thumbnail} loading="lazy" src={page.thumbnail} alt={`Thumbnail: ${page.reference}`} onError={() => setFailed(true)} />
+  const handleError = useCallback(() => setFailed(true), [])
+  return failed || !page.thumbnail ? <div className={styles.thumbnail}>Image unavailable</div> : <ProtectedImage className={styles.thumbnail} loading="lazy" src={page.thumbnail} alt={`Thumbnail: ${page.reference}`} onError={handleError} />
 }
 function SuggestedPaths() {
   const { data } = useArchive('getFilters', null)

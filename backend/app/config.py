@@ -7,6 +7,10 @@ class Settings(BaseSettings):
 
     secret_key: str = "dev"
     database_url: str
+    # CSV settings keep deployment .env files simple; empty lists grant no access.
+    clerk_issuer: str = ""
+    clerk_authorized_parties: str = "http://localhost:5173"
+    archive_allowed_emails: str = ""
 
 
 settings = Settings()

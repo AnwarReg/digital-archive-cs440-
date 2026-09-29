@@ -1,10 +1,12 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
+import ProtectedImage from './ProtectedImage'
 import styles from '../App.module.css'
 
 export default function ScanViewer({ page }) {
   const [zoom, setZoom] = useState(1)
   const [failed, setFailed] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const handleError = useCallback(() => setFailed(true), [])
   const viewport = useRef(null)
   const drag = useRef(null)
   return <section className={styles.scanPanel} aria-label="Scanned page viewer">
@@ -20,7 +22,7 @@ export default function ScanViewer({ page }) {
       onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}>
       {failed || !page.image ? <p role="alert">This image could not be loaded. <button onClick={() => { setFailed(false); setLoaded(false) }}>Retry</button></p> : <>
         {!loaded && <p role="status">Loading page…</p>}
-        <img draggable="false" src={page.image} alt={`Scanned page for ${page.file}, ${page.reference}.`} style={{ width: `${zoom * 100}%`, maxWidth: 'none' }} onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />
+        <ProtectedImage draggable="false" src={page.image} alt={`Scanned page for ${page.file}, ${page.reference}.`} style={{ width: `${zoom * 100}%`, maxWidth: 'none' }} onLoad={() => setLoaded(true)} onError={handleError} />
       </>}
     </div>
   </section>
