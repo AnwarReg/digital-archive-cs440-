@@ -1,11 +1,18 @@
-// Shared transport for current and future API services.
-export async function request(path, { params = {}, signal } = {}) {
+// Keep a token getter, not a token: Clerk refreshes short-lived sessions as needed.
+let getSessionToken = async () => null
+export function setTokenGetter(getter) { getSessionToken = getter }
+
+// This transport also handles protected image bytes without putting tokens in URLs.
+export async function request(path, { params = {}, signal, blob = false } = {}) {
   const query = new URLSearchParams(
     Object.entries(params).filter(([, value]) => value !== '' && value != null),
   )
   let response
+  const token = await getSessionToken()
   try {
-    response = await fetch(`/api${path}${query.size ? `?${query}` : ''}`, { signal })
+    response = await fetch(`/api${path}${query.size ? `?${query}` : ''}`, {
+      signal, headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
   } catch (error) {
     if (error.name === 'AbortError') throw error
     throw new Error('The archive server is unavailable. Please try again.')
@@ -20,5 +27,5 @@ export async function request(path, { params = {}, signal } = {}) {
     error.status = response.status
     throw error
   }
-  return response.json()
+  return blob ? response.blob() : response.json()
 }

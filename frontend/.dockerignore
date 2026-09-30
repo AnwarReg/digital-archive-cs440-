@@ -1,0 +1,5 @@
+# Only committed application source should reach the build context.
+node_modules
+dist
+.env*
+*.local

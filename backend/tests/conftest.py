@@ -17,6 +17,7 @@ from app import models  # noqa: F401  (registers every model on Base.metadata)
 from app.config import settings
 from app.db import Base, get_db
 from app.main import app
+from app.auth import ArchiveUser, require_user
 
 _dev_url = make_url(settings.database_url)
 TEST_DATABASE_URL = _dev_url.set(database=f"{_dev_url.database}_test")
@@ -61,6 +62,8 @@ def db_session(test_engine: Engine) -> Iterator[Session]:
 def client(db_session: Session) -> Iterator[TestClient]:
     """A TestClient whose endpoints use the test session instead of the dev database."""
     app.dependency_overrides[get_db] = lambda: db_session
+    # Document behavior tests use an explicit principal; auth tests use real verification.
+    app.dependency_overrides[require_user] = lambda: ArchiveUser("user_test", "editor@example.test")
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
