@@ -1,0 +1,54 @@
+# Server-only configuration: pull versioned images instead of cloning application code.
+name: digital-archive
+services:
+  frontend:
+    image: ${FRONTEND_IMAGE:?Set FRONTEND_IMAGE}
+    ports:
+      - "${HTTP_BIND:-127.0.0.1}:80:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [archive_net]
+    restart: unless-stopped
+
+  api:
+    image: ${BACKEND_IMAGE:?Set BACKEND_IMAGE}
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      CLERK_ISSUER: ${CLERK_ISSUER:?Set CLERK_ISSUER}
+      CLERK_AUTHORIZED_PARTIES: ${CLERK_AUTHORIZED_PARTIES:?Set CLERK_AUTHORIZED_PARTIES}
+      ARCHIVE_ALLOWED_EMAILS: ${ARCHIVE_ALLOWED_EMAILS:?Set ARCHIVE_ALLOWED_EMAILS}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [archive_net]
+    restart: unless-stopped
+
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-archive}
+      POSTGRES_USER: ${POSTGRES_USER:-archive}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    networks: [archive_net]
+    restart: unless-stopped
+
+# No api/db host ports. This bridge permits outbound JWKS/S3 requests;
+# internal:true would also prevent the backend from reaching those services.
+networks:
+  archive_net:
+    driver: bridge
+volumes:
+  pgdata:
