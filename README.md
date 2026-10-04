@@ -73,7 +73,7 @@ Run backend tests with `pytest` (from `backend/`, database running). Tests use a
 
 ## Data model
 
-The planned schema. Only `documents` exists so far; the other tables are planned and may change as we learn more about the client's data.
+This is the original provisional schema. Only `documents` exists so far. The [master design](docs/master-design.md#3-data-model) now proposes shared searchable metadata for documents **and location images**, plus document-level OCR jobs and private searchable-PDF storage; review that proposal before implementing these other tables.
 
 ```mermaid
 erDiagram
