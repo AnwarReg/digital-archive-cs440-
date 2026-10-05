@@ -4,18 +4,23 @@ Last reviewed: 2026-10-04. This document distinguishes **implemented**, **agreed
 
 ## 1. Purpose and vocabulary
 
-The archive lets approved users search and filter **both handwritten documents and location images** by metadata. They can also search transcribed document text. The handwritten material currently appears to be organized as books identified by reference numbers, with scanned pages inside each book. We have not yet confirmed the client's complete metadata or whether every archival item is literally a book. The existing `documents` table and `/api/documents` routes remain for now: one `document` means one book/archival item, and one `document_page` means one scanned page of it.
+The archive has three entity types that users interact with:
 
-An internal numeric `documents.id` identifies a row. `reference` is an indexed archival label, not currently unique in the database. Do not treat it as a primary key or enforce uniqueness until the source data is checked.
+- **Document** (`documents`) — one handwritten book or archival volume, identified by a reference number. Each document may mention one or more real-world locations.
+- **Document image** (`document_images`) — one scanned page of a document. OCR runs against these images to extract text and produce a searchable PDF.
+- **Location** (`locations`) — a named real-world place (fort, town, region, or landmark). A document can be associated with many locations; a location can appear in many documents (many-to-many via `document_locations`).
+- **Location image** (`location_images`) — a photograph of a location. These are wholly separate from document scans; they exist to illustrate the place, not a page of handwriting.
+
+A **stretch goal** is a GIS map view: markers on a world map for each location with coordinates. Clicking a marker shows its location images and links to all documents that mention it.
 
 | State | Decision |
 |---|---|
 | Implemented | React/Vite frontend; FastAPI backend; PostgreSQL; Clerk sign-in and backend token verification; email allowlist; basic document metadata create/read. |
-| Agreed direction | Image files and generated searchable PDFs on the private server filesystem, outside application containers; searchable metadata and page transcriptions in PostgreSQL; metadata search/filter across both item types; a separate OCR worker; PostgreSQL job table rather than a separate message broker initially; protected image delivery through the API. |
-| Proposed schema | Shared `archive_items` metadata with document and location-image subtype tables. This requires a future migration of the existing document metadata; it is not implemented. |
-| Open | Exact shared/type-specific metadata, whether a separate `locations` table is useful, upload-completion rule, OCR output/engine details, storage capacity and backups, and final OCR retry policy. |
+| Agreed direction | Documents and location images in separate tables (no shared polymorphic `archive_items` table); UNION-based search across both; many-to-many documents↔locations via `document_locations`; image files and generated searchable PDFs on the private server filesystem; OCR worker generates one `ocr_pdf_key` per document; PostgreSQL job table as the durable OCR queue; protected image delivery through the API. |
+| Dropped | Shared `archive_items` polymorphic table — join complexity outweighs benefit at this scale; separate tables with UNION search are simpler and sufficient. |
+| Open | GIS map scope and priority; exact location_image metadata fields to confirm with client; whether `ocr_pdf_key` is ever exposed as a user-facing download; upload-completion rule; OCR engine choice; storage capacity and backups; final OCR retry policy. |
 
-The earlier S3/object-store concept is **not** the current storage plan. The OCR worker is now expected to generate a searchable PDF per handwritten document and save it on the private filesystem. Store its **relative storage key** in the document row. The PDF is an internal output; a public/downloadable `transcribed_pdf` API link is **not** currently required. Readers should see transcribed text in the UI.
+The earlier S3/object-store concept is **not** the current storage plan. The OCR worker will generate a searchable PDF per handwritten document and save it on the private filesystem. Store its **relative storage key** in `documents.ocr_pdf_key`. The PDF is an internal output; a public downloadable PDF link is **not** currently required — readers see transcribed text in the UI.
 
 ## 2. System shape
 
@@ -35,134 +40,199 @@ The frontend container is the only Compose service publishing a host port. The A
 
 ## 3. Data model
 
-This **revises** the provisional ER diagram in the root README to support the client's request for combined metadata search/filter. **Only the current `documents` table exists today.** Everything else in this diagram is a proposal requiring models, data migration where needed, and Alembic migrations. `archive_items` holds fields that both item types can search/filter; `documents` and `location_images` hold fields specific to each type. Do not put `is_handwritten`, a PDF path, and image-only file paths into one wide metadata row just because both types appear in the same search results. A geographic location is not a filesystem folder; the separate `locations` table remains optional.
+This **replaces** the provisional ER diagram in the root README and the earlier `archive_items` polymorphic proposal. **Only the current `documents` table exists today.** Everything else in this diagram is a proposal requiring models, data migration where needed, and Alembic migrations.
 
 ```mermaid
 erDiagram
-    archive_items ||--o| documents : document_details
-    archive_items ||--o| location_images : image_details
-    documents ||--o{ document_pages : contains
-    documents ||--o{ ocr_jobs : may_have
-    locations |o--o{ archive_items : optionally_describes
-
-    archive_items {
-        int id PK
-        string item_type "document or location_image"
-        string reference "required for documents; uniqueness open"
-        string description "searchable shared metadata"
-        string_array authors "if supplied"
-        string_array subjects "if supplied"
-        int year_from
-        int year_to
-        int location_id FK "optional if locations exist"
-        timestamptz created_at
-        timestamptz updated_at
-        string updated_by
-        timestamptz deleted_at
-    }
+    documents ||--o{ document_images : "contains"
+    documents ||--o{ document_locations : "written at"
+    locations ||--o{ document_locations : "is the place of"
+    locations ||--o{ location_images : "has photos"
+    documents ||--o{ ocr_jobs : "is processed by"
 
     documents {
         int id PK
-        int archive_item_id FK "one shared metadata row"
-        boolean is_handwritten "planned"
-        string searchable_pdf_key "null until OCR finishes"
-        string ocr_status "pending, processing, finished, failed"
+        string reference "UNIQUE, one row per volume, e.g. T 70/30"
+        string_array authors "unknown authors left out, never TBD"
+        string_array subjects
+        int year_from "indexed"
+        int year_to "must be >= year_from"
+        string summary "optional, AI-written summary of the whole volume"
+        string ocr_pdf_key "optional, whole-volume searchable PDF"
+        timestamptz created_at "set by the database"
+        timestamptz updated_at "set by the database"
+        string updated_by "email of last editor"
+        timestamptz deleted_at "soft delete, empty = live"
     }
-    document_pages {
+
+    document_locations {
+        int document_id PK, FK
+        int location_id PK, FK
+    }
+
+    locations {
+        int id PK
+        string name "UNIQUE, as written, e.g. Annamaboe"
+        string kind "optional: fort, town, region or landmark"
+        string region "e.g. Gold Coast"
+        string modern_name "optional, e.g. Anomabu, Ghana"
+        string description "optional, hover text"
+        float latitude "optional, both or neither"
+        float longitude "optional, both or neither"
+        timestamptz created_at
+        timestamptz updated_at
+        timestamptz deleted_at
+    }
+
+    document_images {
         int id PK
         int document_id FK
-        int page_number "unique within document"
-        string file_key "relative private storage key"
-        string thumbnail_key "planned derivative"
-        text ocr_text "search index source; nullable until processed"
-        string transcription_status
+        string filename "e.g. DSC_0161, unique per document"
+        int position "reading order, unique per document"
+        string page_label "optional, e.g. 6-7"
+        string original_key "NEF or JPG on the server, never served"
+        string image_key "web JPEG, left panel, OCR input"
+        string thumbnail_key "small JPEG for result lists"
+        string ocr_text "this photo's extracted text, searchable"
         timestamptz created_at
+        timestamptz updated_at
     }
+
     ocr_jobs {
         int id PK
         int document_id FK
-        string status
+        string engine "gemini, qwen or kraken"
+        string status "pending, processing, done or failed"
+        int pages_total "photos in the volume when the job started"
+        int pages_done "progress, e.g. 12 of 34"
+        string error "optional, why it failed and on which photo"
         int attempts
-        timestamptz available_at
-        timestamptz lease_until
-        string last_error
         timestamptz created_at
+        timestamptz started_at "optional"
+        timestamptz finished_at "optional"
     }
-    locations {
-        int id PK
-        string name
-        string description
-        float latitude
-        float longitude
-    }
+
     location_images {
         int id PK
-        int archive_item_id FK "one shared metadata row"
-        string file_key "private image storage key"
-        string thumbnail_key "planned derivative"
-        string caption
+        int location_id FK
+        int position "display order, unique per location"
+        string image_key "photo on the server"
+        string thumbnail_key "small version"
+        string caption "optional"
+        timestamptz created_at
     }
 ```
 
-Every `archive_items` row must have **exactly one** matching subtype: a `documents` row or a `location_images` row, consistent with `item_type`. For example, a query might find OCR text on `document_pages.id = 7`; joining through `documents` to `archive_items` gives the reference and shared metadata. A location image instead joins directly to its `archive_items` row, so the same subject/year/location filters can apply. The API streams authorized image derivatives using private storage keys. Image and PDF bytes are **not** database rows, and storage keys are **not** sent to browsers.
+### Relationships and invariants
 
-`document_pages` should enforce unique `(document_id, page_number)` and index the relationship. `archive_items.item_type` and each subtype's `archive_item_id` should be constrained so a row cannot silently become both types. Search needs appropriate indexes for shared metadata and PostgreSQL full-text search over `ocr_text`; the exact ranking/query implementation is open. `ocr_jobs` may record reprocessing of a document, but only one active job should be claimable for it at a time. The job table is operational state, not a copy of the OCR text or PDF.
+`documents` and `locations` have a **many-to-many** relationship via `document_locations` (composite PK on both FKs, no extra columns needed). A document may reference zero or more locations; a location may appear in zero or more documents. This join table is the single source of truth for which books mention which places — do not denormalize it.
 
-Today, authors and subjects still live in PostgreSQL arrays on `documents`. The proposed shared table would require backfilling those values before moving them; do not drop live columns in the first migration. Search words found in OCR text do **not** require a separate `keywords` table. Add curated keyword/tag records only if the client actually provides or needs them. If the two item types have very little metadata in common, keep separate metadata tables and combine search results in the API instead of forcing a shared table.
+`document_images` holds the scanned pages in reading order. `position` is unique per document and determines rendering order; `page_label` is the optional human-readable label (e.g. "6-7" for a spread). `original_key` stores the raw camera file and is never served to browsers; `image_key` is the web-quality JPEG used for display and OCR input; `thumbnail_key` is the card-list thumbnail. `ocr_text` is populated per-image by the OCR worker and is the source for full-text search.
+
+`locations` records each place as named in the source documents. `latitude` and `longitude` must both be present or both absent (partial coordinates are rejected). `kind`, `region`, `modern_name`, and `description` are editorial metadata used for the GIS map and hover cards. Soft-delete via `deleted_at` follows the same pattern as documents.
+
+`location_images` are **photographs of the place**, wholly separate from document scans. They are ordered by `position` within their location. There is no metadata (subjects, authors, year) on location images — they are illustrative, not archival records.
+
+`ocr_jobs` tracks one processing run per document per attempt. `engine` records which OCR backend was used. `pages_total` is a snapshot of how many images existed when the job started; `pages_done` is live progress. `error` explains the last failure, including which image caused it. Only one `pending` or `processing` job should be active per document at a time; enforce this at job creation.
+
+### Search strategy
+
+Documents are filtered and searched against their own metadata (`authors`, `subjects`, `year_from`, `year_to`) and against `document_images.ocr_text` via full-text search. Location images are not independently searchable beyond their location's metadata. The GIS map is a distinct view driven by `locations.latitude`/`longitude`; it is not a search result list.
+
+`documents.subjects` is the unified keyword store. It is seeded by the editor at creation time (human-curated topics) and **enriched after OCR** by the LLM summarization step, which appends semantic keywords including synonyms and related concepts. The final value is the deduplicated union of both sources. Do not treat subjects as a static editor-only field — the LLM pass materially improves search recall without requiring any LLM call at query time.
+
+`ocr_pdf_key` follows the same relative-path convention as `image_key` — never an absolute path, never sent to browsers directly. It is `NULL` until the OCR worker successfully generates and moves the PDF into place.
 
 ## 4. Private media storage
 
-The current Compose file does **not** mount an archive directory yet. When document-page upload, location-image upload, and OCR are built, create a dedicated directory on the Docker Engine host, outside image layers and separate from the PostgreSQL volume. Bind-mount it into **only the API and worker**. The frontend and database do not need that mount. Both services need carefully scoped filesystem permissions; the API image runs as a non-root user.
+The current Compose file does **not** mount an archive directory yet. When document-image upload, location-image upload, and OCR are built, create a dedicated directory on the Docker Engine host, outside image layers and separate from the PostgreSQL volume. Bind-mount it into **only the API and worker**. The frontend and database do not need that mount. Both services need carefully scoped filesystem permissions; the API image runs as a non-root user.
 
-Store relative keys such as `scans/42/page-1.jpg`, `location-images/17/full.jpg`, and `ocr/42/searchable.pdf` in PostgreSQL and resolve them under a configured storage root. `documents.searchable_pdf_key` is **null until the worker successfully writes the PDF**. Do not accept arbitrary paths from clients. Validate upload MIME type and actual image content, size, page number when applicable, and access permission. Write files safely, create their database rows, and clean up either side if an operation fails. The worker should write its PDF to a temporary file, then move it into place and update the document row only after success. If source pages change, mark the old PDF stale and reprocess rather than serving an out-of-date artifact. Generate separate browser-quality and thumbnail image derivatives; never expose an original archival master directly. The exact retention and backup rules must be settled before real data is uploaded.
+Store relative keys such as `documents/42/images/DSC_0161.jpg`, `documents/42/thumbnails/DSC_0161.jpg`, `locations/17/images/full.jpg`, and `ocr/42/searchable.pdf` in PostgreSQL and resolve them under a configured storage root. `documents.ocr_pdf_key` is **null until the worker successfully writes the PDF**. Do not accept arbitrary paths from clients. Validate upload MIME type and actual image content, size, position when applicable, and access permission. Write files safely, create their database rows, and clean up either side if an operation fails. The worker should write its PDF to a temporary file, then move it into place and update the document row only after success. Generate separate web-quality and thumbnail derivatives; never expose an original archival master directly. The exact retention and backup rules must be settled before real data is uploaded.
 
 For local development and CI, use **synthetic images and metadata only**. Production secrets belong in an uncommitted server-side `.env`; production archive files do not belong in Git, GHCR images, or developer laptops.
 
 ## 5. API contract
 
-All paths below are under `/api`. The source PDF is a **draft**; this section records the intended behavior adjusted for the decisions above. Authentication applies to all archive endpoints. `401` means an invalid/missing session; `403` means a valid session without archive permission. Invalid inputs return `422` unless a more specific conflict applies.
+All paths below are under `/api`. Authentication applies to all archive endpoints. `401` means an invalid/missing session; `403` means a valid session without archive permission. Invalid inputs return `422` unless a more specific conflict applies.
 
 | Endpoint | State | Intended function |
 |---|---|---|
-| `GET /health` | Implemented | Public process health check. It does not prove database connectivity or migration status. |
+| `GET /health` | Implemented | Public process health check. |
 | `GET /auth/me` | Implemented | Verify Clerk session and approved email; return the verified email. |
-| `POST /documents` | Partly implemented | Create document metadata. Today accepts reference, authors, subjects, and year range; records the editor email. Under the shared-metadata proposal, create both `archive_items` and `documents` rows. Creation alone does not enqueue OCR. |
-| `GET /documents/{id}` | Implemented, not in PDF | Return one metadata row by internal ID, or 404 if absent/soft-deleted. |
-| `GET /documents?page=&page_size=` | 501 scaffold | Paginated **document-only** cards with reference, metadata, page count, thumbnail, and OCR state. No images or OCR text are returned inline. |
-| `POST /documents/{id}/pages` | Planned | Multipart upload of one JPEG/PNG page plus `page_number`. Store the image privately, create a page row, and reject duplicate page numbers. Return page metadata, **not** an absolute server path. |
-| `POST /documents/{id}/complete-upload` | Proposed addition | Explicitly declare the ordered pages complete and atomically enqueue one document-level OCR/PDF job if handwriting OCR is required. Decide whether this or an expected page count is the final trigger. |
-| `POST /location-images` | Proposed addition | Create shared metadata and upload one location image into private storage. Return its IDs and protected image URL, not a filesystem path. Exact fields depend on the client data. |
-| `GET /location-images/{id}` and `/location-images/{id}/image` | Proposed additions | Return location-image metadata or an authenticated full/thumbnail derivative. Do not expose original files. |
-| `GET /search` | 501 scaffold; contract must change | Unified search/browse across documents **and location images**. Match shared metadata for both, plus OCR page text for documents and caption/description for images. Combine supported filters, sort, and pagination. Each result has a type so the UI can render the right card. |
-| `GET /filters` | 501 scaffold; contract must change | Return filter values drawn from both item types. Only include dimensions that the final shared metadata supports. |
-| `GET /pages/{id}` | 501 scaffold | Return one page's document metadata, page number, OCR text/status, protected image URLs, and previous/next page IDs. Text may be null while OCR is pending or failed. |
-| `GET /pages/{id}/image?variant=full\|thumbnail` | 501 scaffold | After auth, stream the allowed browser derivative with the correct image content type. Do not expose filesystem paths or original masters. |
-
-The current frontend already calls the read-only scaffold and displays its 501 “not available yet” state. The current `POST /documents` does **not** accept an image or start OCR. The draft PDF describes a separate message queue and inconsistently says OCR starts both “after all pages” and “on each page upload.” For a **multi-page searchable PDF**, the recommended first version is one document job after an explicit upload-complete action. A simple page upload alone cannot prove that the last page has arrived. The new location-image and unified-result shapes require a revised API contract and frontend changes; they are not present in the PDF or current code.
+| `POST /documents` | Partly implemented | Create document metadata (reference, authors, subjects, year range). Creation alone does not enqueue OCR. |
+| `GET /documents/{id}` | Implemented | Return one document by internal ID with its locations, or 404 if absent/soft-deleted. |
+| `GET /documents?page=&page_size=` | 501 scaffold | Paginated document cards with reference, metadata, image count, thumbnail, and OCR state. |
+| `POST /documents/{id}/images` | Planned | Multipart upload of one image page plus `position` and optional `page_label`. Store original and web-quality derivatives privately. Return image metadata, not a filesystem path. |
+| `PATCH /documents/{id}` | Planned | Partial update of document metadata — any subset of `reference`, `authors`, `subjects`, `year_from`, `year_to`, `summary`. Records `updated_by` from the token. Returns the full updated document. |
+| `DELETE /documents/{id}` | Planned | Soft-delete: sets `deleted_at`; the row is excluded from all list/search results but recoverable. Hard-delete is out of scope. |
+| `POST /documents/{id}/complete-upload` | Proposed | Declare pages complete and atomically enqueue one document-level OCR job. Idempotent — repeated calls must not create duplicate active jobs. |
+| `GET /documents/{id}/images/{image_id}` | Planned | Return one image's metadata, OCR text, and protected image URLs. |
+| `GET /documents/{id}/images/{image_id}/file?variant=full\|thumbnail` | Planned | Stream the allowed derivative after auth. Never expose originals. |
+| `POST /locations` | Planned | Create a location record (name required; coordinates optional but paired). |
+| `GET /locations` | Planned | List/search locations. For GIS map: return all with coordinates. |
+| `GET /locations/{id}` | Planned | Return location detail with its images and linked document references. |
+| `PATCH /locations/{id}` | Planned | Partial update of location metadata — any subset of `name`, `kind`, `region`, `modern_name`, `description`, `latitude`, `longitude`. Coordinates must still be paired or both absent. |
+| `DELETE /locations/{id}` | Planned | Soft-delete the location. Existing `document_locations` rows are preserved but the location is excluded from map and filter results. |
+| `PATCH /documents/{id}/images/{image_id}` | Planned | Update `position` or `page_label` on a single image. Reordering must not produce duplicate positions within the document. |
+| `DELETE /documents/{id}/images/{image_id}` | Planned | Remove an image and its stored files. If OCR has already run, mark the document's `ocr_pdf_key` stale (set to `NULL`) so a re-run is triggered. |
+| `POST /locations/{id}/images` | Planned | Upload a photograph of the location with optional caption and position. |
+| `POST /documents/{id}/locations` | Planned | Associate a location with a document (add a `document_locations` row). |
+| `DELETE /documents/{id}/locations/{location_id}` | Planned | Remove a document↔location association. |
+| `GET /documents?page=&page_size=&q=&authors=&subjects=&year_from=&year_to=&location_id=` | 501 scaffold | Filter documents by metadata or full-text OCR search. Each result optionally includes matching page snippet. |
+| `GET /filters` | 501 scaffold | Return distinct filter values (authors, subjects, year range, locations) drawn from live documents. |
+| `GET /ocr-jobs/{document_id}` | Planned | Return the latest OCR job status for a document (engine, status, pages_done/total, error). |
 
 ### Proposed request and response details
 
-- **Document creation:** JSON `reference` (required, nonblank), `authors` and `subjects` (string arrays, default empty), `year_from` and `year_to` (optional; end cannot precede start). The draft adds optional `location_id` and `is_handwritten` (default false), but neither exists in the current model. Return `201` with the document ID and saved metadata; the API would manage the shared metadata row internally. The authenticated editor's email comes from the token, never the payload.
-- **Page upload:** `multipart/form-data` with `file` (JPEG or PNG) and a positive `page_number`; the page number must be unique within its document. Return `201` with page ID, document ID, and page number. A duplicate page number should return `409`. Do not return a storage path. Define upload size limits before implementation.
-- **Location-image creation:** proposed multipart upload with image and the common searchable metadata. Define whether a location image must link to a `locations` row only after reviewing source data. Use a separate subtype row for its `file_key` and caption.
-- **Document list:** query `page` (default 1) and `page_size` (default 6, maximum 100). Return document-only cards and pagination metadata. A card can contain reference, metadata, number of pages, protected thumbnail URL, and OCR state. No public downloadable PDF is assumed.
-- **Unified search/browse:** query `q` (optional text), `type` (`document` or `location_image`, optional), supported common filters such as reference, author, location, subject and years, plus `sort`, `page`, and `page_size`. Without `q`, browse both item types; with `q`, search shared metadata and document transcriptions. Each result needs a discriminator (`type`) and appropriate IDs/preview: a document text hit may include matching `page_id`, page number and snippet; a location image includes its caption and protected thumbnail. Applying a filter to an item without that metadata should not invent a value or match it accidentally.
-- **Filters:** return sorted distinct values across both types for supported common dimensions. The old PDF proposes `file`, `author`, `location`, and `subject`; add a `type` filter and confirm which others are meaningful for location images.
-- **Page detail and image:** detail returns page/book identifiers, page number, metadata, OCR status, nullable `text`, previous/next page IDs, and protected image URLs. The image endpoint returns bytes with the right content type for `full` or `thumbnail`; neither variant returns the original master.
+- **Document creation:** JSON `reference` (required, nonblank), `authors` and `subjects` (string arrays, default empty), `year_from` and `year_to` (optional; end cannot precede start), optional `summary`. Return `201` with the document ID and saved metadata. The authenticated editor's email comes from the token, never the payload.
+- **Image upload:** `multipart/form-data` with `file` (JPEG, PNG, or NEF) and a positive integer `position`; `page_label` is optional. Position must be unique within the document. Return `201` with image ID, document ID, and position. Duplicate position returns `409`. Do not return storage paths.
+- **Multi-image upload pattern (40–100 pages):** The frontend should not bundle all images into one request. Instead: (1) create the document first to get an `id`; (2) upload images in parallel to `POST /documents/{id}/images` with a concurrency limit of 4–6 simultaneous requests — the browser queues remaining uploads and fires the next as each completes; (3) call `POST /documents/{id}/complete-upload` once all uploads return `201`. This gives live per-image progress feedback and limits exposure to a single failed upload rather than losing the entire batch. **Resume support:** if an upload session is interrupted, `GET /documents/{id}/images` returns which positions already exist — the client re-uploads only the missing ones before calling complete-upload.
+- **Document metadata update:** `PATCH /documents/{id}` accepts a JSON body with any subset of `reference`, `authors`, `subjects`, `year_from`, `year_to`, `summary`. Only supplied fields are changed; omitted fields are left untouched. Validate the same invariants as creation (year range, nonblank reference). Return `200` with the full updated document. `updated_by` is always set from the token. If `subjects` is supplied it **replaces** the array (client owns the merge); the LLM enrichment step will re-append its keywords on the next summarization run.
+- **Location creation:** JSON `name` (required, unique), optional `kind`, `region`, `modern_name`, `description`. Coordinates require both `latitude` and `longitude` or neither. Return `201` with the location record.
+- **Document↔location association:** POST body with `location_id`. Returns `201` on new association, `409` if already linked, `404` if either record does not exist.
+- **Document filter/search:** query `q` (optional text search against OCR), `authors`, `subjects`, `year_from`, `year_to`, `location_id`, `sort`, `page`, `page_size`. Without `q`, browse by metadata filters; with `q`, also search `document_images.ocr_text`. Each result card includes reference, metadata, page count, thumbnail URL, OCR status, and any matching locations.
+- **Filters:** return sorted distinct values for `authors`, `subjects`, locations, and year range drawn from live (non-deleted) documents.
+- **Location detail:** returns location fields, all `location_images` (ordered by position, with protected thumbnail URLs), and a list of document references that link to this location.
+- **GIS endpoint:** `GET /locations?has_coordinates=true` returns id, name, kind, latitude, longitude, and thumbnail for map markers. Full detail (images + linked documents) is a separate `GET /locations/{id}` call on marker click.
 
-Before calling the PDF contract final, reconcile its response examples with code: current read schemas use string page IDs in some places while the PDF uses integers; transcription status names differ; `pageCount` is used both for a book's number of pages and for pagination. Choose one consistent meaning/name for each (for example, `page_count` versus `total_pages`). The PDF's document `summary` is optional future work, not a guaranteed OCR output. Keep `searchable_pdf_key` as an internal DB field unless the team deliberately adds protected PDF access. Never return the PDF's example `file_key` absolute path to a client.
+`ocr_pdf_key` is an internal DB field. Never return it to clients unless the team deliberately adds protected PDF access. Never return any `image_key`, `original_key`, or `thumbnail_key` path to the client — use authenticated streaming endpoints instead.
+
+### Hybrid document search (stretch goal)
+
+With only ~10 volumes, a vector database or embedding pipeline is unnecessary. The planned approach is a two-signal hybrid entirely inside the existing stack:
+
+**Signal 1 — keyword match (high precision):** Normalize the query (lowercase, strip punctuation, tokenize). Match tokens against `documents.subjects` (which includes both human and LLM-extracted keywords). Strong overlap scores highly; this is fast and deterministic.
+
+**Signal 2 — summary full-text match (recall):** Run a PostgreSQL `tsvector`/`tsquery` search against `documents.summary`. This catches cases where the query concept is described in prose but not captured as a discrete keyword.
+
+**Combining scores:** Weight keyword matches more heavily than summary matches (e.g. 2:1). Return results ranked by combined score, filtering out zero-score documents. No LLM call at query time.
+
+**If that proves insufficient:** Precompute a single embedding vector per document summary (one LLM/embedding API call per book, stored as a `float[]` or `pgvector` column). At query time, embed the user's query (one call) and compute cosine similarity in PostgreSQL. This adds one dependency (`pgvector` extension) and one query-time API call but no separate vector database. Implement only if the keyword + summary approach misses meaningful results in practice.
+
+Implementation is a stretch goal. The data model already supports it — `documents.summary` and `documents.subjects` are in the schema. No new tables or columns are needed to begin.
 
 ## 6. OCR using PostgreSQL as the job queue
 
-The OCR code is currently separate and **not integrated** into this repo or Compose deployment. The supplied OCR prototype already targets searchable PDFs, but its integration, chosen engine, and exact output are not final. When integrated, run it in a separate worker container rather than inside the API request handler. The worker needs access to the private media mount and database; it may also need a Kraken model and the school's OpenRouter credential. The API should display indexed page transcription text without requiring public access to the generated PDF.
+The OCR code is currently separate and **not integrated** into this repo or Compose deployment. When integrated, run it in a separate worker container rather than inside the API request handler. The worker needs access to the private media mount and database. The API displays indexed per-image transcription text without requiring any public access to the generated PDF.
 
 Proposed durable flow:
 
-1. API validates and stores each page image and its page row. Once the uploader explicitly marks a handwritten document complete (or a confirmed expected page count is reached), the API commits one `pending` **document-level** OCR job in PostgreSQL. It sends a PostgreSQL `NOTIFY` **after commit** as a wake-up signal. Repeating the completion request must not create duplicate active jobs.
-2. Worker waits with `LISTEN` and also checks the table periodically so missed notifications do not strand jobs. In a transaction, it claims one ready job (for example with `FOR UPDATE SKIP LOCKED`) and sets a processing lease. This prevents two workers processing the same document at once.
-3. Worker reads the document's ordered page images, transcribes them, produces the multi-page searchable PDF on the private filesystem, and saves extracted **per-page text** in PostgreSQL for text search and UI display. After the PDF is safely in place, it stores `documents.searchable_pdf_key`, updates OCR status, and marks the job finished. On a recoverable error it records the failure and schedules a bounded retry. Expired leases let a restarted worker recover abandoned jobs.
+1. API validates and stores each image and its `document_images` row. Once the uploader explicitly marks a document complete, the API commits one `pending` `ocr_jobs` row in PostgreSQL, recording the chosen `engine` and the current `pages_total`. It sends a PostgreSQL `NOTIFY` **after commit** as a wake-up signal. Repeating the completion request must not create a duplicate active job.
+2. Worker waits with `LISTEN` and also polls periodically so missed notifications do not strand jobs. In a transaction, it claims one ready job (`FOR UPDATE SKIP LOCKED`) and transitions it to `processing`. This prevents two workers handling the same document at once.
+3. Worker reads the document's ordered images by `position`, transcribes each one, increments `pages_done` after each success, produces the multi-page searchable PDF on the private filesystem, and writes extracted text into each `document_images.ocr_text` row. After the PDF is safely in place, it stores `documents.ocr_pdf_key`, sets job `status` to `done`, and records `finished_at`. On a recoverable error it records `error` and increments `attempts`; on exhausting retries it sets `status` to `failed`.
 
-The **table** is the durable queue; `NOTIFY` is only a low-latency nudge. The PDF is useful for preservation/search outside the app, but PostgreSQL cannot search text merely because a PDF exists on disk: the worker must also supply text for the database index. This avoids another broker container at the project's expected volume, while leaving room to adopt a dedicated queue if throughput or operational needs change. Do not send real archive data to an external transcription provider until the school's privacy/no-retention arrangement and the specific pipeline are confirmed.
+The **table** is the durable queue; `NOTIFY` is only a low-latency nudge. PostgreSQL cannot search text merely because a PDF exists on disk — the worker must write OCR text into `document_images.ocr_text` for the database index. This avoids another broker container at the project's expected volume. Do not send real archive data to an external transcription provider until the school's privacy/no-retention arrangement and the specific pipeline are confirmed.
+
+### LLM summarization and keyword enrichment
+
+After OCR completes (job reaches `done`), the worker — or a lightweight follow-up task — makes one LLM call with the full concatenated `ocr_text` and requests two outputs:
+
+1. A ~200-word prose **summary** of the volume → stored in `documents.summary`.
+2. **10–15 semantic keywords**: topics, themes, era, place names, concepts, and useful synonyms that a researcher might search for → merged (deduplicated) into `documents.subjects`.
+
+Both are generated in a single call to minimize latency and cost. The LLM does not run at query time; keywords are pre-indexed alongside the editor-supplied subjects. This means a search for "slave trade" can match a document whose subject was stored as "commerce" if the LLM emitted "slave trade" as a keyword — without any runtime inference overhead.
+
+If the LLM call fails, the job is still considered `done` (OCR text is preserved); summarization failure should be tracked separately (e.g. `summary` remains `NULL`, retried lazily) so a transient API error does not block the OCR result from being searchable.
 
 ## 7. Deployment and release plan
 
@@ -175,8 +245,8 @@ The **table** is the durable queue; `NOTIFY` is only a low-latency nudge. The PD
 
 ### Planned additions and automation
 
-1. Add the private host media directory and API/worker bind mounts when uploads/OCR are implemented. That directory must hold document scans, location images, and generated PDFs with appropriate access controls. Add the worker service/image only after its code and tests are integrated. Keep API and database without public ports.
-2. Add Alembic migrations for shared metadata, the two subtype relationships, page text, document PDF key, and document-level OCR jobs. Backfill existing document metadata before removing old columns. Back up PostgreSQL **and** media together and test restore before real data or automated releases.
+1. Add the private host media directory and API/worker bind mounts when uploads/OCR are implemented. That directory must hold document image originals and derivatives, location images, and generated PDFs with appropriate access controls. Add the worker service/image only after its code and tests are integrated.
+2. Add Alembic migrations for: `document_images` (replacing or renaming the old page table), `locations`, `document_locations`, `location_images`, `ocr_jobs` with the new fields, and `documents.ocr_pdf_key`/`summary`. Back up PostgreSQL **and** media together and test restore before real data or automated releases.
 3. Continue local/CI testing with synthetic fixtures. Keep testing/staging and production as separate environments with distinct volumes, credentials, and Clerk instances when those environments are created.
 4. Activate the draft release workflow only when manual deployment and recovery are verified. CI runs first; GitHub Actions builds commit-SHA-tagged frontend, API, and eventually worker images, pushes them to GHCR, then connects over SSH. The server pulls those image tags, applies migrations, and runs Compose. The current draft workflow is intentionally outside `.github/workflows` and does not run.
 
@@ -185,11 +255,12 @@ The existing release script is a **Compose replacement**, not a zero-downtime ro
 ## 8. Decisions to confirm with the team/client
 
 1. Does one `documents` row correspond to one physical book, a volume, or another archival unit? Can reference numbers repeat?
-2. Which metadata fields and filters genuinely apply to **both** documents and location images? Are authors, subjects, years, locations, captions, and curated keywords supplied, or derived from search? If few fields overlap, would two metadata tables plus a unified search be simpler?
-3. Should unified search show one card per document or one per matching page, and how should a location-image result appear alongside it?
-4. How does the uploader declare that a book's pages are complete before a whole-book searchable PDF job is queued? What happens if pages are later replaced or added?
-5. Which OCR outputs besides searchable PDF and page text must be retained, such as word coordinates? May users download the PDF, or is it internal only?
-6. What are the host disk limit, media backup/restore process, file retention rules, permitted external transcription providers, and OCR retry/resource limits?
+2. Confirm `document_images` field names and semantics before migration: is `position` the right ordering key, or should it be `page_number`? Is `filename` from the original camera file always available?
+3. Which location metadata fields are supplied by the client? The design assumes `name`, `kind`, `region`, `modern_name`, `description`, and optional coordinates. Confirm before writing migrations.
+4. GIS map scope: is this a confirmed stretch goal or explicitly out of scope for CS 440? Coordinates and `kind`/`region` fields are designed for it — remove them if the map is not happening.
+5. How does the uploader declare that a book's pages are complete before the whole-book OCR job is queued? What happens if pages are later replaced or added?
+6. Should `ocr_pdf_key` ever be exposed as a download link to users, or is it permanently internal?
+7. What are the host disk limit, media backup/restore process, file retention rules, permitted external transcription providers, and OCR retry/resource limits?
 
 ## 9. Source of truth and update rule
 
