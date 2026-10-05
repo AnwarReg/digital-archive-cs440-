@@ -19,6 +19,57 @@ docker-compose.yml   local Postgres (dev only, dummy data)
 
 In development, Vite forwards every `/api/*` request to the backend, so frontend code calls `fetch('/api/...')` with no hostname and no CORS setup.
 
+## Architecture
+
+```
+DigitalArchive/
+├── backend/                  FastAPI — HTTP layer and business logic
+│   ├── Dockerfile
+│   ├── requirements.txt
+│   ├── alembic/              ALL migrations (single source of truth for the schema)
+│   └── app/
+│       ├── main.py           mounts routers, registers exception handlers
+│       ├── auth.py           Clerk JWT validation and allowlist check
+│       ├── config.py         pydantic-settings, reads backend/.env
+│       ├── db.py             engine, session, get_db dependency
+│       ├── models/           SQLAlchemy ORM models, one file per table
+│       ├── schemas/          Pydantic request/response shapes (the JSON contract)
+│       ├── routers/          HTTP surface only — one file per resource group
+│       └── services/         All business logic and database access
+├── worker/                   Independent OCR worker — separate Docker image
+│   ├── Dockerfile            Includes Kraken, PyTorch, Gemini SDK
+│   ├── requirements.txt
+│   └── app/
+│       ├── config.py
+│       ├── db.py
+│       ├── models/           Only the 3 tables the worker reads and writes
+│       ├── worker.py         Job queue loop (PostgreSQL LISTEN/NOTIFY)
+│       ├── engines.py        Kraken segmentation + Gemini transcription
+│       ├── pdf_builder.py    Searchable PDF assembly
+│       └── summarize.py      LLM summary and subjects enrichment
+├── frontend/                 React 19 + Vite
+└── docker-compose.yml        db, api, worker, frontend
+```
+
+### Request flow (backend)
+
+The backend enforces a strict three-layer pattern. Every request travels the same path:
+
+```
+HTTP request
+    → router   (app/routers/)   parse request, call one service function, return response
+    → service  (app/services/)  business logic, validation, database access, error handling
+    → model    (app/models/)    SQLAlchemy ORM definitions
+```
+
+**Routers** are HTTP-only. They parse the request, call exactly one service function, and return the result. No database sessions, no `db.query()`, no business logic.
+
+**Services** own everything else. They receive plain Python values, apply business rules, access the database via the `db` session passed in, catch `IntegrityError` and raise `HTTPException`, and return Pydantic-compatible objects.
+
+**Models** are ORM definitions only — no methods, no logic.
+
+The **worker** is fully independent. It has its own database connection and its own copies of the models for the three tables it touches. It does not import anything from the backend package.
+
 ## Prerequisites
 
 - Node.js 20.19+ or 22.12+
