@@ -73,73 +73,106 @@ Run backend tests with `pytest` (from `backend/`, database running). Tests use a
 
 ## Data model
 
-The planned schema. Only `documents` exists so far; the other tables are planned and may change as we learn more about the client's data.
+Only `documents` exists today. Everything else below is the agreed design requiring models and Alembic migrations before it can be used. See the [master design](docs/master-design.md#3-data-model) for the full rationale and open questions.
 
 ```mermaid
 erDiagram
-    locations |o--o{ documents : "is the place of"
+    documents ||--o{ document_images : "contains"
+    documents ||--o{ document_locations : "written at"
+    locations ||--o{ document_locations : "is the place of"
     locations ||--o{ location_images : "has photos"
-    documents ||--o{ document_pages : "has pages"
+    documents ||--o{ ocr_jobs : "is processed by"
 
     documents {
         int id PK
-        string reference "indexed, required, NOT unique"
-        string_array authors "defaults to empty array"
-        string_array subjects "defaults to empty array"
+        string reference "UNIQUE, one row per volume, e.g. T 70/30"
+        string_array authors "unknown authors left out"
+        string_array subjects "human-entered + LLM-enriched after OCR"
         int year_from "indexed"
         int year_to "must be >= year_from"
-        int location_id FK "planned, optional"
-        timestamptz created_at "set by the database"
-        timestamptz updated_at "set by the database"
-        string updated_by "email of last editor, set once auth exists"
+        string summary "optional, AI-written volume summary"
+        string ocr_pdf_key "optional, whole-volume searchable PDF"
+        timestamptz created_at
+        timestamptz updated_at
+        string updated_by "email of last editor"
         timestamptz deleted_at "soft delete, empty = live"
+    }
+
+    document_locations {
+        int document_id PK, FK
+        int location_id PK, FK
     }
 
     locations {
         int id PK
-        string name
-        string description
-        float latitude "optional, for the map view"
-        float longitude "optional, for the map view"
+        string name "UNIQUE, as written, e.g. Annamaboe"
+        string kind "optional: fort, town, region or landmark"
+        string region "e.g. Gold Coast"
+        string modern_name "optional, e.g. Anomabu, Ghana"
+        string description "optional, hover text"
+        float latitude "optional, both or neither"
+        float longitude "optional, both or neither"
         timestamptz created_at
         timestamptz updated_at
-        string updated_by
         timestamptz deleted_at
     }
 
-    document_pages {
+    document_images {
         int id PK
         int document_id FK
-        int page_number "unique per document"
-        string file_key "path in file storage, not the image itself"
+        string filename "e.g. DSC_0161, unique per document"
+        int position "reading order, unique per document"
+        string page_label "optional, e.g. 6-7"
+        string original_key "NEF or JPG on the server, never served"
+        string image_key "web JPEG, left panel, OCR input"
+        string thumbnail_key "small JPEG for result lists"
+        string ocr_text "extracted text for this page, searchable"
         timestamptz created_at
+        timestamptz updated_at
+    }
+
+    ocr_jobs {
+        int id PK
+        int document_id FK
+        string engine "gemini, qwen or kraken"
+        string status "pending, processing, done or failed"
+        int pages_total "images in the volume when the job started"
+        int pages_done "live progress"
+        string error "optional, why it failed"
+        int attempts
+        timestamptz created_at
+        timestamptz started_at
+        timestamptz finished_at
     }
 
     location_images {
         int id PK
         int location_id FK
-        string file_key "path in file storage"
-        string caption
+        int position "display order, unique per location"
+        string image_key "photo on the server"
+        string thumbnail_key "small version"
+        string caption "optional"
         timestamptz created_at
     }
 ```
 
 | Table | Status | Notes |
 |---|---|---|
-| `documents` | Built | One archival item (a letter, a ledger...). No title: the client's metadata doesn't have one. A document requires a `reference`. |
-| `locations` | Planned | A place related to documents. Adds the optional `documents.location_id` foreign key. |
-| `document_pages` | Planned | One row per scanned page. Text extracted from a page (SRS 5.2.3) will also be stored here. |
-| `location_images` | Planned | Photos of a location. |
+| `documents` | Built | One handwritten book or archival volume. Requires a `reference`. `subjects` is seeded by the editor and enriched by the LLM pipeline after OCR. |
+| `document_locations` | Planned | Many-to-many join between documents and locations. A document may mention many places; a location may appear in many documents. |
+| `locations` | Planned | A named real-world place. `latitude`/`longitude` are optional but must be supplied as a pair; used by the GIS map stretch goal. |
+| `document_images` | Planned | One scanned page per row. `ocr_text` is populated by the OCR worker and indexed for full-text search. `original_key` is never served to browsers. |
+| `ocr_jobs` | Planned | One job per OCR run. Tracks engine, live progress, and failure details. Only one active job per document at a time. |
+| `location_images` | Planned | Photographs of a location — illustrative, not archival. Ordered by `position` within their location. |
 
 **Relationships and delete rules**
 
-- A document has **zero or one** location; a location has many documents. The foreign key lives on the "many" side (`documents.location_id`).
-- Deleting a **location** keeps its documents (`location_id` is set to empty) and deletes its photos.
-- Deleting a **document** deletes its pages.
-- Documents and locations are normally **soft-deleted** (`deleted_at` is set) so nothing is lost by accident.
-- Image files are never stored in the database, only their `file_key` (SRS 5.1).
+- A document can mention **many** locations; a location can appear in **many** documents. The association is recorded in `document_locations` (composite PK, no extra columns).
+- Deleting a **document** soft-deletes it (`deleted_at`); its `document_images` and `ocr_jobs` rows are removed. Deleting an image nulls `ocr_pdf_key` to flag a re-run.
+- Deleting a **location** soft-deletes it; existing `document_locations` rows are preserved but the location is excluded from map and filter results.
+- Image and PDF bytes are **never** stored in the database — only their relative storage keys. Keys are never sent to browsers; images are streamed via authenticated API endpoints (SRS 5.1).
 
-**Later, when the features that need them are built:** users / allowlist (auth), keywords and categories (search and browse, SRS 2.2), related documents (SRS 3.5), and text-extraction jobs (SRS 5.2.3).
+**Later, when the features that need them are built:** word-level bounding boxes from OCR (SRS 5.2.3), related documents (SRS 3.5), and user/allowlist table to replace the env-var allowlist.
 
 ## Changing the database schema
 
@@ -167,36 +200,35 @@ Don't commit to `main` directly. Create a branch (`git checkout -b feature/short
 
 ## Archive API scaffold
 
-The read-only archive routes are contracts only: valid requests return HTTP **501**
-with `{"detail":"This archive endpoint is not implemented yet."}`. Invalid query
-parameters return 422. No database queries, image serving, search, or authentication
-are implemented by these stubs. Add Clerk validation and project authorization
-before implementing protected data responses. Existing document routes are unchanged.
+Stub routes return HTTP **501** `{"detail":"This archive endpoint is not implemented yet."}`. Invalid parameters return 422. The full endpoint list with request/response shapes is in [`docs/api_contract.xlsx`](docs/api_contract.xlsx). Below is a summary by group.
 
-- `GET /api/documents?page=1&page_size=6`: paginated archival file cards.
-- `GET /api/search`: paginated page results. Optional query parameters: `q`, `file`,
-  `author`, `location`, `subject`, `from`, `to`, `sort`, `page`, `page_size`.
-  Omit `q` to browse. Sort values: `reference` (default), `oldest`, `newest`, `relevance`.
-- `GET /api/filters`: dropdown values keyed by `file`, `author`, `location`, `subject`.
-- `GET /api/pages/{page_id}`: page metadata, text, image URL, and previous/next IDs.
-- `GET /api/pages/{page_id}/image?variant=full`: browser derivative; use
-  `variant=thumbnail` for thumbnails. Neither variant exposes originals.
+**Documents**
+- `POST /api/documents` — create a document (partly implemented)
+- `GET /api/documents/{id}` — fetch one document with its linked locations (implemented)
+- `GET /api/documents?q=&authors=&subjects=&year_from=&year_to=&location_id=&sort=&page=&page_size=` — paginated list and full-text OCR search (501 scaffold)
+- `PATCH /api/documents/{id}` — update metadata; `subjects` replaces the full array
+- `DELETE /api/documents/{id}` — soft-delete
 
-Paginated JSON contracts contain `items`, `total`, `page`, and `pageCount`.
-Full response schemas are in `/docs`. Authors and subjects are arrays matching the
-existing document model; unavailable descriptive metadata may be null.
+**Document images** (scanned pages)
+- `POST /api/documents/{id}/images` — upload one page (`multipart/form-data`, `file` + `position`). For 40–100 pages, upload 4–6 in parallel; check existing positions with `GET /api/documents/{id}/images` before resuming an interrupted session.
+- `GET /api/documents/{id}/images/{image_id}` — metadata and OCR text for one page
+- `GET /api/documents/{id}/images/{image_id}/file?variant=full|thumbnail` — stream authenticated image derivative; originals are never served
+- `PATCH /api/documents/{id}/images/{image_id}` — reorder or relabel a page
+- `DELETE /api/documents/{id}/images/{image_id}` — remove page and its files; nulls `ocr_pdf_key`
+- `POST /api/documents/{id}/complete-upload` — declare pages complete and enqueue one OCR job (idempotent)
+- `GET /api/ocr-jobs/{document_id}` — live OCR progress (`pages_done`, `pages_total`, `status`)
 
-`frontend/src/services/archiveApi.js` exposes `listDocuments`, `search`, `getFilters`,
-`getPage`, and `imageUrl`, using the existing Vite `/api` proxy. JSON methods return
-promises, accept an optional `{ signal }`, and reject unsuccessful responses (including
-501). `frontend/src/services/api.js` provides the shared transport for future services.
+**Locations**
+- `POST /api/locations` — create a location; `latitude`/`longitude` must be a pair or both omitted
+- `GET /api/locations?has_coordinates=true` — list locations; `has_coordinates=true` returns map-ready records for the GIS view
+- `GET /api/locations/{id}` — full detail with nested `images[]` and linked `documents[]`
+- `PATCH /api/locations/{id}` — partial update
+- `DELETE /api/locations/{id}` — soft-delete; preserves `document_locations` rows
+- `POST /api/locations/{id}/images` — upload a location photograph
+- `POST /api/documents/{id}/locations` — link a location to a document
+- `DELETE /api/documents/{id}/locations/{location_id}` — remove the association
 
-The archive screens now call these services with loading/error states and retry
-controls. Search sends only supported query parameters. File cards and results use
-server pagination; the viewer uses `previousPageId`/`nextPageId`, metadata arrays,
-and returned image URLs. Failed requests do not fall back to static records.
-Until backend services are implemented, archive screens show the 501 unavailable
-state. The research guide and other editorial content remain static.
+**Filters**
+- `GET /api/filters` — distinct `authors`, `subjects`, `locations`, and year range from live documents
 
-Add future contracts in `app/schemas`, routes in `app/routers`, and data operations
-in `app/services`. This scaffold adds no database schema or migrations.
+Add new contracts in `app/schemas`, routes in `app/routers`, and data access in `app/services`. Storage keys are never returned to clients — images are always served through the streaming endpoints above.
