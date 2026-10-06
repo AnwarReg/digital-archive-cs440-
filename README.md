@@ -36,19 +36,13 @@ DigitalArchive/
 │       ├── schemas/          Pydantic request/response shapes (the JSON contract)
 │       ├── routers/          HTTP surface only — one file per resource group
 │       └── services/         All business logic and database access
-├── worker/                   Independent OCR worker — separate Docker image
-│   ├── Dockerfile            Includes Kraken, PyTorch, Gemini SDK
+├── worker/                   OCR worker scaffold — folder exists to separate it from backend
+│   ├── Dockerfile            scaffold; not functional until W1 is implemented
 │   ├── requirements.txt
 │   └── app/
-│       ├── config.py
-│       ├── db.py
-│       ├── models/           Only the 3 tables the worker reads and writes
-│       ├── worker.py         Job queue loop (PostgreSQL LISTEN/NOTIFY)
-│       ├── engines.py        Kraken segmentation + Gemini transcription
-│       ├── pdf_builder.py    Searchable PDF assembly
-│       └── summarize.py      LLM summary and subjects enrichment
+│       └── worker.py         stub only
 ├── frontend/                 React 19 + Vite
-└── docker-compose.yml        db, api, worker, frontend
+└── docker-compose.yml        db only (worker service added when W1 is complete)
 ```
 
 ### Request flow (backend)
@@ -62,13 +56,13 @@ HTTP request
     → model    (app/models/)    SQLAlchemy ORM definitions
 ```
 
-**Routers** are HTTP-only. They parse the request, call exactly one service function, and return the result. No database sessions, no `db.query()`, no business logic.
+**Routers** are HTTP-only. They receive the database session via `Depends(get_db)` and pass it to the service — they never call db methods directly. No business logic.
 
-**Services** own everything else. They receive plain Python values, apply business rules, access the database via the `db` session passed in, catch `IntegrityError` and raise `HTTPException`, and return Pydantic-compatible objects.
+**Services** receive the `db` session as a parameter, apply business rules, access the database, and raise application-level exceptions (e.g. `DocumentNotFound`, `DuplicateReference`). Exception handlers registered in `main.py` convert these to HTTP responses. Services never import from FastAPI.
 
 **Models** are ORM definitions only — no methods, no logic.
 
-The **worker** is fully independent. It has its own database connection and its own copies of the models for the three tables it touches. It does not import anything from the backend package.
+The **worker** is a separate service. When implemented, it will have its own database connection and its own model definitions for the tables it touches. It does not import anything from the backend package.
 
 ## Prerequisites
 
