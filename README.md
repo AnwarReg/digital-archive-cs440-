@@ -19,6 +19,51 @@ docker-compose.yml   local Postgres (dev only, dummy data)
 
 In development, Vite forwards every `/api/*` request to the backend, so frontend code calls `fetch('/api/...')` with no hostname and no CORS setup.
 
+## Architecture
+
+```
+DigitalArchive/
+├── backend/                  FastAPI — HTTP layer and business logic
+│   ├── Dockerfile
+│   ├── requirements.txt
+│   ├── alembic/              ALL migrations (single source of truth for the schema)
+│   └── app/
+│       ├── main.py           mounts routers, registers exception handlers
+│       ├── auth.py           Clerk JWT validation and allowlist check
+│       ├── config.py         pydantic-settings, reads backend/.env
+│       ├── db.py             engine, session, get_db dependency
+│       ├── models/           SQLAlchemy ORM models, one file per table
+│       ├── schemas/          Pydantic request/response shapes (the JSON contract)
+│       ├── routers/          HTTP surface only — one file per resource group
+│       └── services/         All business logic and database access
+├── worker/                   OCR worker scaffold — folder exists to separate it from backend
+│   ├── Dockerfile            scaffold; not functional until W1 is implemented
+│   ├── requirements.txt
+│   └── app/
+│       └── worker.py         stub only
+├── frontend/                 React 19 + Vite
+└── docker-compose.yml        db only (worker service added when W1 is complete)
+```
+
+### Request flow (backend)
+
+The backend enforces a strict three-layer pattern. Every request travels the same path:
+
+```
+HTTP request
+    → router   (app/routers/)   parse request, call one service function, return response
+    → service  (app/services/)  business logic, validation, database access, error handling
+    → model    (app/models/)    SQLAlchemy ORM definitions
+```
+
+**Routers** are HTTP-only. They receive the database session via `Depends(get_db)` and pass it to the service — they never call db methods directly. No business logic.
+
+**Services** receive the `db` session as a parameter, apply business rules, access the database, and raise application-level exceptions (e.g. `DocumentNotFound`, `DuplicateReference`). Exception handlers registered in `main.py` convert these to HTTP responses. Services never import from FastAPI.
+
+**Models** are ORM definitions only — no methods, no logic.
+
+The **worker** is a separate service. When implemented, it will have its own database connection and its own model definitions for the tables it touches. It does not import anything from the backend package.
+
 ## Prerequisites
 
 - Node.js 20.19+ or 22.12+

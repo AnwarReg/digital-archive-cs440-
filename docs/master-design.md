@@ -16,9 +16,9 @@ A **stretch goal** is a GIS map view: markers on a world map for each location w
 | State | Decision |
 |---|---|
 | Implemented | React/Vite frontend; FastAPI backend; PostgreSQL; Clerk sign-in and backend token verification; email allowlist; basic document metadata create/read. |
-| Agreed direction | Documents and location images in separate tables (no shared polymorphic `archive_items` table); UNION-based search across both; many-to-many documents↔locations via `document_locations`; image files and generated searchable PDFs on the private server filesystem; OCR worker generates one `ocr_pdf_key` per document; PostgreSQL job table as the durable OCR queue; protected image delivery through the API. |
+| Agreed direction | Documents and location images in separate tables (no shared polymorphic `archive_items` table); UNION-based search across both; many-to-many documents↔locations via `document_locations`; image files and generated searchable PDFs on the private server filesystem; OCR worker generates one `ocr_pdf_key` per document; PostgreSQL job table as the durable OCR queue; protected image delivery through the API; OCR pipeline: Kraken for line segmentation, Gemini for transcription. |
 | Dropped | Shared `archive_items` polymorphic table — join complexity outweighs benefit at this scale; separate tables with UNION search are simpler and sufficient. |
-| Open | GIS map scope and priority; exact location_image metadata fields to confirm with client; whether `ocr_pdf_key` is ever exposed as a user-facing download; upload-completion rule; OCR engine choice; storage capacity and backups; final OCR retry policy. |
+| Open | GIS map scope and priority; exact location_image metadata fields to confirm with client; whether `ocr_pdf_key` is ever exposed as a user-facing download; upload-completion rule; storage capacity and backups; final OCR retry policy. |
 
 The earlier S3/object-store concept is **not** the current storage plan. The OCR worker will generate a searchable PDF per handwritten document and save it on the private filesystem. Store its **relative storage key** in `documents.ocr_pdf_key`. The PDF is an internal output; a public downloadable PDF link is **not** currently required — readers see transcribed text in the UI.
 
@@ -214,6 +214,8 @@ Implementation is a stretch goal. The data model already supports it — `docume
 ## 6. OCR using PostgreSQL as the job queue
 
 The OCR code is currently separate and **not integrated** into this repo or Compose deployment. When integrated, run it in a separate worker container rather than inside the API request handler. The worker needs access to the private media mount and database. The API displays indexed per-image transcription text without requiring any public access to the generated PDF.
+
+**Decided pipeline:** Kraken performs line segmentation on each page image, producing numbered line regions. Those regions are sent to Gemini for transcription in `[N]: text` format. A second Gemini pass corrects the output. The worker writes per-image `ocr_text` into `document_images` and assembles a searchable PDF. Deployment details (image, Compose wiring, credentials) are owned by the worker track.
 
 Proposed durable flow:
 
