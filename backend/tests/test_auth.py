@@ -88,3 +88,16 @@ def test_empty_allowlist_denies_read_and_write(auth_client, monkeypatch):
 def test_health_stays_public(auth_client):
     client, _ = auth_client
     assert client.get("/api/health").status_code == 200
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+@pytest.mark.parametrize("access,expected", [("missing", 401), ("invalid", 401), ("unapproved", 403)])
+def test_locations_require_approved_session(auth_client, method, access, expected):
+    client, key = auth_client
+    headers = {}
+    if access == "invalid":
+        headers = {"Authorization": "Bearer invalid"}
+    elif access == "unapproved":
+        headers = token(key, email="stranger@example.test")
+    kwargs = {"json": {"name": "Synthetic place"}} if method == "post" else {}
+    assert client.request(method, "/api/locations", headers=headers, **kwargs).status_code == expected

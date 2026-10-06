@@ -264,8 +264,8 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 - `GET /api/ocr-jobs/{document_id}` — live OCR progress (`pages_done`, `pages_total`, `status`)
 
 **Locations**
-- `POST /api/locations` — create a location; `latitude`/`longitude` must be a pair or both omitted
-- `GET /api/locations?has_coordinates=true` — list locations; `has_coordinates=true` returns map-ready records for the GIS view
+- `POST /api/locations` — implemented: create a location; `latitude`/`longitude` must be a pair or both omitted
+- `GET /api/locations?has_coordinates=true` — implemented: list locations; `has_coordinates=true` returns map-ready records for the GIS view
 - `GET /api/locations/{id}` — full detail with nested `images[]` and linked `documents[]`
 - `PATCH /api/locations/{id}` — partial update
 - `DELETE /api/locations/{id}` — soft-delete; preserves `document_locations` rows
@@ -277,3 +277,45 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 - `GET /api/filters` — distinct `authors`, `subjects`, `locations`, and year range from live documents
 
 Add new contracts in `app/schemas`, routes in `app/routers`, and data access in `app/services`. Storage keys are never returned to clients — images are always served through the streaming endpoints above.
+
+### Location create/list contract (L1, #33)
+
+Both endpoints require an approved session: missing/invalid tokens return `401`,
+and unapproved accounts return `403`. Every approved user may create locations.
+
+`POST /api/locations` accepts a required, trimmed, nonblank historical `name`.
+Names are exactly case-sensitive after trimming (`Annamaboe` and `annamaboe`
+remain distinct); duplicate names return `409` via `uq_locations_name`, including
+names reserved by soft-deleted records. Optional `kind`, `region`, `modern_name`,
+and `description` default to null; `kind` has no fixed enum. Keep modern spelling
+in `modern_name`. Coordinates must both be null/omitted or both finite numbers,
+with latitude in [-90, 90] and longitude in [-180, 180]. Zero is valid. Invalid
+payloads and malformed boolean filters return `422`.
+
+Minimal request: `{"name":"Annamaboe"}`. Fully populated synthetic request:
+
+```json
+{"name":"Annamaboe","kind":"town","region":"Gold Coast","modern_name":"Anomabu","description":"Synthetic example","latitude":0,"longitude":0}
+```
+
+Example `201` response (IDs and timestamps are generated):
+
+```json
+{"id":1,"name":"Annamaboe","kind":"town","region":"Gold Coast","modern_name":"Anomabu","description":"Synthetic example","latitude":0.0,"longitude":0.0,"created_at":"2026-10-06T12:00:00Z","updated_at":"2026-10-06T12:00:00Z","thumbnail":null}
+```
+
+`GET /api/locations` returns a plain JSON array of these public records, ordered
+by `name, id`, with no pagination or silent truncation. An empty collection returns
+`[]`. Omitted/false `has_coordinates` returns all live records; true returns only
+complete coordinate pairs. Soft-deleted records never appear. Storage keys and
+`deleted_at` are excluded from the public response.
+
+`thumbnail` is nullable and currently always null. Issue #36 will supply the first
+photo by position through a protected URL, once shared media delivery is available;
+L1 does not invent a streaming URL or expose a storage key.
+
+Schema follow-up pending coordination with #25 owner @mschoshin: the merged schema
+already enforces `uq_locations_name`, paired coordinates, and unique photo positions,
+but lacks database coordinate-range checks. L1 validates ranges at the API boundary;
+a coordinated follow-up migration is still required to finish #33. Shared media URL
+coordination with @minhvdq (#30/#31) remains pending before photo integration.
