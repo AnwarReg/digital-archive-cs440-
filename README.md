@@ -73,7 +73,7 @@ Run backend tests with `pytest` (from `backend/`, database running). Tests use a
 
 ## Data model
 
-Only `documents` exists today. Everything else below is the agreed design requiring models and Alembic migrations before it can be used. See the [master design](docs/master-design.md#3-data-model) for the full rationale and open questions.
+The database schema below is implemented in SQLAlchemy models and Alembic migrations. API and worker features that use several of these tables are still planned. See the [master design](docs/master-design.md#3-data-model) for the full rationale and open questions.
 
 ```mermaid
 erDiagram
@@ -159,11 +159,11 @@ erDiagram
 | Table | Status | Notes |
 |---|---|---|
 | `documents` | Built | One handwritten book or archival volume. Requires a `reference`. `subjects` is seeded by the editor and enriched by the LLM pipeline after OCR. |
-| `document_locations` | Planned | Many-to-many join between documents and locations. A document may mention many places; a location may appear in many documents. |
-| `locations` | Planned | A named real-world place. `latitude`/`longitude` are optional but must be supplied as a pair; used by the GIS map stretch goal. |
-| `document_images` | Planned | One scanned page per row. `ocr_text` is populated by the OCR worker and indexed for full-text search. `original_key` is never served to browsers. |
-| `ocr_jobs` | Planned | One job per OCR run. Tracks engine, live progress, and failure details. Only one active job per document at a time. |
-| `location_images` | Planned | Photographs of a location — illustrative, not archival. Ordered by `position` within their location. |
+| `document_locations` | Schema built | Many-to-many join between documents and locations. A document may mention many places; a location may appear in many documents. |
+| `locations` | Schema built | A named real-world place. `latitude`/`longitude` are optional but must be supplied as a pair; used by the GIS map stretch goal. |
+| `document_images` | Schema built | One scanned page per row. `ocr_text` is stored per page; full-text search and image handling are planned. `original_key` is never served to browsers. |
+| `ocr_jobs` | Schema built | One job per OCR run. Tracks engine, live progress, and failure details. Queue and worker behavior are planned. |
+| `location_images` | Schema built | Photographs of a location — illustrative, not archival. Ordered by `position` within their location. |
 
 **Relationships and delete rules**
 
