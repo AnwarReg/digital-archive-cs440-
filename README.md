@@ -313,9 +313,3 @@ complete coordinate pairs. Soft-deleted records never appear. Storage keys and
 `thumbnail` is nullable and currently always null. Issue #36 will supply the first
 photo by position through a protected URL, once shared media delivery is available;
 L1 does not invent a streaming URL or expose a storage key.
-
-Schema follow-up pending coordination with #25 owner @mschoshin: the merged schema
-already enforces `uq_locations_name`, paired coordinates, and unique photo positions,
-but lacks database coordinate-range checks. L1 validates ranges at the API boundary;
-a coordinated follow-up migration is still required to finish #33. Shared media URL
-coordination with @minhvdq (#30/#31) remains pending before photo integration.
