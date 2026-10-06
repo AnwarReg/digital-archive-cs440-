@@ -1,11 +1,9 @@
-"""Provisional frontend contracts, independent of the future database schema."""
-
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
 
-class SearchParams(BaseModel):
+class DocumentSearchParams(BaseModel):
     q: str = ""
     file: str = ""
     author: str = ""
@@ -24,7 +22,7 @@ class SearchParams(BaseModel):
         return self
 
 
-class ArchiveFile(BaseModel):
+class DocumentCard(BaseModel):
     id: str
     reference: str
     years: str | None = None
@@ -34,14 +32,14 @@ class ArchiveFile(BaseModel):
     thumbnail: str | None = None
 
 
-class FileResults(BaseModel):
-    items: list[ArchiveFile]
+class DocumentListResults(BaseModel):
+    items: list[DocumentCard]
     total: int
     page: int
     pageCount: int
 
 
-class PageSummary(BaseModel):
+class DocumentSearchItem(BaseModel):
     id: str
     file: str
     document: str
@@ -58,7 +56,7 @@ class PageSummary(BaseModel):
     thumbnail: str | None = None
 
 
-class PageDetail(PageSummary):
+class DocumentPageDetail(DocumentSearchItem):
     text: str | None = None
     transcriptionStatus: Literal["pending", "available", "failed"]
     image: str | None = None
@@ -66,14 +64,14 @@ class PageDetail(PageSummary):
     nextPageId: str | None = None
 
 
-class SearchResults(BaseModel):
-    items: list[PageSummary]
+class DocumentSearchResults(BaseModel):
+    items: list[DocumentSearchItem]
     total: int
     page: int
     pageCount: int
 
 
-class FilterOptions(BaseModel):
+class DocumentFilterOptions(BaseModel):
     file: list[str]
     author: list[str]
     location: list[str]

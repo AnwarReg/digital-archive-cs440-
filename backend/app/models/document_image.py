@@ -1,0 +1,36 @@
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, Text, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+
+class DocumentImage(Base):
+    __tablename__ = "document_images"
+    __table_args__ = (
+        UniqueConstraint(
+            "document_id", "filename", name="uq_document_images_document_filename"
+        ),
+        UniqueConstraint(
+            "document_id", "position", name="uq_document_images_document_position"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), index=True
+    )
+    filename: Mapped[str]
+    position: Mapped[int]
+    page_label: Mapped[str | None]
+    original_key: Mapped[str]
+    image_key: Mapped[str]
+    thumbnail_key: Mapped[str]
+    ocr_text: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

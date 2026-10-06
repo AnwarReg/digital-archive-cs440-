@@ -1,29 +1,22 @@
-"""Archive service implementation based on the master architecture design.
-
-Reference: docs/master-design.md and README.md (design/master-architecture)
-"""
+"""Search and browse operations over the documents table."""
 
 import math
 from typing import Literal
 
 from fastapi import HTTPException
-from sqlalchemy import and_, case, desc, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Document
-from app.schemas.archive import (
-    ArchiveFile,
-    FileResults,
-    FilterOptions,
-    PageDetail,
-    PageSummary,
-    SearchParams,
-    SearchResults,
+from app.schemas.document_search import (
+    DocumentCard,
+    DocumentFilterOptions,
+    DocumentListResults,
+    DocumentPageDetail,
+    DocumentSearchItem,
+    DocumentSearchParams,
+    DocumentSearchResults,
 )
-
-
-class ArchiveNotImplementedError(Exception):
-    pass
 
 
 def _generate_match_snippet(doc: Document, q: str | None = None) -> str:
@@ -61,8 +54,8 @@ def _generate_match_snippet(doc: Document, q: str | None = None) -> str:
     return f"Archival record {doc.reference}"
 
 
-def _doc_to_page_summary(doc: Document, q: str | None = None) -> PageSummary:
-    return PageSummary(
+def _doc_to_search_item(doc: Document, q: str | None = None) -> DocumentSearchItem:
+    return DocumentSearchItem(
         id=str(doc.id),
         file=doc.reference,
         document=doc.reference,
@@ -80,8 +73,8 @@ def _doc_to_page_summary(doc: Document, q: str | None = None) -> PageSummary:
     )
 
 
-def search_pages(db: Session, params: SearchParams) -> SearchResults:
-    """Search and browse archival documents per master-design.md section 5.
+def search_documents(db: Session, params: DocumentSearchParams) -> DocumentSearchResults:
+    """Search and browse documents by their indexed metadata.
 
     - Omit q to browse pages; with q, find matching records.
     - Filters: file (reference), author, subject, location, year range (from/to).
@@ -165,9 +158,9 @@ def search_pages(db: Session, params: SearchParams) -> SearchResults:
     offset = (params.page - 1) * params.page_size
     results = db.scalars(query.offset(offset).limit(params.page_size)).all()
 
-    items = [_doc_to_page_summary(doc, params.q) for doc in results]
+    items = [_doc_to_search_item(doc, params.q) for doc in results]
 
-    return SearchResults(
+    return DocumentSearchResults(
         items=items,
         total=total,
         page=params.page,
@@ -175,7 +168,7 @@ def search_pages(db: Session, params: SearchParams) -> SearchResults:
     )
 
 
-def get_filters(db: Session) -> FilterOptions:
+def get_filters(db: Session) -> DocumentFilterOptions:
     """Return sorted distinct available values for supported dropdowns.
 
     Per master-design.md section 5: 'The PDF proposes file, author, location,
@@ -187,7 +180,7 @@ def get_filters(db: Session) -> FilterOptions:
     authors = sorted({a.strip() for d in docs if d.authors for a in d.authors if a and a.strip()})
     subjects = sorted({s.strip() for d in docs if d.subjects for s in d.subjects if s and s.strip()})
 
-    return FilterOptions(
+    return DocumentFilterOptions(
         file=files,
         author=authors,
         location=[],  # Empty list per design spec: collection has no location records yet
@@ -195,8 +188,8 @@ def get_filters(db: Session) -> FilterOptions:
     )
 
 
-def list_documents(db: Session, page: int, page_size: int) -> FileResults:
-    """Return paginated book/archival file cards per master-design.md section 5."""
+def list_documents(db: Session, page: int, page_size: int) -> DocumentListResults:
+    """Return paginated document cards."""
     query = select(Document).where(Document.deleted_at.is_(None)).order_by(Document.reference.asc())
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     page_count = math.ceil(total / page_size) if total > 0 else 0
@@ -204,7 +197,7 @@ def list_documents(db: Session, page: int, page_size: int) -> FileResults:
     results = db.scalars(query.offset(offset).limit(page_size)).all()
 
     items = [
-        ArchiveFile(
+        DocumentCard(
             id=str(doc.id),
             reference=doc.reference,
             years=f"{doc.year_from or ''}–{doc.year_to or ''}".strip("–") or None,
@@ -216,7 +209,7 @@ def list_documents(db: Session, page: int, page_size: int) -> FileResults:
         for doc in results
     ]
 
-    return FileResults(
+    return DocumentListResults(
         items=items,
         total=total,
         page=page,
@@ -224,8 +217,8 @@ def list_documents(db: Session, page: int, page_size: int) -> FileResults:
     )
 
 
-def get_page(db: Session, page_id: str) -> PageDetail:
-    """Return page detail with navigation context per master-design.md section 5."""
+def get_document_page(db: Session, page_id: str) -> DocumentPageDetail:
+    """Return a document detail view with neighboring document IDs."""
     try:
         doc_id = int(page_id)
     except ValueError:
@@ -249,8 +242,8 @@ def get_page(db: Session, page_id: str) -> PageDetail:
         .limit(1)
     ).first()
 
-    summary = _doc_to_page_summary(doc)
-    return PageDetail(
+    summary = _doc_to_search_item(doc)
+    return DocumentPageDetail(
         **summary.model_dump(),
         text=summary.snippet,
         transcriptionStatus="available",
@@ -260,5 +253,5 @@ def get_page(db: Session, page_id: str) -> PageDetail:
     )
 
 
-def get_image(page_id: str, variant: Literal["full", "thumbnail"] = "full"):
+def get_document_image(page_id: str, variant: Literal["full", "thumbnail"] = "full"):
     raise HTTPException(status_code=404, detail="Scan image not available yet")
