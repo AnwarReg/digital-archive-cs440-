@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, String, func
+from sqlalchemy import CheckConstraint, DateTime, String, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -11,12 +11,10 @@ class Document(Base):
     """One archival item (e.g. a letter or a ledger), described by its metadata."""
 
     __tablename__ = "documents"
-    __table_args__ = (
-        CheckConstraint("year_to >= year_from", name="year_range"),
-    )
+    __table_args__ = (CheckConstraint("year_to >= year_from", name="year_range"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    reference: Mapped[str] = mapped_column(index=True)
+    reference: Mapped[str] = mapped_column(unique=True)
     authors: Mapped[list[str]] = mapped_column(
         ARRAY(String), default=list, server_default="{}"
     )
@@ -25,6 +23,8 @@ class Document(Base):
     )
     year_from: Mapped[int | None] = mapped_column(index=True)
     year_to: Mapped[int | None]
+    summary: Mapped[str | None] = mapped_column(Text)
+    ocr_pdf_key: Mapped[str | None]
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

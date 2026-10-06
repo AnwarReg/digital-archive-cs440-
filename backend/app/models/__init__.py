@@ -1,4 +1,16 @@
 # Import every model module here, or Alembic won't see it.
 from app.models.document import Document
+from app.models.document_image import DocumentImage
+from app.models.document_location import DocumentLocation
+from app.models.location import Location
+from app.models.location_image import LocationImage
+from app.models.ocr_job import OcrJob
 
-__all__ = ["Document"]
+__all__ = [
+    "Document",
+    "DocumentImage",
+    "DocumentLocation",
+    "Location",
+    "LocationImage",
+    "OcrJob",
+]
