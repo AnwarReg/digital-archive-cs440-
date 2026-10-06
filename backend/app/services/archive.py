@@ -121,19 +121,19 @@ def search_pages(db: Session, params: SearchParams) -> SearchResults:
         # Matching location is currently impossible since no documents have locations
         query = query.where(Document.id == -1)
 
-    # Year range filters
+    # Year range filters exclude documents that only touch either boundary.
     if params.from_ is not None:
         query = query.where(
             or_(
-                Document.year_to >= params.from_,
-                and_(Document.year_to.is_(None), Document.year_from >= params.from_),
+                Document.year_to > params.from_,
+                and_(Document.year_to.is_(None), Document.year_from > params.from_),
             )
         )
     if params.to is not None:
         query = query.where(
             or_(
-                Document.year_from <= params.to,
-                and_(Document.year_from.is_(None), Document.year_to <= params.to),
+                Document.year_from < params.to,
+                and_(Document.year_from.is_(None), Document.year_to < params.to),
             )
         )
 
