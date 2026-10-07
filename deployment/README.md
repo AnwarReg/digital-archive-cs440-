@@ -77,20 +77,16 @@ use generated RSA keys; real Clerk sign-in still requires the dashboard setup.
 ## 2. Build images manually
 
 Docker Engine must be running. Pick a unique release tag and use the same tag
-for both images. Example commands below use `test-001`; change it for new builds.
+for all three application images. Example commands below use `test-001`; change
+it for new builds.
 
 ```powershell
 docker login ghcr.io -u AnwarReg
 docker build -t ghcr.io/anwarreg/digital-archive-backend:test-001 backend
 docker build --build-arg VITE_CLERK_PUBLISHABLE_KEY=pk_test_YOUR_PUBLIC_KEY -t ghcr.io/anwarreg/digital-archive-frontend:test-001 frontend
+docker build -t ghcr.io/anwarreg/digital-archive-worker:test-001 worker
 docker push ghcr.io/anwarreg/digital-archive-backend:test-001
 docker push ghcr.io/anwarreg/digital-archive-frontend:test-001
-```
-
-When the worker has passed its tests, build and push a matching worker image:
-
-```powershell
-docker build -t ghcr.io/anwarreg/digital-archive-worker:test-001 worker
 docker push ghcr.io/anwarreg/digital-archive-worker:test-001
 ```
 
@@ -104,9 +100,11 @@ changing it requires rebuilding the frontend image.
 Create `/opt/digital-archive` on the server. **Before replacing the current
 Compose file**, create `/opt/digital-archive/media`, set its group ID to `10001`,
 and give that group read/write/traverse access (for example, directory mode
-`2770`). The API and worker containers join GID `10001` without running as root.
-Compose deliberately refuses to create this directory
-implicitly. Back it up separately from PostgreSQL; never place it inside an image.
+`2770`). Put the Kraken model file at `KRAKEN_MODEL_HOST_PATH` and make it
+readable by GID `10001`. The API and worker containers join GID `10001` without
+running as root. Compose deliberately refuses to create these host paths
+implicitly. Back up media separately from PostgreSQL; never place it or the
+model inside an image.
 Copy `deployment/compose.yml` there
 as `compose.yml`. Copy the environment example as `.env`, fill its placeholders
 on the server, and restrict it with `chmod 600 .env`. Never commit that private file.
@@ -116,8 +114,9 @@ SSH is for commands; `scp` transfers files, for example:
 scp deployment/compose.yml USER@HOST:/opt/digital-archive/compose.yml
 ```
 
-Set both image versions, a strong database password, Clerk issuer, the exact
-public HTTPS origin, and approved-user list. `DATABASE_URL` uses **db:5432**,
+Set all three image versions, a strong database password, Clerk issuer, the exact
+public HTTPS origin, approved-user list, model path, and `OPENROUTER_KEY`.
+`DATABASE_URL` uses **db:5432**,
 not localhost. URL-encode password characters in the URL. PostgreSQL creates
 credentials only when its volume is first initialized; changing `.env` later
 does not itself change the existing database password.
@@ -147,26 +146,22 @@ database are working. Never run `docker compose down -v` on a valuable database.
 
 Only frontend/Nginx publishes a host port. API and database share a private
 bridge; outbound access is allowed so API can retrieve Clerk public keys.
-The API now mounts the private host media directory. The worker definition is in
-the same Compose file but its `ocr` profile keeps it off until explicitly enabled.
+The API and worker both mount the private host media directory. The worker starts
+with a normal `docker compose up -d --wait`; it has no public port.
 Use separate deployments, volumes, credentials and Clerk instances for staging
 and production. Back up PostgreSQL and test restores before storing real data.
 
-### OCR deployment preparation (not active)
+### OCR worker
 
 The worker can claim `ocr_jobs`, read `document_images.image_key`, store
-per-image text, and publish a searchable PDF. The API endpoint that creates a job
-after upload is still being built, so do not enable the worker on the server yet.
-First finish that API flow and run an end-to-end test with synthetic images.
-
-When ready, put the Kraken model at the private `KRAKEN_MODEL_HOST_PATH` and make
-it readable by GID `10001`, set
-`WORKER_IMAGE` and `OPENROUTER_KEY` in the server `.env`, then start the profile
-with `docker compose --profile ocr up -d --wait`. The worker has no public port.
+per-image text, and publish a searchable PDF. The complete-upload endpoint
+creates its jobs. Test this flow end-to-end with synthetic images before using
+real archive files. The server `.env` provides `WORKER_IMAGE`, `OPENROUTER_KEY`,
+and `KRAKEN_MODEL_HOST_PATH`; it does not contain the Kraken model file itself.
 Both containers run as non-root users; grant them only the host-directory access
 they need, without making archive files world-writable. The worker uses PostgreSQL
-`LISTEN ocr_jobs` plus a 15-second poll; the job-creating API must send
-`NOTIFY ocr_jobs` after committing its new job. Never place images, the model,
+`LISTEN ocr_jobs` plus a 15-second poll; the job-creating API sends
+`NOTIFY ocr_jobs` in the job transaction, delivered on commit. Never place images, the model,
 or secrets in a container image.
 
 ## 4. Activate GitHub Actions later

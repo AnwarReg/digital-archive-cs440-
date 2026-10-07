@@ -21,6 +21,7 @@ services:
       CLERK_AUTHORIZED_PARTIES: ${CLERK_AUTHORIZED_PARTIES:?Set CLERK_AUTHORIZED_PARTIES}
       ARCHIVE_ALLOWED_EMAILS: ${ARCHIVE_ALLOWED_EMAILS:?Set ARCHIVE_ALLOWED_EMAILS}
       ARCHIVE_MEDIA_ROOT: /archive-media
+      STORAGE_PATH: /archive-media
     volumes:
       # Media remains on the host when application containers are replaced.
       - type: bind
@@ -40,15 +41,14 @@ services:
     restart: unless-stopped
 
   worker:
-    # Opt in only after the host media directory, model, key, and image are ready.
-    profiles: [ocr]
-    image: ${WORKER_IMAGE:-ghcr.io/anwarreg/digital-archive-worker:NOT_BUILT}
+    # Start with the app; OCR requires its image, model file, and API key at runtime.
+    image: ${WORKER_IMAGE:?Set WORKER_IMAGE}
     group_add: ["10001"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       ARCHIVE_MEDIA_ROOT: /archive-media
       KRAKEN_MODEL: /models/kraken.mlmodel
-      OPENROUTER_KEY: ${OPENROUTER_KEY:-}
+      OPENROUTER_KEY: ${OPENROUTER_KEY:?Set OPENROUTER_KEY}
     volumes:
       - type: bind
         source: ${ARCHIVE_MEDIA_HOST_PATH:-/opt/digital-archive/media}
@@ -56,7 +56,7 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: ${KRAKEN_MODEL_HOST_PATH:-/opt/digital-archive/models/kraken.mlmodel}
+        source: ${KRAKEN_MODEL_HOST_PATH:?Set KRAKEN_MODEL_HOST_PATH}
         target: /models/kraken.mlmodel
         read_only: true
         bind:

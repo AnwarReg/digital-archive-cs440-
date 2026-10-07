@@ -11,12 +11,12 @@ export FRONTEND_IMAGE="ghcr.io/$owner/digital-archive-frontend:$tag"
 export BACKEND_IMAGE="ghcr.io/$owner/digital-archive-backend:$tag"
 export WORKER_IMAGE="ghcr.io/$owner/digital-archive-worker:$tag"
 
-# Take a verified backup before invoking this script. The inactive release draft
-# will include OCR only after its host mounts, API job creation, and tests work.
-docker compose --profile ocr pull
+# Take a verified backup before invoking this script. The worker is part of the
+# normal stack, so the same release updates all three application images.
+docker compose pull
 docker compose up -d --wait db
 docker compose run --rm --no-deps api alembic upgrade head
-docker compose --profile ocr up -d --wait
+docker compose up -d --wait
 
 # Persist successful versions for later manual compose commands, without editing secrets.
 printf 'FRONTEND_IMAGE=%s\nBACKEND_IMAGE=%s\nWORKER_IMAGE=%s\n' "$FRONTEND_IMAGE" "$BACKEND_IMAGE" "$WORKER_IMAGE" > release.env
