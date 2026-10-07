@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN"
+  "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta http-equiv="Content-Type" content="text/html;charset=utf-8"/>
+  <meta name="ocr-system" content="kraken"/>
+</head>
+<body>
+  <div class="ocr_page" id="page_1"
+       title="image &quot;sample.png&quot;; bbox 0 0 2480 3508; ppageno 0">
+    <span class="ocr_line" id="line_1" title="bbox 100 200 1100 280">
+      <span class="ocrx_word" id="word_1" title="bbox 100 200 220 280">the</span>
+      <span class="ocrx_word" id="word_2" title="bbox 221 200 240 280"> </span>
+      <span class="ocrx_word" id="word_3" title="bbox 250 200 450 280">quick</span>
+      <span class="ocrx_word" id="word_4" title="bbox 451 200 470 280"> </span>
+      <span class="ocrx_word" id="word_5" title="bbox 480 200 720 280">brown</span>
+      <span class="ocrx_word" id="word_6" title="bbox 721 200 740 280"> </span>
+      <span class="ocrx_word" id="word_7" title="bbox 750 200 900 280">fox</span>
+    </span>
+    <span class="ocr_line" id="line_2" title="bbox 100 350 900 430">
+      <span class="ocrx_word" id="word_8"  title="bbox 100 350 400 430">Service</span>
+      <span class="ocrx_word" id="word_9"  title="bbox 400 350 430 430">;</span>
+      <span class="ocrx_word" id="word_10" title="bbox 431 350 450 430"> </span>
+      <span class="ocrx_word" id="word_11" title="bbox 460 350 650 430">and</span>
+    </span>
+  </div>
+</body>
+</html>

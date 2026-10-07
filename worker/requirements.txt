@@ -1,5 +1,11 @@
-sqlalchemy
-psycopg2-binary
-pydantic-settings
-google-generativeai
-kraken
+# Keep these compatible with the imported OCR pipeline; pdfplumber is test-only.
+kraken>=7.0,<8.0
+openai>=1.0.0
+reportlab>=4.2.0
+pypdf>=4.0.0
+lxml>=4.9.0
+Pillow>=10.0.0
+
+# Use the same PostgreSQL driver named by the server's DATABASE_URL.
+sqlalchemy>=2.0.0
+psycopg[binary]>=3.0.0
