@@ -1,0 +1,16 @@
+from pydantic import BaseModel, ConfigDict
+
+
+class OcrJobStatus(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    status: str
+    pages_done: int
+    pages_total: int
+    error: str | None
+
+
+class OcrJobRead(OcrJobStatus):
+    id: int
+    document_id: int
+    engine: str
