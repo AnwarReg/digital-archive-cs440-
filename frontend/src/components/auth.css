@@ -1,3 +1,21 @@
 /* Keep authentication controls separate from the existing archive design. */
 .auth-panel { max-width: 560px; margin: 60px auto; padding: 24px; }
-.auth-account { display: flex; justify-content: flex-end; padding: 12px 5%; }
+
+/* The signed-in account strip doubles as the archive's top chrome (SRS figures):
+   wordmark on the left, Clerk's account control on the right. */
+.auth-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  /* Same inset as .header so the bar's edges line up with the content below it. */
+  padding: 9px max(5%, calc((100% - var(--shell)) / 2 + var(--shell) * .05));
+  background: var(--red);
+  color: #f1e3d6;
+}
+.auth-wordmark {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 16px;
+  letter-spacing: .3px;
+}
