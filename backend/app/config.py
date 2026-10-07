@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     clerk_issuer: str = ""
     clerk_authorized_parties: str = "http://localhost:5173"
     archive_allowed_emails: str = ""
+    storage_path: str = ""
 
 
 settings = Settings()
