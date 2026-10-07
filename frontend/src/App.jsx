@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useArchive } from './hooks/useArchive'
 import ScanViewer from './components/ScanViewer'
+import ProtectedImage from './components/ProtectedImage'
+import { locationsApi } from './services/locationsApi'
 import styles from './App.module.css'
 
 const PAGE_SIZE = 6
+const emptyFilters = { authors: '', subjects: '', location_id: '', year_from: '', year_to: '' }
 
 function RequestState({ request }) {
   if (request.loading) return <p className={styles.notice} role="status">
@@ -16,6 +19,14 @@ function RequestState({ request }) {
   </div>
   return null
 }
+function Thumbnail({ document }) {
+  const [failed, setFailed] = useState(false)
+  const handleError = useCallback(() => setFailed(true), [])
+  const src = document.thumbnail_url
+  if (failed || !src) return <div className={styles.thumbnail}>Image unavailable</div>
+  return <ProtectedImage className={styles.thumbnail} loading="lazy" src={src}
+    alt={`Thumbnail: ${document.reference}`} onError={handleError} />
+}
 // documents carry a year range, either end of which may be unrecorded.
 function formatYears({ year_from: from, year_to: to }) {
   if (from == null && to == null) return null
@@ -23,17 +34,24 @@ function formatYears({ year_from: from, year_to: to }) {
   if (to == null || to === from) return String(from)
   return `${from} – ${to}`
 }
-function DocumentCard({ document }) {
+function DocumentCard({ document, query = '' }) {
   const years = formatYears(document)
-  return <a className={styles.documentCard} href={href({ view: 'document', id: document.id })}>
-    {years && <p className={styles.eyebrow}>{years}</p>}
-    <h3>{document.reference} <span aria-hidden="true">↗</span></h3>
-    {document.authors.length > 0 && <strong>{document.authors.join(', ')}</strong>}
-    {document.subjects.length > 0 && <p className={styles.subjects}>{document.subjects.join(' · ')}</p>}
-  </a>
+  return <article className={styles.documentCard}>
+    {years && <p className={styles.eyebrow}><Highlight text={years} query={query} /></p>}
+    <h3><Highlight text={document.reference} query={query} /></h3>
+    {document.authors.length > 0 && <strong><Highlight text={document.authors.join(', ')} query={query} /></strong>}
+    {document.subjects.length > 0 && <p className={styles.subjects}><Highlight text={document.subjects.join(' · ')} query={query} /></p>}
+    {document.summary && <p>{document.summary}</p>}
+    {query && document.metadata_match && <p className={styles.matchLine}>
+      {document.metadata_match.field}: <Highlight text={document.metadata_match.value} query={query} />
+    </p>}
+    {query && !document.metadata_match && document.snippet && <p className={styles.matchLine}>
+      OCR text: <Highlight text={document.snippet} query={query} />
+    </p>}
+  </article>
 }
 function DocumentList({ page = 1, q = '', paginated = true }) {
-  const request = useArchive('listDocuments', { page, page_size: PAGE_SIZE, q })
+  const request = useArchive('list', { page, page_size: PAGE_SIZE, q })
   if (!request.data) return <RequestState request={request} />
   const { items, total, page: current, page_size: size } = request.data
   const pageCount = Math.max(1, Math.ceil(total / (size || PAGE_SIZE)))
@@ -43,7 +61,7 @@ function DocumentList({ page = 1, q = '', paginated = true }) {
     <p>{q ? 'No documents match this search. Try a broader term.' : 'Documents will appear here once they are added to the archive.'}</p>
   </div>
   return <>
-    <div className={styles.documentGrid}>{items.map(document => <DocumentCard document={document} key={document.id} />)}</div>
+    <div className={styles.documentGrid}>{items.map(document => <DocumentCard document={document} query={q} key={document.id} />)}</div>
     {paginated && pageCount > 1 && <nav className={styles.pagination} aria-label="Document pages">
       <button disabled={current <= 1} onClick={() => go(current - 1)}>← Previous</button>
       <span>Page {current} of {pageCount} <small>({items.length} of {total} documents)</small></span>
@@ -66,50 +84,6 @@ function Search({ route, large = false }) {
     <button type="submit">Search <span aria-hidden="true">→</span></button>
   </form>
 }
-const FILTER_FIELDS = [['author', 'Author'], ['location', 'Location'], ['subject', 'Subject']]
-// Vertical rail, per the project sketch. The controls stay disabled until GET /filters
-// serves real vocabularies and /documents accepts the matching query parameters.
-function FilterRail({ route }) {
-  const { data: options } = useArchive('getFilters', null)
-  const [draft, setDraft] = useState({ author: '', location: '', subject: '', from: '', to: '', ...route })
-  const invalidRange = draft.from && draft.to && Number(draft.from) > Number(draft.to)
-  const ready = Boolean(options)
-  function apply(event) {
-    event.preventDefault()
-    if (!invalidRange) window.location.hash = href({ ...route, ...draft, view: 'browse', page: 1 })
-  }
-  return <form className={styles.filterRail} onSubmit={apply}>
-    <p className={styles.eyebrow}>NARROW BY</p>
-    {!ready && <p className={styles.railNotice}>Filtering is not available yet — the archive’s filter API is still being built.</p>}
-    {FILTER_FIELDS.map(([key, label]) => <label key={key}>{label}
-      <select disabled={!ready} value={draft[key]} onChange={event => setDraft({ ...draft, [key]: event.target.value })}>
-        <option value="">All {label.toLowerCase()}s</option>
-        {(options?.[key] || []).map(value => <option key={value}>{value}</option>)}
-      </select>
-    </label>)}
-    <fieldset><legend>Year range</legend><div className={styles.yearFields}>
-      <label>From<input type="number" min="1" max="9999" disabled={!ready} value={draft.from} onChange={event => setDraft({ ...draft, from: event.target.value })} /></label>
-      <label>To<input type="number" min="1" max="9999" disabled={!ready} value={draft.to} onChange={event => setDraft({ ...draft, to: event.target.value })} /></label>
-    </div></fieldset>
-    {invalidRange && <p role="alert">The end year must be on or after the start year.</p>}
-    <button className={styles.primary} disabled={!ready || Boolean(invalidRange)}>Apply filters</button>
-  </form>
-}
-function SuggestedPaths() {
-  const { data } = useArchive('getFilters', null)
-  const suggestions = ['location', 'subject'].flatMap(field =>
-    [...new Set((data?.[field] || []).filter(value => value.trim()))]
-      .slice(0, 2)
-      .map(value => ({ field, value })),
-  )
-  if (!suggestions.length) return null
-  return <div className={styles.suggested}>{suggestions.map(({ field, value }) =>
-    <a key={`${field}:${value}`} href={href({ view: 'browse', [field]: value })} aria-label={`Browse ${field}: ${value}`}>
-      {value}<span aria-hidden="true">↗</span>
-    </a>,
-  )}</div>
-}
-
 function Home({ route }) {
   return <>
     <section className={styles.hero}>
@@ -121,20 +95,143 @@ function Home({ route }) {
         <Search route={route} large />
       </div>
     </section>
-    <div className={styles.homeBody}><aside><p className={styles.eyebrow}>BEGIN YOUR RESEARCH</p><h2>Paths into the archive</h2><SuggestedPaths /><FilterRail route={route} /></aside><section><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>EXPLORE THE COLLECTION</p><h2>Documents</h2></div><a href={href({ view: 'browse' })}>Browse all documents →</a></div><DocumentList paginated={false} /></section></div>
+    <div className={styles.homeBody}><aside><p className={styles.eyebrow}>BEGIN YOUR RESEARCH</p><h2>Paths into the archive</h2><p>Search across document metadata and transcribed text, then narrow results by author, subject, location, or year.</p></aside><section><div className={styles.sectionHeading}><div><p className={styles.eyebrow}>EXPLORE THE COLLECTION</p><h2>Documents</h2></div><a href={href({ view: 'browse' })}>Browse all documents →</a></div><DocumentList paginated={false} /></section></div>
     <section className={styles.contextBand}><p className={styles.eyebrow}>CONTEXT MATTERS</p><h2>Whose account is this?</h2><p>Archival records reflect the perspectives and power structures of their creators. This project places the scan alongside its extracted text, supporting careful reading and comparison with the source.</p><a href={href({ view: 'guide' })}>Research guide →</a></section>
   </>
 }
 function Browse({ route }) {
+  const defaultSort = route.q ? 'relevance' : 'reference'
+  const resultsRequest = useArchive('search', { ...route, sort: route.sort || defaultSort, page_size: PAGE_SIZE })
+  const filterOptionsRequest = useArchive('filters')
+  const filterOptions = filterOptionsRequest.data
+  const result = resultsRequest.data
+  const [filters, setFilters] = useState({ ...emptyFilters, ...route })
+  const [locations, setLocations] = useState([])
+  const [locationDraft, setLocationDraft] = useState(null)
+  const [locationsError, setLocationsError] = useState(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    locationsApi.list({ signal: controller.signal }).then(setLocations).catch(error => {
+      if (!controller.signal.aborted) setLocationsError(error)
+    })
+    return () => controller.abort()
+  }, [])
+  const routedLocation = locations.find(location => String(location.id) === String(route.location_id))
+  const locationName = locationDraft ?? routedLocation?.name ?? ''
+  const matchingLocation = (filterOptions?.locations || []).find(option => {
+    const location = locations.find(item => item.id === option.id)
+    return [option.name, location?.modern_name].filter(Boolean)
+      .some(name => name.trim().toLowerCase() === locationName.trim().toLowerCase())
+  })
+  const invalidLocation = locationName.trim() && !matchingLocation
+  const invalidRange = filters.year_from && filters.year_to && Number(filters.year_from) > Number(filters.year_to)
+  function update(patch) { window.location.hash = href({ ...route, ...patch, view: 'browse' }) }
+
   return <>
     <div className={styles.pageHeading}>
       <p className={styles.eyebrow}>TRANS-ATLANTIC SLAVE TRADE · A DIGITAL ARCHIVE</p>
-      <h1>{route.q ? `Results for “${route.q}”` : 'Browse the archive'}</h1>
+      <h1>{route.q ? `Results for “${route.q}”` : 'Browse documents'}</h1>
       <Search route={route} />
     </div>
-    <section className={styles.browseBody} aria-label="Documents">
-      <DocumentList page={Number(route.page) || 1} q={route.q || ''} />
-    </section>
+    <div className={styles.browseLayout}>
+      <aside className={styles.filters}>
+        <h2>Refine your search</h2>
+        <form onSubmit={event => {
+          event.preventDefault()
+          if (!invalidRange && !invalidLocation) update({
+            ...Object.fromEntries(Object.keys(emptyFilters).map(key => [key, filters[key]])), page: 1,
+          })
+        }}>
+          {filterOptionsRequest.error && <RequestState request={filterOptionsRequest} />}
+          {[
+            ['authors', 'Author'], ['subjects', 'Subject'],
+          ].map(([key, label]) => <label key={key}>{label}
+            <input type="text" list={`${key}-filter-options`} value={filters[key]} onChange={event => setFilters({ ...filters, [key]: event.target.value })} />
+            <datalist id={`${key}-filter-options`}>
+              {(filterOptions?.[key] || []).map(value => <option key={value} value={value} />)}
+            </datalist>
+          </label>)}
+          <label>Location<input type="text" list="location-options" autoComplete="off" value={locationName} onChange={event => {
+            const value = event.target.value
+            setLocationDraft(value)
+            const selected = locations.find(location =>
+              [location.name, location.modern_name].filter(Boolean)
+                .some(name => name.trim().toLowerCase() === value.trim().toLowerCase()),
+            )
+            setFilters(current => ({ ...current, location_id: selected ? String(selected.id) : '' }))
+          }} /></label>
+          <datalist id="location-options">{(filterOptions?.locations || []).flatMap(option => {
+            const location = locations.find(item => item.id === option.id)
+            return [
+            <option key={`${option.id}-original`} value={option.name} label={location?.modern_name ? `Historical name · modern: ${location.modern_name}` : 'Historical name'} />,
+            ...(location?.modern_name && location.modern_name.toLowerCase() !== option.name.toLowerCase()
+              ? [<option key={`${option.id}-modern`} value={location.modern_name} label={`Modern name · historical: ${option.name}`} />]
+              : []),
+          ]})}</datalist>
+          <fieldset><legend>Year range</legend><div className={styles.yearFields}>
+            <label>From<input type="number" min="1" max="9999" value={filters.year_from} onChange={event => setFilters({ ...filters, year_from: event.target.value })} /></label>
+            <label>To<input type="number" min="1" max="9999" value={filters.year_to} onChange={event => setFilters({ ...filters, year_to: event.target.value })} /></label>
+          </div></fieldset>
+          {invalidRange && <p role="alert">The end year must be on or after the start year.</p>}
+          {invalidLocation && <p role="alert">Choose a listed original or modern location name.</p>}
+          {locationsError && <p role="alert">Location names could not be loaded. Retry the page to use this filter.</p>}
+          <button className={styles.primary} disabled={Boolean(invalidRange || invalidLocation)}>Apply filters</button>
+          <a className={styles.clearLink} href={href({ view: 'browse', q: route.q })}>Clear filters</a>
+        </form>
+        <p className={styles.caption}>Search looks in OCR text and document metadata. Use author, subject, location, and year to narrow results.</p>
+      </aside>
+      <section aria-label="Search results">
+        {!result ? <RequestState request={resultsRequest} /> : <>
+          <div className={styles.resultsToolbar}>
+            <p><strong>{result.total}</strong> matching documents</p>
+            <label>Sort by <select value={route.sort || defaultSort} onChange={event => update({ sort: event.target.value, page: 1 })}>
+              {route.q && <option value="relevance">Best match</option>}
+              <option value="reference">Archive reference</option>
+              <option value="year_from">Year: oldest first</option>
+              <option value="created_at">Recently added</option>
+            </select></label>
+          </div>
+          <div className={styles.activeFilters}>{Object.keys(emptyFilters).filter(key => route[key]).map(key => {
+            const label = key === 'location_id' ? 'Location' : key[0].toUpperCase() + key.slice(1)
+            const value = key === 'location_id'
+              ? locations.find(location => String(location.id) === String(route[key]))?.name || route[key]
+              : route[key]
+            return <a key={key} href={href({ ...route, [key]: '', page: 1 })} aria-label={`Remove ${label} filter ${value}`}>{label}: {value} ×</a>
+          })}</div>
+          {!result.total ? <div className={styles.empty}>
+            <h2>No matching documents</h2><p>Try broader terms or clear some filters.</p>
+            <a href={href({ view: 'browse' })}>Clear search →</a>
+          </div> : <>
+            <div className={styles.results}>{result.items.map(document => <article key={document.id} className={styles.result}>
+              <Thumbnail document={document} />
+              <div>
+                <p className={styles.eyebrow}>DOCUMENT · {document.page_count} PAGES</p>
+                <h2><Highlight text={document.reference} query={route.q} /></h2>
+                <div className={styles.resultMeta}>
+                  <span>Authors: <Highlight text={document.authors.join(', ') || 'Not recorded'} query={route.q} /></span>
+                  <span>Subject: <Highlight text={document.subjects.join(', ') || 'Not recorded'} query={route.q} /></span>
+                  <span>Year: <Highlight text={document.year_from == null ? document.year_to == null ? 'Not recorded' : String(document.year_to) : document.year_to == null || document.year_to === document.year_from ? String(document.year_from) : `${document.year_from}–${document.year_to}`} query={route.q} /></span>
+                  <span>Locations: <Highlight text={document.locations.join(', ') || 'Not recorded'} query={route.q} /></span>
+                  <span>Pages: {document.page_count}</span><span>OCR: {document.ocr_status || 'not started'}</span>
+                </div>
+                {document.summary && <p>{document.summary}</p>}
+                {route.q && <div className={styles.searchMatch}>
+                  {document.metadata_match
+                    ? <p>{document.metadata_match.field}: <Highlight text={document.metadata_match.value} query={route.q} /></p>
+                    : <p>OCR text: {document.snippet ? <Highlight text={document.snippet} query={route.q} /> : 'No matching passage available.'}</p>}
+                </div>}
+              </div>
+            </article>)}</div>
+            <nav className={styles.pagination} aria-label="Results pages">
+              <button disabled={result.page <= 1} onClick={() => update({ page: result.page - 1 })}>← Previous</button>
+              <span>Page {result.page} of {Math.ceil(result.total / result.page_size)}</span>
+              <button disabled={(result.page * result.page_size) >= result.total} onClick={() => update({ page: result.page + 1 })}>Next →</button>
+            </nav>
+          </>}
+        </>}
+      </section>
+    </div>
   </>
 }
 function Document({ route }) {
@@ -172,7 +269,7 @@ function Nav({ view }) {
       onMouseEnter={event => place(event.currentTarget)}
       onFocus={event => place(event.currentTarget)}
       onBlur={() => place()}
-      aria-current={key === view || (key === 'browse' && view === 'document') ? 'page' : undefined}>{label}</a>)}
+      aria-current={key === view ? 'page' : undefined}>{label}</a>)}
     <span className={styles.navIndicator} aria-hidden="true" />
   </nav>
 }
@@ -191,11 +288,10 @@ function ResearchGuide() {
       <p className={styles.lead}>Find a record, follow it to the page, and read it in context.</p>
       <h2>Search across records and text</h2>
       <p>Enter a place, subject, archive reference, or phrase. Search covers both descriptive metadata and available extracted text. Try alternate spellings when a term returns no results.</p>
-      <SuggestedPaths />
-      <h2>Narrow your results</h2><p>Use the author, location, subject, archival file, and year filters, then select Apply filters. Clear individual filters to broaden your search. Each result identifies a page within its book and archival file.</p>
-      <h2>Read the scan alongside the text</h2><p>Open a result to view its page image and metadata. Use the zoom controls to inspect handwriting, then drag or use arrow keys in the image panel to move around. Previous and Next stay within the same book.</p>
-      <p>Search terms are highlighted in the extracted text. Machine recognition can misread handwriting or omit words, so check the scan before relying on a transcription. Pages awaiting transcription can still be found through their metadata.</p>
-      <h2>Keep the archival context</h2><p>Note the archival file, book, and page reference when recording your findings. Use Back to results to return to your search with its filters and page position preserved.</p>
+      <h2>Narrow your results</h2><p>Use the author, subject, location, and year filters, then apply them to refine your search. You can clear individual filters to broaden your results.</p>
+      <h2>Read results in context</h2><p>Each result shows the document metadata and identifies where your search term matched. Compare extracted text with the original scan before relying on a transcription.</p>
+      <p>Machine recognition can misread handwriting or omit words, so check the source image when one is available.</p>
+      <h2>Keep the archival context</h2><p>Note the document reference and metadata when recording your findings. Search terms remain highlighted in the matching metadata or OCR passage.</p>
       <h2>Read historical sources critically</h2><p>These records reflect the perspectives and power structures of their creators. Consider who produced each record, its purpose, and whose experiences are absent from its account.</p>
       <a href={href({ view: 'browse' })}>Browse the documents →</a>
     </article>

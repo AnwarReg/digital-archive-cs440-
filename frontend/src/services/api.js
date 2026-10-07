@@ -4,9 +4,11 @@ export function setTokenGetter(getter) { getSessionToken = getter }
 
 // This transport also handles protected image bytes without putting tokens in URLs.
 export async function request(path, { params = {}, signal, blob = false } = {}) {
-  const query = new URLSearchParams(
-    Object.entries(params).filter(([, value]) => value !== '' && value != null),
-  )
+  const query = new URLSearchParams()
+  Object.entries(params).forEach(([key, value]) => {
+    if (Array.isArray(value)) value.filter(item => item !== '' && item != null).forEach(item => query.append(key, item))
+    else if (value !== '' && value != null) query.append(key, value)
+  })
   let response
   const token = await getSessionToken()
   try {

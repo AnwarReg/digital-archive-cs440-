@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { archiveApi } from '../services/archiveApi'
+import { documentsApi } from '../services/documentsApi'
 
 export function useArchive(method, params) {
   const key = JSON.stringify(params ?? null)
@@ -9,8 +10,11 @@ export function useArchive(method, params) {
   useEffect(() => {
     const controller = new AbortController()
     const options = { signal: controller.signal }
-    const args = method === 'getFilters' ? [options] : [JSON.parse(key), options]
-    archiveApi[method](...args).then(
+    const args = JSON.parse(key)
+    const request = method === 'getPage'
+      ? archiveApi.getPage(args, options)
+      : documentsApi[method](args, options)
+    request.then(
       data => { if (!controller.signal.aborted) setState({ requestKey, loading: false, data, error: null }) },
       error => { if (!controller.signal.aborted) setState({ requestKey, loading: false, data: null, error }) },
     )
