@@ -55,3 +55,19 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: worker/requirements-dev.txt
+      # Synthetic fixtures test OCR assembly and storage wiring without real pages or API calls.
+      - run: pip install -r requirements-dev.txt
+      - run: pytest

@@ -13,11 +13,21 @@ services:
 
   api:
     image: ${BACKEND_IMAGE:?Set BACKEND_IMAGE}
+    # Both non-root services join the host media directory's group (GID 10001).
+    group_add: ["10001"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       CLERK_ISSUER: ${CLERK_ISSUER:?Set CLERK_ISSUER}
       CLERK_AUTHORIZED_PARTIES: ${CLERK_AUTHORIZED_PARTIES:?Set CLERK_AUTHORIZED_PARTIES}
       ARCHIVE_ALLOWED_EMAILS: ${ARCHIVE_ALLOWED_EMAILS:?Set ARCHIVE_ALLOWED_EMAILS}
+      ARCHIVE_MEDIA_ROOT: /archive-media
+    volumes:
+      # Media remains on the host when application containers are replaced.
+      - type: bind
+        source: ${ARCHIVE_MEDIA_HOST_PATH:-/opt/digital-archive/media}
+        target: /archive-media
+        bind:
+          create_host_path: false
     depends_on:
       db:
         condition: service_healthy
@@ -26,6 +36,34 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    networks: [archive_net]
+    restart: unless-stopped
+
+  worker:
+    # Opt in only after the host media directory, model, key, and image are ready.
+    profiles: [ocr]
+    image: ${WORKER_IMAGE:-ghcr.io/anwarreg/digital-archive-worker:NOT_BUILT}
+    group_add: ["10001"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
+      ARCHIVE_MEDIA_ROOT: /archive-media
+      KRAKEN_MODEL: /models/kraken.mlmodel
+      OPENROUTER_KEY: ${OPENROUTER_KEY:-}
+    volumes:
+      - type: bind
+        source: ${ARCHIVE_MEDIA_HOST_PATH:-/opt/digital-archive/media}
+        target: /archive-media
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${KRAKEN_MODEL_HOST_PATH:-/opt/digital-archive/models/kraken.mlmodel}
+        target: /models/kraken.mlmodel
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      db:
+        condition: service_healthy
     networks: [archive_net]
     restart: unless-stopped
 
@@ -45,8 +83,8 @@ services:
     networks: [archive_net]
     restart: unless-stopped
 
-# No api/db host ports. This bridge permits outbound JWKS/S3 requests;
-# internal:true would also prevent the backend from reaching those services.
+# No api/db/worker host ports. The bridge permits outbound Clerk/OpenRouter calls;
+# internal:true would also prevent the services from reaching those providers.
 networks:
   archive_net:
     driver: bridge

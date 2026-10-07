@@ -87,6 +87,13 @@ docker push ghcr.io/anwarreg/digital-archive-backend:test-001
 docker push ghcr.io/anwarreg/digital-archive-frontend:test-001
 ```
 
+When the worker has passed its tests, build and push a matching worker image:
+
+```powershell
+docker build -t ghcr.io/anwarreg/digital-archive-worker:test-001 worker
+docker push ghcr.io/anwarreg/digital-archive-worker:test-001
+```
+
 Manual GHCR publishing needs suitable package-write credentials. The server needs
 package-read access if packages are private. Enter credentials through Docker
 login, not committed files. A publishable key is public but environment-specific;
@@ -94,7 +101,13 @@ changing it requires rebuilding the frontend image.
 
 ## 3. Prepare and test the server
 
-Create `/opt/digital-archive` on the server. Copy `deployment/compose.yml` there
+Create `/opt/digital-archive` on the server. **Before replacing the current
+Compose file**, create `/opt/digital-archive/media`, set its group ID to `10001`,
+and give that group read/write/traverse access (for example, directory mode
+`2770`). The API and worker containers join GID `10001` without running as root.
+Compose deliberately refuses to create this directory
+implicitly. Back it up separately from PostgreSQL; never place it inside an image.
+Copy `deployment/compose.yml` there
 as `compose.yml`. Copy the environment example as `.env`, fill its placeholders
 on the server, and restrict it with `chmod 600 .env`. Never commit that private file.
 SSH is for commands; `scp` transfers files, for example:
@@ -133,16 +146,35 @@ reachable externally. `/api/health` alone does not prove that migrations or the
 database are working. Never run `docker compose down -v` on a valuable database.
 
 Only frontend/Nginx publishes a host port. API and database share a private
-bridge; outbound access is allowed so API can retrieve Clerk public keys and
-later reach S3. Media storage/S3 integration is not implemented by these files.
+bridge; outbound access is allowed so API can retrieve Clerk public keys.
+The API now mounts the private host media directory. The worker definition is in
+the same Compose file but its `ocr` profile keeps it off until explicitly enabled.
 Use separate deployments, volumes, credentials and Clerk instances for staging
 and production. Back up PostgreSQL and test restores before storing real data.
+
+### OCR deployment preparation (not active)
+
+The worker can claim `ocr_jobs`, read `document_images.image_key`, store
+per-image text, and publish a searchable PDF. The API endpoint that creates a job
+after upload is still being built, so do not enable the worker on the server yet.
+First finish that API flow and run an end-to-end test with synthetic images.
+
+When ready, put the Kraken model at the private `KRAKEN_MODEL_HOST_PATH` and make
+it readable by GID `10001`, set
+`WORKER_IMAGE` and `OPENROUTER_KEY` in the server `.env`, then start the profile
+with `docker compose --profile ocr up -d --wait`. The worker has no public port.
+Both containers run as non-root users; grant them only the host-directory access
+they need, without making archive files world-writable. The worker uses PostgreSQL
+`LISTEN ocr_jobs` plus a 15-second poll; the job-creating API must send
+`NOTIFY ocr_jobs` after committing its new job. Never place images, the model,
+or secrets in a container image.
 
 ## 4. Activate GitHub Actions later
 
 `github-actions.release.yml` is deliberately outside `.github/workflows`, so it
 cannot run. Existing CI remains enabled; it now also runs frontend service tests.
-The draft runs the existing CI first, builds SHA-tagged images, pushes them to GHCR and runs `release.sh`
+The draft runs the existing CI first, builds SHA-tagged images (including the
+worker), pushes them to GHCR and runs `release.sh`
 on the server through SSH. It uses manual dispatch initially, not push-to-deploy.
 
 Before activation, verify CI/manual deployment; configure a protected `production`
@@ -155,7 +187,8 @@ verify the server SSH host key through a trusted source. Then configure:
 
 Move the draft into `.github/workflows` only when ready. Review action versions,
 permissions and deployment approval with the team before enabling it. The
-release script assumes `/opt/digital-archive/compose.yml` and private `.env`
+release script assumes `/opt/digital-archive/compose.yml`, prepared OCR host
+mounts, and private `.env`
 already exist. It neither copies configuration nor generates secrets.
 
 After a successful automated release, `release.env` records the image versions.
