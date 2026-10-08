@@ -8,6 +8,7 @@ def test_year_from_alone_returns_documents_at_or_after_that_year(client, db_sess
         Document(reference="AFTER", year_from=1870, year_to=1875),
         Document(reference="SINGLE_BEFORE", year_from=1840),
         Document(reference="SINGLE_AFTER", year_from=1880),
+        Document(reference="UNDATED"),
     ])
     db_session.commit()
 
@@ -26,6 +27,7 @@ def test_year_to_alone_returns_documents_at_or_before_that_year(client, db_sessi
         Document(reference="AFTER", year_from=1870, year_to=1875),
         Document(reference="SINGLE_BEFORE", year_to=1840),
         Document(reference="SINGLE_AFTER", year_to=1880),
+        Document(reference="UNDATED"),
     ])
     db_session.commit()
 
@@ -43,6 +45,7 @@ def test_year_from_and_year_to_together_return_overlapping_ranges(client, db_ses
         Document(reference="MATCHES", year_from=1840, year_to=1860),
         Document(reference="AFTER", year_from=1861, year_to=1870),
         Document(reference="SINGLE_MATCH", year_from=1850),
+        Document(reference="UNDATED"),
     ])
     db_session.commit()
 
