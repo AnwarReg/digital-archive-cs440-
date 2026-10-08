@@ -1,0 +1,101 @@
+from contextlib import nullcontext
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from app import worker
+from app.pipeline.engines import FakeEngine
+
+FIXTURE = Path(__file__).parent / "fixtures" / "sample.hocr"
+
+
+class _Result:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def fetchall(self):
+        return self.rows
+
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
+
+class _Connection:
+    def __init__(self, image_key):
+        self.image_key = image_key
+        self.writes = []
+
+    def transaction(self):
+        return nullcontext()
+
+    def execute(self, sql, params=None):
+        if sql.lstrip().startswith("SELECT id, image_key"):
+            return _Result([{"id": 11, "image_key": self.image_key}])
+        self.writes.append((sql, params))
+        return _Result([])
+
+
+def test_media_file_rejects_paths_outside_mount(tmp_path):
+    # Database keys must not let a compromised row read arbitrary host files.
+    media = tmp_path / "media"
+    media.mkdir()
+    image = media / "page.png"
+    image.write_bytes(b"test")
+    assert worker._media_file(media, "page.png") == image
+    for key in ("", ".", "../outside.png", "/etc/passwd", "C:/outside.png", "sub\\page.png"):
+        with pytest.raises(ValueError):
+            worker._media_file(media, key)
+
+
+def test_process_job_stores_text_and_finished_pdf(tmp_path, monkeypatch):
+    # A synthetic page exercises the filesystem/DB adapter without OpenRouter.
+    media = tmp_path / "media"
+    image_path = media / "documents" / "7" / "page.png"
+    image_path.parent.mkdir(parents=True)
+    Image.new("RGB", (800, 1200), "white").save(image_path)
+    connection = _Connection("documents/7/page.png")
+    monkeypatch.setattr(worker, "GeminiEngine", lambda *_: FakeEngine(FIXTURE))
+
+    worker._process_job(
+        connection,
+        {"id": 9, "document_id": 7, "engine": "gemini", "pages_total": 1},
+        media,
+    )
+
+    assert (media / "ocr" / "7" / "searchable-9.pdf").is_file()
+    assert any("UPDATE document_images" in sql and "quick" in params[0] for sql, params in connection.writes)
+    assert any("UPDATE documents" in sql and params[0] == "ocr/7/searchable-9.pdf" for sql, params in connection.writes)
+    assert any("status = 'done'" in sql for sql, _ in connection.writes)
+
+
+def test_process_job_rejects_missing_page(tmp_path):
+    media = tmp_path / "media"
+    media.mkdir()
+    connection = _Connection("documents/7/missing.png")
+    with pytest.raises(ValueError, match="missing"):
+        worker._process_job(
+            connection,
+            {"id": 9, "document_id": 7, "engine": "gemini", "pages_total": 1},
+            media,
+        )
+    assert connection.writes == []
+
+
+def test_claim_uses_locked_pending_row():
+    connection = _Connection("unused")
+    assert worker._claim_job(connection) is None
+    assert "FOR UPDATE SKIP LOCKED" in connection.writes[0][0]
+    assert "status = 'pending'" in connection.writes[0][0]
+
+
+@pytest.mark.parametrize("attempts, expected", [(1, "pending"), (2, "pending"), (3, "failed")])
+def test_failure_retries_only_twice(attempts, expected):
+    connection = _Connection("unused")
+    worker._record_failure(connection, {"id": 5, "attempts": attempts}, RuntimeError("test failure"))
+    assert connection.writes[0][1][0] == expected
+
+
+def test_sqlalchemy_database_url_is_accepted(monkeypatch):
+    monkeypatch.setattr(worker.settings, "DATABASE_URL", "postgresql+psycopg://archive:pw@db:5432/archive")
+    assert worker._database_url() == "postgresql://archive:pw@db:5432/archive"

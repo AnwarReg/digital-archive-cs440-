@@ -36,7 +36,7 @@ DigitalArchive/
 │       ├── schemas/          Pydantic request/response shapes (the JSON contract)
 │       ├── routers/          HTTP surface only — one file per resource group
 │       └── services/         All business logic and database access
-├── worker/                   OCR worker scaffold — folder exists to separate it from backend
+├── worker/                   OCR pipeline and PostgreSQL job worker (deployment pending)
 │   ├── Dockerfile            scaffold; not functional until W1 is implemented
 │   ├── requirements.txt
 │   └── app/

@@ -1,1 +1,173 @@
-"""OCR worker entry point. Listens for jobs via PostgreSQL LISTEN/NOTIFY."""
+"""Claim durable PostgreSQL jobs and run the imported OCR pipeline."""
+
+import logging
+import os
+import time
+from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
+
+import psycopg
+from psycopg.rows import dict_row
+
+from app.config import settings
+from app.pipeline.build import process_images
+from app.pipeline.engines import GeminiEngine
+
+LOG = logging.getLogger(__name__)
+MAX_ATTEMPTS = 3
+JOB_CHANNEL = "ocr_jobs"
+
+
+def _database_url() -> str:
+    """Psycopg needs a plain PostgreSQL URL, not SQLAlchemy's driver suffix."""
+    url = settings.DATABASE_URL
+    if url.startswith("postgresql+psycopg://"):
+        return "postgresql://" + url.split("://", 1)[1]
+    if url.startswith("postgresql://"):
+        return url
+    raise ValueError("DATABASE_URL must use PostgreSQL and the psycopg driver")
+
+
+def _media_file(root: Path, key: str) -> Path:
+    """Resolve a database key only inside the private media directory."""
+    relative = PurePosixPath(key)
+    if not relative.parts or relative.is_absolute() or ".." in relative.parts or "\\" in key or ":" in relative.parts[0]:
+        raise ValueError("Invalid archive image key")
+    path = (root / Path(*relative.parts)).resolve()
+    if not path.is_relative_to(root.resolve()) or not path.is_file():
+        raise ValueError("Archive image is missing or outside the media directory")
+    return path
+
+
+def _claim_job(conn: psycopg.Connection) -> dict | None:
+    # A locked row can only be claimed by one worker, even if we scale later.
+    with conn.transaction():
+        return conn.execute(
+            """
+            WITH next_job AS (
+                SELECT id FROM ocr_jobs
+                WHERE status = 'pending'
+                  AND (started_at IS NULL OR started_at <= now() - interval '30 seconds')
+                ORDER BY created_at, id
+                FOR UPDATE SKIP LOCKED
+                LIMIT 1
+            )
+            UPDATE ocr_jobs AS job
+            SET status = 'processing', started_at = now(), finished_at = NULL,
+                attempts = attempts + 1, pages_done = 0, error = NULL
+            FROM next_job
+            WHERE job.id = next_job.id
+            RETURNING job.id, job.document_id, job.engine, job.pages_total, job.attempts
+            """
+        ).fetchone()
+
+
+def _record_page(conn: psycopg.Connection, job_id: int, image_id: int, page_num: int, text: str) -> None:
+    # Commit each completed page so progress and search text survive a retry.
+    with conn.transaction():
+        conn.execute(
+            "UPDATE document_images SET ocr_text = %s, updated_at = now() WHERE id = %s",
+            (text, image_id),
+        )
+        conn.execute(
+            "UPDATE ocr_jobs SET pages_done = %s WHERE id = %s",
+            (page_num, job_id),
+        )
+
+
+def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
+    # Job rows determine order and paths; no client-supplied filesystem path is used.
+    if job["engine"].lower() != "gemini":
+        raise ValueError(f"Unsupported OCR engine: {job['engine']}")
+    rows = conn.execute(
+        "SELECT id, image_key FROM document_images WHERE document_id = %s ORDER BY position, id",
+        (job["document_id"],),
+    ).fetchall()
+    if not rows or len(rows) != job["pages_total"]:
+        raise ValueError("OCR job page count does not match uploaded images")
+    paths = [_media_file(media_root, row["image_key"]) for row in rows]
+    engine = GeminiEngine(settings.KRAKEN_MODEL, settings.OPENROUTER_KEY)
+
+    # Build on the same mount; publish only the complete searchable PDF.
+    pdf_key = f"ocr/{job['document_id']}/searchable-{job['id']}.pdf"
+    pdf_path = media_root / pdf_key
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    if not pdf_path.parent.resolve().is_relative_to(media_root.resolve()):
+        raise ValueError("OCR output directory is outside the media mount")
+    with TemporaryDirectory(prefix=".ocr-", dir=pdf_path.parent) as temp_dir:
+        temp = Path(temp_dir)
+
+        def save_page(page_num: int, text: str) -> None:
+            _record_page(conn, job["id"], rows[page_num - 1]["id"], page_num, text)
+
+        process_images(
+            image_paths=paths,
+            output_pdf=temp / "searchable.pdf",
+            output_txt=temp / "transcription.txt",
+            engine=engine,
+            render_dpi=settings.RENDER_DPI,
+            font_path=settings.FONT_PATH,
+            visible=settings.TEXT_LAYER_VISIBLE,
+            on_page_complete=save_page,
+        )
+        os.replace(temp / "searchable.pdf", pdf_path)
+
+    # The database never points to a partially written PDF.
+    with conn.transaction():
+        conn.execute(
+            "UPDATE documents SET ocr_pdf_key = %s, updated_at = now() WHERE id = %s",
+            (pdf_key, job["document_id"]),
+        )
+        conn.execute(
+            "UPDATE ocr_jobs SET status = 'done', finished_at = now(), error = NULL WHERE id = %s",
+            (job["id"],),
+        )
+
+
+def _record_failure(conn: psycopg.Connection, job: dict, error: Exception) -> None:
+    # Back off using started_at because the current schema has no scheduled-at column.
+    status = "pending" if job["attempts"] < MAX_ATTEMPTS else "failed"
+    with conn.transaction():
+        conn.execute(
+            """UPDATE ocr_jobs SET status = %s, error = %s,
+               finished_at = CASE WHEN %s = 'failed' THEN now() ELSE NULL END
+               WHERE id = %s""",
+            (status, str(error)[:2000], status, job["id"]),
+        )
+
+
+def _run_available(conn: psycopg.Connection, media_root: Path) -> None:
+    # Drain jobs after each wake-up, including jobs queued while we were busy.
+    while job := _claim_job(conn):
+        try:
+            _process_job(conn, job, media_root)
+            LOG.info("OCR job %s completed", job["id"])
+        except Exception as error:
+            LOG.exception("OCR job %s failed", job["id"])
+            _record_failure(conn, job, error)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO)
+    media_root = settings.ARCHIVE_MEDIA_ROOT.resolve(strict=True)
+    if not media_root.is_dir() or not Path(settings.KRAKEN_MODEL).is_file() or not settings.OPENROUTER_KEY:
+        raise RuntimeError("OCR media directory, Kraken model, and OpenRouter key are required")
+    url = _database_url()
+
+    # LISTEN is only a wake-up signal; periodic polling also catches missed events.
+    while True:
+        try:
+            with psycopg.connect(url, autocommit=True, row_factory=dict_row) as conn:
+                with psycopg.connect(url, autocommit=True) as listener:
+                    listener.execute(f"LISTEN {JOB_CHANNEL}")
+                    while True:
+                        _run_available(conn, media_root)
+                        for _ in listener.notifies(timeout=settings.OCR_POLL_SECONDS, stop_after=1):
+                            break
+        except psycopg.OperationalError:
+            LOG.exception("Database connection lost; reconnecting")
+            time.sleep(5)
+
+
+if __name__ == "__main__":
+    main()
