@@ -40,7 +40,7 @@ The frontend container is the only Compose service publishing a host port. The A
 
 ## 3. Data model
 
-This **replaces** the provisional ER diagram in the root README and the earlier `archive_items` polymorphic proposal. **Only the current `documents` table exists today.** Everything else in this diagram is a proposal requiring models, data migration where needed, and Alembic migrations.
+This **replaces** the provisional ER diagram in the root README and the earlier `archive_items` polymorphic proposal. The tables in this diagram were added by #25. API and worker features are still being implemented; schema availability does not imply those features are complete.
 
 ```mermaid
 erDiagram
@@ -168,8 +168,8 @@ All paths below are under `/api`. Authentication applies to all archive endpoint
 | `POST /documents/{id}/complete-upload` | Proposed | Declare pages complete and atomically enqueue one document-level OCR job. Idempotent — repeated calls must not create duplicate active jobs. |
 | `GET /documents/{id}/images/{image_id}` | Planned | Return one image's metadata, OCR text, and protected image URLs. |
 | `GET /documents/{id}/images/{image_id}/file?variant=full\|thumbnail` | Planned | Stream the allowed derivative after auth. Never expose originals. |
-| `POST /locations` | Planned | Create a location record (name required; coordinates optional but paired). |
-| `GET /locations` | Planned | List/search locations. For GIS map: return all with coordinates. |
+| `POST /locations` | Implemented (L1; DB range checks pending) | Create a location record (name required; coordinates optional but paired). |
+| `GET /locations` | Implemented | All live public records ordered by name, id; optional `has_coordinates=true` restricts to coordinate pairs. |
 | `GET /locations/{id}` | Planned | Return location detail with its images and linked document references. |
 | `PATCH /locations/{id}` | Planned | Partial update of location metadata — any subset of `name`, `kind`, `region`, `modern_name`, `description`, `latitude`, `longitude`. Coordinates must still be paired or both absent. |
 | `DELETE /locations/{id}` | Planned | Soft-delete the location. Existing `document_locations` rows are preserved but the location is excluded from map and filter results. |
@@ -188,12 +188,12 @@ All paths below are under `/api`. Authentication applies to all archive endpoint
 - **Image upload:** `multipart/form-data` with `file` (JPEG, PNG, or NEF) and a positive integer `position`; `page_label` is optional. Position must be unique within the document. Return `201` with image ID, document ID, and position. Duplicate position returns `409`. Do not return storage paths.
 - **Multi-image upload pattern (40–100 pages):** The frontend should not bundle all images into one request. Instead: (1) create the document first to get an `id`; (2) upload images in parallel to `POST /documents/{id}/images` with a concurrency limit of 4–6 simultaneous requests — the browser queues remaining uploads and fires the next as each completes; (3) call `POST /documents/{id}/complete-upload` once all uploads return `201`. This gives live per-image progress feedback and limits exposure to a single failed upload rather than losing the entire batch. **Resume support:** if an upload session is interrupted, `GET /documents/{id}/images` returns which positions already exist — the client re-uploads only the missing ones before calling complete-upload.
 - **Document metadata update:** `PATCH /documents/{id}` accepts a JSON body with any subset of `reference`, `authors`, `subjects`, `year_from`, `year_to`, `summary`. Only supplied fields are changed; omitted fields are left untouched. Validate the same invariants as creation (year range, nonblank reference). Return `200` with the full updated document. `updated_by` is always set from the token. If `subjects` is supplied it **replaces** the array (client owns the merge); the LLM enrichment step will re-append its keywords on the next summarization run.
-- **Location creation:** JSON `name` (required, unique), optional `kind`, `region`, `modern_name`, `description`. Coordinates require both `latitude` and `longitude` or neither. Return `201` with the location record.
+- **Location creation (L1):** JSON `name` is trimmed and nonblank, with exact case-sensitive uniqueness enforced by `uq_locations_name` (`409` on conflict, including soft-deleted names). Nullable metadata: `kind`, `region`, `modern_name`, `description`; no kind enum. Coordinates are paired finite values in latitude [-90,90], longitude [-180,180], or both absent; zero is valid. Return `201` with public metadata, ID, timestamps, and nullable `thumbnail`. API validation is implemented; database range checks require a coordinated follow-up migration with #25 owner (the merged schema enforces only the pair check).
 - **Document↔location association:** POST body with `location_id`. Returns `201` on new association, `409` if already linked, `404` if either record does not exist.
 - **Document filter/search:** query `q` (optional text search against OCR), `authors`, `subjects`, `year_from`, `year_to`, `location_id`, `sort`, `page`, `page_size`. Without `q`, browse by metadata filters; with `q`, also search `document_images.ocr_text`. Each result card includes reference, metadata, page count, thumbnail URL, OCR status, and any matching locations.
 - **Filters:** return sorted distinct values for `authors`, `subjects`, locations, and year range drawn from live (non-deleted) documents.
 - **Location detail:** returns location fields, all `location_images` (ordered by position, with protected thumbnail URLs), and a list of document references that link to this location.
-- **GIS endpoint:** `GET /locations?has_coordinates=true` returns id, name, kind, latitude, longitude, and thumbnail for map markers. Full detail (images + linked documents) is a separate `GET /locations/{id}` call on marker click.
+- **Location list / GIS:** `GET /locations` returns a plain, unpaginated JSON array of all live public location records ordered by `name, id`; empty is `[]`. `has_coordinates=true` restricts to complete coordinate pairs, omitted/false includes unlocated records, and malformed booleans return `422`. Records include nullable metadata, coordinates, timestamps, and `thumbnail`; storage keys and `deleted_at` are excluded. Thumbnails remain null until #36 provides usable media; then select the first photo by position using the protected delivery contract coordinated with #30/#31. See [request/response examples](../README.md#location-createlist-contract-l1-33). Full detail (images + linked documents) is a separate `GET /locations/{id}` call on marker click.
 
 `ocr_pdf_key` is an internal DB field. Never return it to clients unless the team deliberately adds protected PDF access. Never return any `image_key`, `original_key`, or `thumbnail_key` path to the client — use authenticated streaming endpoints instead.
 
