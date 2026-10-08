@@ -71,10 +71,3 @@ class SearchResults(BaseModel):
     total: int
     page: int
     pageCount: int
-
-
-class FilterOptions(BaseModel):
-    file: list[str]
-    author: list[str]
-    location: list[str]
-    subject: list[str]

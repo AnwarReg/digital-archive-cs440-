@@ -79,7 +79,7 @@ class DocumentSearchRequest(DocumentSearchParams):
 
 
 class DocumentMetadataMatch(BaseModel):
-    field: Literal["Reference", "Author", "Subject", "Year", "Summary", "Location"]
+    field: Literal["Reference", "Author", "Subject", "Year", "Summary", "Location", "Metadata"]
     value: str
 
 
@@ -96,6 +96,7 @@ class DocumentCard(BaseModel):
     thumbnail_url: str | None
     ocr_status: Literal["pending", "processing", "done", "failed"] | None
     snippet: str | None = None
+    match_source: Literal["metadata", "ocr"] | None = None
     metadata_match: DocumentMetadataMatch | None = None
 
 

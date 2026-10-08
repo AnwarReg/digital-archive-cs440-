@@ -8,12 +8,13 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import Document, DocumentLocation, Location
+from app.schemas.filter import FilterOptions
 
 router = APIRouter(prefix="/filters", tags=["filters"])
 DbSession = Annotated[Session, Depends(get_db)]
 
 
-@router.get("")
+@router.get("", response_model=FilterOptions)
 def get_filters(db: DbSession):
     live_documents = Document.deleted_at.is_(None)
     authors = db.scalars(

@@ -42,10 +42,10 @@ function DocumentCard({ document, query = '' }) {
     {document.authors.length > 0 && <strong><Highlight text={document.authors.join(', ')} query={query} /></strong>}
     {document.subjects.length > 0 && <p className={styles.subjects}><Highlight text={document.subjects.join(' · ')} query={query} /></p>}
     {document.summary && <p>{document.summary}</p>}
-    {query && document.metadata_match && <p className={styles.matchLine}>
-      {document.metadata_match.field}: <Highlight text={document.metadata_match.value} query={query} />
+    {query && document.match_source === 'metadata' && <p className={styles.matchLine}>
+      Metadata match{document.metadata_match?.field && document.metadata_match.field !== 'Metadata' ? ` · ${document.metadata_match.field}` : ''}: <Highlight text={document.metadata_match?.value || document.snippet || ''} query={query} />
     </p>}
-    {query && !document.metadata_match && document.snippet && <p className={styles.matchLine}>
+    {query && document.match_source === 'ocr' && document.snippet && <p className={styles.matchLine}>
       OCR text: <Highlight text={document.snippet} query={query} />
     </p>}
   </article>
@@ -217,8 +217,8 @@ function Browse({ route }) {
                 </div>
                 {document.summary && <p>{document.summary}</p>}
                 {route.q && <div className={styles.searchMatch}>
-                  {document.metadata_match
-                    ? <p>{document.metadata_match.field}: <Highlight text={document.metadata_match.value} query={route.q} /></p>
+                  {document.match_source === 'metadata'
+                    ? <p>Metadata match{document.metadata_match?.field && document.metadata_match.field !== 'Metadata' ? ` · ${document.metadata_match.field}` : ''}: <Highlight text={document.metadata_match?.value || document.snippet || ''} query={route.q} /></p>
                     : <p>OCR text: {document.snippet ? <Highlight text={document.snippet} query={route.q} /> : 'No matching passage available.'}</p>}
                 </div>}
               </div>

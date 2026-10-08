@@ -146,7 +146,16 @@ def list_documents(db: Session, params: DocumentSearchParams, *, include_snippet
         locations = [row.name for row in location_rows]
         snippet = None
         metadata_match = None
+        match_source = None
+        metadata_snippet = None
         if include_snippet and tsquery is not None:
+            metadata_found = bool(db.scalar(
+                select(matches_metadata).where(Document.id == document.id)
+            ))
+            ocr_found = bool(db.scalar(
+                select(matches_ocr).where(Document.id == document.id)
+            ))
+            match_source = "metadata" if metadata_found else "ocr" if ocr_found else None
             snippet = db.scalar(
                 select(func.ts_headline("simple", DocumentImage.ocr_text, tsquery))
                 .where(
@@ -157,11 +166,13 @@ def list_documents(db: Session, params: DocumentSearchParams, *, include_snippet
                 .order_by(DocumentImage.position.asc())
                 .limit(1)
             )
-            if snippet is None:
-                snippet = db.scalar(
+            if metadata_found:
+                metadata_snippet = db.scalar(
                     select(func.ts_headline("simple", _metadata_text(document.id), tsquery))
                     .where(Document.id == document.id)
                 )
+            if snippet is None:
+                snippet = metadata_snippet
             if snippet:
                 snippet = snippet.replace("<b>", "").replace("</b>", "")
 
@@ -217,6 +228,11 @@ def list_documents(db: Session, params: DocumentSearchParams, *, include_snippet
                 for field in field_matches
                 if match_row[field] and field_values[field]
             ), None)
+            if metadata_found and metadata_match is None:
+                metadata_match = {
+                    "field": "Metadata",
+                    "value": (metadata_snippet or "").replace("<b>", "").replace("</b>", ""),
+                }
 
         items.append({
             "id": document.id,
@@ -234,6 +250,7 @@ def list_documents(db: Session, params: DocumentSearchParams, *, include_snippet
             ),
             "ocr_status": ocr_status,
             "snippet": snippet,
+            "match_source": match_source,
             "metadata_match": metadata_match,
         })
 

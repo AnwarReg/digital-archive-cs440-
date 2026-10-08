@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response
 
-from app.schemas.archive import FilterOptions, PageDetail, SearchParams, SearchResults
+from app.schemas.archive import PageDetail, SearchParams, SearchResults
 from app.services import archive
 
 router = APIRouter(tags=["archive"], responses={501: {"description": "Not implemented yet"}})
@@ -14,11 +14,6 @@ router = APIRouter(tags=["archive"], responses={501: {"description": "Not implem
 @router.get("/search", response_model=SearchResults)
 def search_pages(params: Annotated[SearchParams, Query()]):
     return archive.search_pages(params)
-
-
-@router.get("/filters", response_model=FilterOptions)
-def get_filters():
-    return archive.get_filters()
 
 
 @router.get("/pages/{page_id}", response_model=PageDetail)
