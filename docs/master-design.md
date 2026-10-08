@@ -213,7 +213,7 @@ Implementation is a stretch goal. The data model already supports it — `docume
 
 ## 6. OCR using PostgreSQL as the job queue
 
-The OCR code is currently separate and **not integrated** into this repo or Compose deployment. When integrated, run it in a separate worker container rather than inside the API request handler. The worker needs access to the private media mount and database. The API displays indexed per-image transcription text without requiring any public access to the generated PDF.
+The OCR pipeline and worker adapter are now included in this repo. The worker is defined in the deployment Compose file behind the optional `ocr` profile; it is not deployed yet. The API upload-completion flow that creates pending jobs is still under development. The worker needs access to the private media mount and database. The API displays indexed per-image transcription text without requiring any public access to the generated PDF.
 
 **Decided pipeline:** Kraken performs line segmentation on each page image, producing numbered line regions. Those regions are sent to Gemini for transcription in `[N]: text` format. A second Gemini pass corrects the output. The worker writes per-image `ocr_text` into `document_images` and assembles a searchable PDF. Deployment details (image, Compose wiring, credentials) are owned by the worker track.
 
@@ -241,7 +241,7 @@ If the LLM call fails, the job is still considered `done` (OCR text is preserved
 ### Current manual test deployment
 
 - Reclaim Cloud has a platform Nginx load balancer providing HTTPS for the generated `*.reclaim.cloud` URL and redirecting HTTP to HTTPS. It forwards to the Docker Engine host's frontend port. Its `large_client_header_buffers` setting was raised from `4 2k` to `4 16k` to handle Clerk sessions; verify that setting after future topology changes.
-- Docker Compose currently runs three containers: frontend/Nginx, FastAPI API, and PostgreSQL 17. The API uses `db:5432` over the Compose network. PostgreSQL persists in the `pgdata` named volume. There is **no archive media mount or OCR worker yet**.
+- The deployed stack currently runs frontend/Nginx, FastAPI API, and PostgreSQL 17. The updated Compose file adds a host media mount to the API and an OCR worker behind the optional `ocr` profile; neither change has been deployed yet. The API uses `db:5432` over the Compose network, and PostgreSQL persists in the `pgdata` named volume.
 - Frontend and backend images were built and pushed manually to GHCR, then pulled by the server. The public Clerk publishable key was supplied at frontend image build time. Backend Clerk issuer, exact authorized HTTPS origin (no trailing slash), approved emails, and database credentials are in the uncommitted server `.env`.
 - HTTPS routing, approved-user sign-in, unapproved-user denial, and expected 501 archive scaffolds have been checked. This is not a full data/backup/OCR test and should not be treated as production readiness.
 

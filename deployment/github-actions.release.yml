@@ -38,8 +38,10 @@ jobs:
           set -euo pipefail
           docker build -t "ghcr.io/$IMAGE_OWNER/digital-archive-backend:$GITHUB_SHA" backend
           docker build --build-arg VITE_CLERK_PUBLISHABLE_KEY -t "ghcr.io/$IMAGE_OWNER/digital-archive-frontend:$GITHUB_SHA" frontend
+          docker build -t "ghcr.io/$IMAGE_OWNER/digital-archive-worker:$GITHUB_SHA" worker
           docker push "ghcr.io/$IMAGE_OWNER/digital-archive-backend:$GITHUB_SHA"
           docker push "ghcr.io/$IMAGE_OWNER/digital-archive-frontend:$GITHUB_SHA"
+          docker push "ghcr.io/$IMAGE_OWNER/digital-archive-worker:$GITHUB_SHA"
       - name: Connect to server and release
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}

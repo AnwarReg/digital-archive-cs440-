@@ -3,7 +3,8 @@ from fastapi import Depends, FastAPI
 
 from fastapi.responses import JSONResponse
 
-from app.routers import archive, document_images, documents, health, locations
+
+from app.routers import archive, document_images, documents, health, locations, ocr_jobs
 from app.services.locations import DuplicateLocationName
 from app.services.archive import ArchiveNotImplementedError
 from app.auth import ArchiveUser, require_user
@@ -13,6 +14,7 @@ app.include_router(health.router, prefix="/api")
 app.include_router(documents.router, prefix="/api", dependencies=[Depends(require_user)])
 app.include_router(locations.router, prefix="/api", dependencies=[Depends(require_user)])
 app.include_router(document_images.router, prefix="/api", dependencies=[Depends(require_user)])
+app.include_router(ocr_jobs.router, prefix="/api", dependencies=[Depends(require_user)])
 
 app.include_router(archive.router, prefix="/api", dependencies=[Depends(require_user)])
 
