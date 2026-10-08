@@ -2,10 +2,10 @@ import { request } from './api.js'
 
 // Live archive access. No fallback to preview records.
 export const archiveApi = {
-  listDocuments: (params = {}, options = {}) => request('/documents', { ...options, params }),
-  search: (params = {}, options = {}) => {
-    const keys = ['q', 'file', 'author', 'location', 'subject', 'from', 'to', 'sort', 'page', 'page_size']
-    return request('/search', {
+  // Only the keys the documents endpoint accepts; route state (view, id) must not leak into the query.
+  listDocuments: (params = {}, options = {}) => {
+    const keys = ['q', 'page', 'page_size']
+    return request('/documents', {
       ...options,
       params: Object.fromEntries(keys.filter(key => params[key] != null).map(key => [key, params[key]])),
     })

@@ -51,3 +51,20 @@ class DocumentRead(DocumentBase):
     created_at: datetime
     updated_at: datetime
     updated_by: str | None
+
+class DocumentListItem(BaseModel):
+    id: int
+    reference: str
+    authors: list[str] = Field(default_factory=list)
+    subjects: list[str] = Field(default_factory=list)
+    year_from: int | None = None
+    page_count: int
+    thumbnail_url: str | None = None
+    ocr_status: str | None = None
+
+
+class DocumentListResults(BaseModel):
+    items: list[DocumentListItem]
+    total: int
+    page: int
+    page_size: int

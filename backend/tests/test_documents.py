@@ -53,3 +53,37 @@ def test_get_soft_deleted_document_returns_404(client, db_session):
 
     res = client.get(f"/api/documents/{doc.id}")
     assert res.status_code == 404
+
+
+def test_create_duplicate_reference_returns_conflict(client):
+    payload = {"reference": "DUPLICATE-1", "authors": ["Smith"]}
+    first = client.post("/api/documents", json=payload)
+    duplicate = client.post("/api/documents", json=payload)
+
+    assert first.status_code == 201
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"] == "A document with this reference already exists."
+
+
+def test_list_documents_is_paginated_and_excludes_soft_deleted(client, db_session):
+    for index in range(8):
+        db_session.add(Document(reference=f"LIST-{index:02d}"))
+    db_session.add(
+        Document(reference="LIST-DELETED", deleted_at=datetime.now(timezone.utc))
+    )
+    db_session.commit()
+
+    first_page = client.get("/api/documents?page=1&page_size=6")
+    second_page = client.get("/api/documents?page=2&page_size=6")
+
+    assert first_page.status_code == 200
+    assert first_page.json()["total"] == 8
+    assert first_page.json()["page"] == 1
+    assert first_page.json()["page_size"] == 6
+    assert len(first_page.json()["items"]) == 6
+    assert second_page.status_code == 200
+    assert second_page.json()["total"] == 8
+    assert second_page.json()["page"] == 2
+    assert len(second_page.json()["items"]) == 2
+    assert all(item["reference"] != "LIST-DELETED" for item in first_page.json()["items"])
+    assert all(item["reference"] != "LIST-DELETED" for item in second_page.json()["items"])

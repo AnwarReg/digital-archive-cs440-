@@ -30,5 +30,6 @@ export default function AuthGate({ children }) {
     <h1>Digital Archive</h1>
     {current?.error ? <><p role="alert">{current.error.message}</p><button onClick={() => { setAccess(null); setAttempt(attempt + 1) }}>Try again</button></> : <p role="status">Checking archive access…</p>}
   </main>
-  return <><div className="auth-account"><UserButton /></div>{children}</>
+  // The signed-in bar is the archive's top chrome, per the SRS figures.
+  return <><div className="auth-account"><span className="auth-wordmark">Records of the past, read with care</span><UserButton /></div>{children}</>
 }

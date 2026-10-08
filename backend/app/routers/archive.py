@@ -4,19 +4,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response
 
-from app.schemas.archive import FileResults, FilterOptions, PageDetail, SearchParams, SearchResults
+from app.schemas.archive import FilterOptions, PageDetail, SearchParams, SearchResults
 from app.services import archive
 
 router = APIRouter(tags=["archive"], responses={501: {"description": "Not implemented yet"}})
 # TODO: require a validated Clerk session and project authorization before serving data.
-
-
-@router.get("/documents", response_model=FileResults)
-def list_documents(
-    page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100)] = 6,
-):
-    return archive.list_documents(page, page_size)
 
 
 @router.get("/search", response_model=SearchResults)
