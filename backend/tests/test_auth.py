@@ -90,9 +90,9 @@ def test_health_stays_public(auth_client):
     assert client.get("/api/health").status_code == 200
 
 
-@pytest.mark.parametrize("method", ["get", "post"])
+@pytest.mark.parametrize("method,path", [("get", "/api/locations"), ("post", "/api/locations"), ("get", "/api/locations/1")])
 @pytest.mark.parametrize("access,expected", [("missing", 401), ("invalid", 401), ("unapproved", 403)])
-def test_locations_require_approved_session(auth_client, method, access, expected):
+def test_locations_require_approved_session(auth_client, method, path, access, expected):
     client, key = auth_client
     headers = {}
     if access == "invalid":
@@ -100,4 +100,4 @@ def test_locations_require_approved_session(auth_client, method, access, expecte
     elif access == "unapproved":
         headers = token(key, email="stranger@example.test")
     kwargs = {"json": {"name": "Synthetic place"}} if method == "post" else {}
-    assert client.request(method, "/api/locations", headers=headers, **kwargs).status_code == expected
+    assert client.request(method, path, headers=headers, **kwargs).status_code == expected

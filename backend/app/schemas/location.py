@@ -44,3 +44,23 @@ class LocationRead(BaseModel):
         default=None,
         description="Protected thumbnail URL; null until location media is available (#36).",
     )
+
+
+class LocationImageRead(BaseModel):
+    id: int
+    position: int
+    caption: str | None
+    image_url: str = Field(description="Protected full derivative URL; delivery owned by #36.")
+    thumbnail_url: str = Field(description="Protected thumbnail URL; delivery owned by #36.")
+
+
+class LocationDocumentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    reference: str
+
+
+class LocationDetail(LocationRead):
+    images: list[LocationImageRead] = Field(default_factory=list)
+    documents: list[LocationDocumentRead] = Field(default_factory=list)
