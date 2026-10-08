@@ -1,6 +1,7 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Form, UploadFile, status
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -25,6 +26,21 @@ def upload_image(
     page_label: Annotated[str | None, Form()] = None,
 ):
     return document_images.upload_image(db, document_id, file, position, page_label)
+
+
+@router.get(
+    "/{document_id}/images/{image_id}/file",
+    response_class=FileResponse,
+    responses={200: {"content": {"image/jpeg": {}}}},
+)
+def get_image_file(
+    document_id: int,
+    image_id: int,
+    db: DbSession,
+    variant: Literal["full", "thumbnail"] = "full",
+):
+    path, media_type = document_images.get_image_file(db, document_id, image_id, variant)
+    return FileResponse(path, media_type=media_type)
 
 
 @router.get("/{document_id}/images", response_model=list[DocumentImageRead])
