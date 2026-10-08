@@ -90,7 +90,7 @@ def upload_image(
     return image
 
 
-def get_image_file(db: Session, document_id: int, image_id: int, variant: str) -> tuple[bytes, str]:
+def get_image_file(db: Session, document_id: int, image_id: int, variant: str) -> tuple[Path, str]:
     document = db.get(Document, document_id)
     if document is None or document.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
@@ -105,12 +105,16 @@ def get_image_file(db: Session, document_id: int, image_id: int, variant: str) -
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
 
     key = image.thumbnail_key if variant == "thumbnail" else image.image_key
-    path = Path(settings.storage_path) / key
+    storage_root = Path(settings.storage_path).resolve()
+    path = (storage_root / key).resolve()
 
-    if not path.exists():
+    if not path.is_relative_to(storage_root):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
+
+    if not path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image file not found")
 
-    return path.read_bytes(), "image/jpeg"
+    return path, "image/jpeg"
 
 
 def list_images(db: Session, document_id: int) -> list[DocumentImage]:
