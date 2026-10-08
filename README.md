@@ -248,9 +248,9 @@ Don't commit to `main` directly. Create a branch (`git checkout -b feature/short
 Stub routes return HTTP **501** `{"detail":"This archive endpoint is not implemented yet."}`. Invalid parameters return 422. The full endpoint list with request/response shapes is in [`docs/api_contract.xlsx`](docs/api_contract.xlsx). Below is a summary by group.
 
 **Documents**
-- `POST /api/documents` — create a document (partly implemented)
+- `POST /api/documents` — create a document through the service layer; duplicate references return 409
 - `GET /api/documents/{id}` — fetch one document with its linked locations (implemented)
-- `GET /api/documents?q=&authors=&subjects=&year_from=&year_to=&location_id=&sort=&page=&page_size=` — paginated list and full-text OCR search (501 scaffold)
+- `GET /api/documents?page=&page_size=` — paginated document list; soft-deleted documents are excluded
 - `PATCH /api/documents/{id}` — update metadata; `subjects` replaces the full array
 - `DELETE /api/documents/{id}` — soft-delete
 
