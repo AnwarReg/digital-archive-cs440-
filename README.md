@@ -313,3 +313,39 @@ complete coordinate pairs. Soft-deleted records never appear. Storage keys and
 `thumbnail` is nullable and currently always null. Issue #36 will supply the first
 photo by position through a protected URL, once shared media delivery is available;
 L1 does not invent a streaming URL or expose a storage key.
+
+### Location detail contract (L2, #34)
+
+`GET /api/locations/{id}` returns `200` with the same public location metadata
+as create/list, plus `images` and `documents` (both `[]` when empty). IDs must
+be positive integers; malformed/nonpositive values return `422`. Missing and
+soft-deleted places return `404`. The existing approved-session requirement
+returns `401` for missing/invalid sessions and `403` for unapproved accounts.
+
+The additional fields on a populated synthetic location look like:
+
+```json
+{
+  "images": [
+    {
+      "id": 12,
+      "position": 1,
+      "caption": null,
+      "image_url": "/api/locations/7/images/12/file?variant=full",
+      "thumbnail_url": "/api/locations/7/images/12/file?variant=thumbnail"
+    }
+  ],
+  "documents": [{"id": 3, "reference": "TEST 1"}]
+}
+```
+
+Images are ordered by position then ID. Documents are ordered by reference
+then ID, include only live records explicitly linked through
+`document_locations`, and appear once. No storage keys, original paths, or
+private roots are returned. Fixture-based PostgreSQL tests seed relationships
+directly, without depending on future link/upload endpoints.
+
+Image URLs use the protected route specified in #36. Its delivery endpoint,
+shared-media coordination with #30/#31, and usable uploaded-photo URLs remain
+#36 work; L2 does not implement streaming or storage. The inherited top-level
+`thumbnail` remains null until that integration. No schema migration is needed.

@@ -91,3 +91,61 @@ def test_unrelated_integrity_error_is_not_duplicate(code, constraint):
         create_location(db, LocationCreate(name="Test"))
     assert caught.value is error
     db.rollback.assert_called_once()
+
+
+def test_detail_empty(client, db_session):
+    location = Location(name="Empty", description="Synthetic description", latitude=0, longitude=0)
+    db_session.add(location)
+    db_session.commit()
+    response = client.get(f"/api/locations/{location.id}")
+    assert response.status_code == 200
+    data = response.json()
+    assert data == {**client.get("/api/locations").json()[0], "images": [], "documents": []}
+
+
+def test_detail_populated(client, db_session):
+    from app.models import Document, DocumentLocation
+
+    location, other = Location(name="Target"), Location(name="Other")
+    documents = [Document(reference=ref, ocr_pdf_key="private/output.pdf")
+                 for ref in ["Z-last", "A-first", "Deleted", "Unlinked"]]
+    documents[2].deleted_at = datetime.now(timezone.utc)
+    db_session.add_all([location, other, *documents])
+    db_session.flush()
+    images = [LocationImage(location_id=location.id, position=position,
+                            caption=caption, image_key="private/full.jpg",
+                            thumbnail_key="private/thumb.jpg")
+              for position, caption in [(9, "Synthetic photo"), (1, None)]]
+    db_session.add_all(images)
+    db_session.add(LocationImage(location_id=other.id, position=1,
+                                 image_key="private/other.jpg", thumbnail_key="private/other-thumb.jpg"))
+    db_session.add_all(DocumentLocation(location_id=location.id, document_id=doc.id)
+                       for doc in documents[:3])
+    db_session.add(DocumentLocation(location_id=other.id, document_id=documents[0].id))
+    db_session.commit()
+    response = client.get(f"/api/locations/{location.id}")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["documents"] == [{"id": doc.id, "reference": doc.reference}
+                                 for doc in [documents[1], documents[0]]]
+    assert data["images"] == [dict(
+        id=image.id, position=image.position, caption=image.caption,
+        image_url=f"/api/locations/{location.id}/images/{image.id}/file?variant=full",
+        thumbnail_url=f"/api/locations/{location.id}/images/{image.id}/file?variant=thumbnail",
+    ) for image in reversed(images)]
+    assert "private/" not in response.text
+    assert "_key" not in response.text and "deleted_at" not in response.text
+    assert client.get(f"/api/locations/{location.id}").json() == data
+    location.deleted_at = datetime.now(timezone.utc)
+    db_session.commit()
+    assert client.get(f"/api/locations/{location.id}").status_code == 404
+    assert db_session.get(DocumentLocation, (documents[0].id, location.id)) is not None
+
+
+def test_detail_missing(client):
+    assert client.get("/api/locations/2147483647").status_code == 404
+
+
+@pytest.mark.parametrize("location_id", ["0", "-1", "abc", "1.5"])
+def test_detail_invalid_id(client, location_id):
+    assert client.get(f"/api/locations/{location_id}").status_code == 422
