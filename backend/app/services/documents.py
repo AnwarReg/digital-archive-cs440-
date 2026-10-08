@@ -60,9 +60,11 @@ def list_documents(db: Session, params: DocumentSearchParams, *, include_snippet
     if params.subjects:
         query = query.where(Document.subjects.overlap(params.subjects))
     if params.year_from is not None:
-        query = query.where(or_(Document.year_to.is_(None), Document.year_to >= params.year_from))
+        # A missing endpoint uses the recorded endpoint as the document's year.
+        # This keeps one-sided document dates from matching every lower bound.
+        query = query.where(func.coalesce(Document.year_to, Document.year_from) >= params.year_from)
     if params.year_to is not None:
-        query = query.where(or_(Document.year_from.is_(None), Document.year_from <= params.year_to))
+        query = query.where(func.coalesce(Document.year_from, Document.year_to) <= params.year_to)
     if params.location_id is not None:
         query = query.where(
             select(DocumentLocation.document_id)
