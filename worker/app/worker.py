@@ -86,7 +86,7 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
     if not rows or len(rows) != job["pages_total"]:
         raise ValueError("OCR job page count does not match uploaded images")
     paths = [_media_file(media_root, row["image_key"]) for row in rows]
-    engine = GeminiEngine(settings.KRAKEN_MODEL, settings.OPENROUTER_KEY)
+    engine = GeminiEngine(settings.OPENROUTER_KEY)
 
     # Build on the same mount; publish only the complete searchable PDF.
     pdf_key = f"ocr/{job['document_id']}/searchable-{job['id']}.pdf"
@@ -150,8 +150,8 @@ def _run_available(conn: psycopg.Connection, media_root: Path) -> None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
     media_root = settings.ARCHIVE_MEDIA_ROOT.resolve(strict=True)
-    if not media_root.is_dir() or not Path(settings.KRAKEN_MODEL).is_file() or not settings.OPENROUTER_KEY:
-        raise RuntimeError("OCR media directory, Kraken model, and OpenRouter key are required")
+    if not media_root.is_dir() or not settings.OPENROUTER_KEY:
+        raise RuntimeError("OCR media directory and OpenRouter key are required")
     url = _database_url()
 
     # LISTEN is only a wake-up signal; periodic polling also catches missed events.

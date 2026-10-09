@@ -55,7 +55,7 @@ def test_process_job_stores_text_and_finished_pdf(tmp_path, monkeypatch):
     image_path.parent.mkdir(parents=True)
     Image.new("RGB", (800, 1200), "white").save(image_path)
     connection = _Connection("documents/7/page.png")
-    monkeypatch.setattr(worker, "GeminiEngine", lambda *_: FakeEngine(FIXTURE))
+    monkeypatch.setattr(worker, "GeminiEngine", lambda _api_key: FakeEngine(FIXTURE))
 
     worker._process_job(
         connection,
