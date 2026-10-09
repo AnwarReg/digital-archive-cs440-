@@ -136,15 +136,18 @@ def _record_failure(conn: psycopg.Connection, job: dict, error: Exception) -> No
         )
 
 
-def _run_available(conn: psycopg.Connection, media_root: Path) -> None:
+def _run_available(conn: psycopg.Connection, media_root: Path) -> bool:
     # Drain jobs after each wake-up, including jobs queued while we were busy.
+    processed = False
     while job := _claim_job(conn):
+        processed = True
         try:
             _process_job(conn, job, media_root)
             LOG.info("OCR job %s completed", job["id"])
         except Exception as error:
             LOG.exception("OCR job %s failed", job["id"])
             _record_failure(conn, job, error)
+    return processed
 
 
 def main() -> None:
@@ -160,8 +163,15 @@ def main() -> None:
             with psycopg.connect(url, autocommit=True, row_factory=dict_row) as conn:
                 with psycopg.connect(url, autocommit=True) as listener:
                     listener.execute(f"LISTEN {JOB_CHANNEL}")
+                    idle_logged = False
                     while True:
-                        _run_available(conn, media_root)
+                        # Log once per idle stretch so an empty queue is observable
+                        # without filling production logs every polling interval.
+                        if _run_available(conn, media_root):
+                            idle_logged = False
+                        elif not idle_logged:
+                            LOG.info("OCR queue is empty; waiting for jobs")
+                            idle_logged = True
                         for _ in listener.notifies(timeout=settings.OCR_POLL_SECONDS, stop_after=1):
                             break
         except psycopg.OperationalError:

@@ -89,6 +89,13 @@ def test_claim_uses_locked_pending_row():
     assert "status = 'pending'" in connection.writes[0][0]
 
 
+def test_empty_queue_is_reported_without_processing(tmp_path):
+    # The main loop uses this result to log idle state only once per idle stretch.
+    connection = _Connection("unused")
+    assert worker._run_available(connection, tmp_path) is False
+    assert len(connection.writes) == 1
+
+
 @pytest.mark.parametrize("attempts, expected", [(1, "pending"), (2, "pending"), (3, "failed")])
 def test_failure_retries_only_twice(attempts, expected):
     connection = _Connection("unused")
