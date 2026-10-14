@@ -1,24 +1,14 @@
 """Read-only API scaffold. No archive data is served until services and auth exist."""
 
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Response
 
-from app.schemas.archive import FilterOptions, PageDetail, SearchParams, SearchResults
+from app.schemas.archive import PageDetail
 from app.services import archive
 
 router = APIRouter(tags=["archive"], responses={501: {"description": "Not implemented yet"}})
 # TODO: require a validated Clerk session and project authorization before serving data.
-
-
-@router.get("/search", response_model=SearchResults)
-def search_pages(params: Annotated[SearchParams, Query()]):
-    return archive.search_pages(params)
-
-
-@router.get("/filters", response_model=FilterOptions)
-def get_filters():
-    return archive.get_filters()
 
 
 @router.get("/pages/{page_id}", response_model=PageDetail)

@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.auth import ArchiveUser, require_user
 from app.models import Document
-from app.schemas.document import DocumentCreate, DocumentListResults, DocumentRead
+from app.schemas.document import (
+    DocumentCreate, DocumentRead, DocumentSearchParams, DocumentSearchResults,
+)
 from app.services.documents import (
     DuplicateDocumentReferenceError,
     create_document as create_document_record,
@@ -16,16 +18,13 @@ from app.services.documents import (
 )
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+
 DbSession = Annotated[Session, Depends(get_db)]
 
 
-@router.get("", response_model=DocumentListResults)
-def browse_documents(
-    db: DbSession,
-    page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100)] = 6,
-):
-    return list_documents(db, page, page_size)
+@router.get("", response_model=DocumentSearchResults)
+def browse_documents(params: Annotated[DocumentSearchParams, Query()], db: DbSession):
+    return list_documents(db, params)
 
 
 # Record the verified user's email instead of accepting an identity from the payload.
