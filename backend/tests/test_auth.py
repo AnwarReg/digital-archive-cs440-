@@ -43,7 +43,7 @@ def test_approved_verified_email(auth_client):
     assert result.json() == {"email": "approved@example.test"}
 
 
-@pytest.mark.parametrize("path", ["/api/auth/me", "/api/documents", "/api/documents/search?q=fort", "/api/documents/1", "/api/locations"])
+@pytest.mark.parametrize("path", ["/api/auth/me", "/api/documents", "/api/documents?q=fort", "/api/documents/1", "/api/locations"])
 def test_missing_token_cannot_reach_archive(auth_client, path):
     client, _ = auth_client
     assert client.get(path).status_code == 401

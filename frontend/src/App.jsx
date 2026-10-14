@@ -43,7 +43,7 @@ function DocumentCard({ document, query = '' }) {
     {document.subjects.length > 0 && <p className={styles.subjects}><Highlight text={document.subjects.join(' · ')} query={query} /></p>}
     {document.summary && <p>{document.summary}</p>}
     {query && document.match_source === 'metadata' && <p className={styles.matchLine}>
-      Metadata match{document.metadata_match?.field && document.metadata_match.field !== 'Metadata' ? ` · ${document.metadata_match.field}` : ''}: <Highlight text={document.metadata_match?.value || document.snippet || ''} query={query} />
+      Search match{document.metadata_match?.field && document.metadata_match.field !== 'Metadata' ? ` · ${document.metadata_match.field}` : ''}: <Highlight text={document.metadata_match?.value || document.snippet || ''} query={query} />
     </p>}
     {query && document.match_source === 'ocr' && document.snippet && <p className={styles.matchLine}>
       OCR text: <Highlight text={document.snippet} query={query} />
@@ -101,7 +101,7 @@ function Home({ route }) {
 }
 function Browse({ route }) {
   const defaultSort = route.q ? 'relevance' : 'reference'
-  const resultsRequest = useArchive('search', { ...route, sort: route.sort || defaultSort, page_size: PAGE_SIZE })
+  const resultsRequest = useArchive('list', { ...route, sort: route.sort || defaultSort, page_size: PAGE_SIZE })
   const filterOptionsRequest = useArchive('filters')
   const filterOptions = filterOptionsRequest.data
   const result = resultsRequest.data
@@ -218,7 +218,7 @@ function Browse({ route }) {
                 {document.summary && <p>{document.summary}</p>}
                 {route.q && <div className={styles.searchMatch}>
                   {document.match_source === 'metadata'
-                    ? <p>Metadata match{document.metadata_match?.field && document.metadata_match.field !== 'Metadata' ? ` · ${document.metadata_match.field}` : ''}: <Highlight text={document.metadata_match?.value || document.snippet || ''} query={route.q} /></p>
+                    ? <p>Search match{document.metadata_match?.field && document.metadata_match.field !== 'Metadata' ? ` · ${document.metadata_match.field}` : ''}: <Highlight text={document.metadata_match?.value || document.snippet || ''} query={route.q} /></p>
                     : <p>OCR text: {document.snippet ? <Highlight text={document.snippet} query={route.q} /> : 'No matching passage available.'}</p>}
                 </div>}
               </div>

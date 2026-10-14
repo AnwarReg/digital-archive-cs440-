@@ -275,8 +275,8 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 
 **Document browse and search**
 - `GET /api/filters` — distinct authors, subjects, linked locations, and year bounds for the filter UI
-- `GET /api/documents` — paginated document browsing with optional metadata filters
-- `GET /api/documents/search?q=...` — ranked search across OCR and document metadata, returning labeled metadata matches and a matching snippet
+- `GET /api/documents` — paginated browsing and search with optional metadata filters and `q`; when present, `q` searches document metadata and OCR text after the metadata filters are applied
+- `sort=relevance` ranks matching results by full-text relevance; without a search term, the default sort is by archive reference
 
 Add new contracts in `app/schemas`, routes in `app/routers`, and data access in `app/services`. Storage keys are never returned to clients — images are always served through the streaming endpoints above.
 

@@ -62,7 +62,7 @@ class DocumentSearchParams(BaseModel):
     year_from: int | None = Field(default=None, ge=1, le=9999)
     year_to: int | None = Field(default=None, ge=1, le=9999)
     location_id: int | None = Field(default=None, ge=1)
-    sort: Literal["reference", "year_from", "created_at"] = "reference"
+    sort: Literal["relevance", "reference", "year_from", "created_at"] = "reference"
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=6, ge=1, le=100)
 
@@ -71,11 +71,6 @@ class DocumentSearchParams(BaseModel):
         if self.year_from is not None and self.year_to is not None and self.year_from > self.year_to:
             raise ValueError("year_to must be the same as or later than year_from")
         return self
-
-
-class DocumentSearchRequest(DocumentSearchParams):
-    q: str
-    sort: Literal["relevance", "reference", "year_from", "created_at"] = "relevance"
 
 
 class DocumentMetadataMatch(BaseModel):

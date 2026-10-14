@@ -52,7 +52,7 @@ def _metadata_text(document_id=None):
     )
 
 
-def list_documents(db: Session, params: DocumentSearchParams, *, include_snippet: bool = False):
+def list_documents(db: Session, params: DocumentSearchParams):
     query = select(Document).where(Document.deleted_at.is_(None))
 
     if params.authors:
@@ -92,9 +92,8 @@ def list_documents(db: Session, params: DocumentSearchParams, *, include_snippet
             )
             .exists()
         )
-        # The list endpoint's q filter is OCR-only per the API contract. The
-        # dedicated search endpoint opts into searching both OCR and metadata.
-        query = query.where(or_(matches_metadata, matches_ocr) if include_snippet else matches_ocr)
+        # Metadata filters above narrow the candidate set before full-text search.
+        query = query.where(or_(matches_metadata, matches_ocr))
 
     total = db.scalar(select(func.count()).select_from(query.order_by(None).subquery())) or 0
     if params.sort == "relevance" and tsquery is not None:
@@ -150,7 +149,7 @@ def list_documents(db: Session, params: DocumentSearchParams, *, include_snippet
         metadata_match = None
         match_source = None
         metadata_snippet = None
-        if include_snippet and tsquery is not None:
+        if tsquery is not None:
             metadata_found = bool(db.scalar(
                 select(matches_metadata).where(Document.id == document.id)
             ))

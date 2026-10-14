@@ -9,8 +9,7 @@ from app.db import get_db
 from app.auth import ArchiveUser, require_user
 from app.models import Document
 from app.schemas.document import (
-    DocumentCreate, DocumentRead, DocumentSearchParams, DocumentSearchRequest,
-    DocumentSearchResults,
+    DocumentCreate, DocumentRead, DocumentSearchParams, DocumentSearchResults,
 )
 from app.services.documents import (
     DuplicateDocumentReferenceError,
@@ -26,11 +25,6 @@ DbSession = Annotated[Session, Depends(get_db)]
 @router.get("", response_model=DocumentSearchResults)
 def browse_documents(params: Annotated[DocumentSearchParams, Query()], db: DbSession):
     return list_documents(db, params)
-
-
-@router.get("/search", response_model=DocumentSearchResults)
-def search_documents(params: Annotated[DocumentSearchRequest, Query()], db: DbSession):
-    return list_documents(db, params, include_snippet=True)
 
 
 # Record the verified user's email instead of accepting an identity from the payload.
