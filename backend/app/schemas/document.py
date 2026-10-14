@@ -52,6 +52,39 @@ class DocumentRead(DocumentBase):
     updated_at: datetime
     updated_by: str | None
 
+
+class DocumentPatch(BaseModel):
+    """Fields that may be changed without replacing the entire document."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    reference: str | None = None
+    authors: list[str] | None = None
+    subjects: list[str] | None = None
+    year_from: int | None = None
+    year_to: int | None = None
+
+    @field_validator("reference")
+    @classmethod
+    def reference_not_blank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("reference cannot be blank")
+        return value
+
+    @field_validator("authors", "subjects")
+    @classmethod
+    def clean_string_list(cls, values: list[str] | None) -> list[str] | None:
+        if values is None:
+            return values
+        return [value.strip() for value in values if value and value.strip()]
+
+    @model_validator(mode="after")
+    def reject_null_for_non_nullable_fields(self) -> "DocumentPatch":
+        for field in ("reference", "authors", "subjects"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
+
 class DocumentListItem(BaseModel):
     id: int
     reference: str

@@ -251,8 +251,8 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 - `POST /api/documents` — create a document through the service layer; duplicate references return 409
 - `GET /api/documents/{id}` — fetch one document with its linked locations (implemented)
 - `GET /api/documents?page=&page_size=` — paginated document list; soft-deleted documents are excluded
-- `PATCH /api/documents/{id}` — update metadata; `subjects` replaces the full array
-- `DELETE /api/documents/{id}` — soft-delete
+- `PATCH /api/documents/{id}` — partially update supplied metadata; `subjects` replaces the full array; unknown and soft-deleted IDs return 404 (implemented)
+- `DELETE /api/documents/{id}` — soft-delete; unknown and already soft-deleted IDs return 404 (implemented)
 
 **Document images** (scanned pages)
 - `POST /api/documents/{id}/images` — upload one page (`multipart/form-data`, `file` + `position`). For 40–100 pages, upload 4–6 in parallel; check existing positions with `GET /api/documents/{id}/images` before resuming an interrupted session.
