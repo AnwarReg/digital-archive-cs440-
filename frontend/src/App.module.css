@@ -76,6 +76,10 @@
 .documentCard h3 span{font-size:15px}
 .documentCard strong{display:block;margin-top:10px;font-family:var(--serif);font-size:18px;font-weight:400;font-style:italic;color:var(--muted)}
 .documentCard .subjects{margin:16px 0 0;font-size:13px;line-height:1.7;color:var(--muted)}
+.documentCard .matchLine{margin:12px 0 0;padding-top:10px;border-top:1px solid var(--beige);font-family:var(--serif);font-size:14px;line-height:1.45;color:var(--ink)}
+.documentCard mark{background:rgba(205,162,74,.34);color:inherit;padding:0 .08em}
+.searchMatch{margin-top:12px;padding-top:10px;border-top:1px solid var(--beige)}
+.searchMatch p{margin:0;font-family:var(--serif);font-size:14px;line-height:1.45;color:var(--ink)}
 @media(max-width:720px){.documentGrid{grid-template-columns:1fr;gap:16px}.documentCard{padding:22px}.documentCard h3{font-size:26px}}
 
 /* Notices: loading, unavailable, and empty all read as a marked-up slip on the page. */

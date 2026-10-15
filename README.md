@@ -250,7 +250,7 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 **Documents**
 - `POST /api/documents` — create a document through the service layer; duplicate references return 409
 - `GET /api/documents/{id}` — fetch one document with its linked locations (implemented)
-- `GET /api/documents?page=&page_size=` — paginated document list; soft-deleted documents are excluded
+- `GET /api/documents?q=&authors=&subjects=&year_from=&year_to=&location_id=&sort=&page=&page_size=` — paginated document list, metadata filters, and optional full-text search; soft-deleted documents are excluded (implemented)
 - `PATCH /api/documents/{id}` — update metadata; `subjects` replaces the full array
 - `DELETE /api/documents/{id}` — soft-delete
 
@@ -265,7 +265,7 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 
 **Locations**
 - `POST /api/locations` — implemented: create a location; `latitude`/`longitude` must be a pair or both omitted
-- `GET /api/locations?has_coordinates=true` — implemented: list locations; `has_coordinates=true` returns map-ready records for the GIS view
+- `GET /api/locations` — implemented authenticated location list with original and modern names and their IDs; `has_coordinates=true` filters to map-ready records
 - `GET /api/locations/{id}` — full detail with nested `images[]` and linked `documents[]`
 - `PATCH /api/locations/{id}` — partial update
 - `DELETE /api/locations/{id}` — soft-delete; preserves `document_locations` rows
@@ -273,8 +273,10 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 - `POST /api/documents/{id}/locations` — implemented: link a location to a document
 - `DELETE /api/documents/{id}/locations/{location_id}` — implemented: remove the association
 
-**Filters**
-- `GET /api/filters` — distinct `authors`, `subjects`, `locations`, and year range from live documents
+**Document browse and search**
+- `GET /api/filters` — distinct authors, subjects, linked locations, and year bounds for the filter UI
+- `GET /api/documents` — paginated browsing and search with optional metadata filters and `q`; when present, `q` searches document metadata and OCR text after the metadata filters are applied
+- `sort=relevance` ranks matching results by full-text relevance; without a search term, the default sort is by archive reference
 
 Add new contracts in `app/schemas`, routes in `app/routers`, and data access in `app/services`. Storage keys are never returned to clients — images are always served through the streaming endpoints above.
 

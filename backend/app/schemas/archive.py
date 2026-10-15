@@ -2,26 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
-
-
-class SearchParams(BaseModel):
-    q: str = ""
-    file: str = ""
-    author: str = ""
-    location: str = ""
-    subject: str = ""
-    from_: int | None = Field(default=None, alias="from", ge=1, le=9999)
-    to: int | None = Field(default=None, ge=1, le=9999)
-    sort: Literal["reference", "oldest", "newest", "relevance"] = "reference"
-    page: int = Field(default=1, ge=1)
-    page_size: int = Field(default=6, ge=1, le=100)
-
-    @model_validator(mode="after")
-    def validate_range(self):
-        if self.from_ is not None and self.to is not None and self.from_ > self.to:
-            raise ValueError("The end year must be on or after the start year.")
-        return self
+from pydantic import BaseModel, Field
 
 
 class ArchiveFile(BaseModel):
@@ -64,17 +45,3 @@ class PageDetail(PageSummary):
     image: str | None = None
     previousPageId: str | None = None
     nextPageId: str | None = None
-
-
-class SearchResults(BaseModel):
-    items: list[PageSummary]
-    total: int
-    page: int
-    pageCount: int
-
-
-class FilterOptions(BaseModel):
-    file: list[str]
-    author: list[str]
-    location: list[str]
-    subject: list[str]
