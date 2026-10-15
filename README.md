@@ -270,10 +270,36 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 - `PATCH /api/locations/{id}` — partial update
 - `DELETE /api/locations/{id}` — soft-delete; preserves `document_locations` rows
 - `POST /api/locations/{id}/images` — upload a location photograph
-- `POST /api/documents/{id}/locations` — link a location to a document
-- `DELETE /api/documents/{id}/locations/{location_id}` — remove the association
+- `POST /api/documents/{id}/locations` — implemented: link a location to a document
+- `DELETE /api/documents/{id}/locations/{location_id}` — implemented: remove the association
 
 **Filters**
 - `GET /api/filters` — distinct `authors`, `subjects`, `locations`, and year range from live documents
 
 Add new contracts in `app/schemas`, routes in `app/routers`, and data access in `app/services`. Storage keys are never returned to clients — images are always served through the streaming endpoints above.
+
+
+### Document/location association contract (L3, #35)
+
+Approved users may POST `{"location_id": 1}` to `/api/documents/{id}/locations`.
+A new link returns `201` with `{"document_id": 2, "location_id": 1}`;
+an existing link returns `409`. DELETE `/api/documents/{id}/locations/{location_id}`
+returns an empty `204`, including retries when the link is already absent.
+Both operations return `404` for missing or soft-deleted parents and `422` for
+invalid IDs or payloads. JSON location IDs must be positive integers; extra fields
+are rejected. Missing/invalid sessions return `401`, unapproved accounts `403`.
+
+Only actual relationship changes update the document's `updated_at` and
+`updated_by` (the verified editor email). Unlinking removes only the join row,
+preserving both parents and all images. Document detail includes `locations: []`
+or live `{ "id": ..., "name": ... }` summaries sorted by name then ID. Location
+detail immediately reflects changes through its existing live `documents` list.
+No storage keys or deleted records are exposed.
+
+L3 owns the additive `DocumentRead.locations` integration specified by #35;
+#26's list/create behavior is preserved. Association transactions acquire
+`FOR UPDATE` locks on the live document first, then the live location, and hold
+them through commit. Future #27 and location lifecycle writers must coordinate
+this same order when locking both parents; soft deletion preserves associations.
+The existing composite primary key enforces uniqueness, and only its PostgreSQL
+unique-violation error is translated to `409`. No schema migration is added.

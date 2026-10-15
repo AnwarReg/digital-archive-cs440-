@@ -1,11 +1,11 @@
-"""Database operations for document creation and paginated listing."""
+"""Database operations for document creation, detail, and paginated listing."""
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Document, DocumentImage, OcrJob
-from app.schemas.document import DocumentCreate
+from app.models import Document, DocumentImage, DocumentLocation, Location, OcrJob
+from app.schemas.document import DocumentCreate, DocumentRead, DocumentLocationRead
 
 
 class DuplicateDocumentReferenceError(Exception):
@@ -71,3 +71,19 @@ def list_documents(db: Session, page: int, page_size: int) -> dict:
             "ocr_status": ocr_status,
         })
     return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+
+def get_document(db: Session, document_id: int) -> DocumentRead | None:
+    document = db.scalar(select(Document).where(
+        Document.id == document_id, Document.deleted_at.is_(None)
+    ))
+    if document is None:
+        return None
+    locations = db.scalars(select(Location).join(
+        DocumentLocation, DocumentLocation.location_id == Location.id
+    ).where(
+        DocumentLocation.document_id == document_id, Location.deleted_at.is_(None)
+    ).order_by(Location.name, Location.id))
+    result = DocumentRead.model_validate(document)
+    result.locations = [DocumentLocationRead.model_validate(location) for location in locations]
+    return result
