@@ -102,7 +102,7 @@ erDiagram
         int id PK
         int document_id FK
         string engine "gemini, qwen or kraken"
-        string status "pending, processing, done or failed"
+        string status "pending, processing, done, failed or cancelled"
         int pages_total "photos in the volume when the job started"
         int pages_done "progress, e.g. 12 of 34"
         string error "optional, why it failed and on which photo"
@@ -221,7 +221,7 @@ Proposed durable flow:
 
 1. API validates and stores each image and its `document_images` row. Once the uploader explicitly marks a document complete, the API commits one `pending` `ocr_jobs` row in PostgreSQL, recording the chosen `engine` and the current `pages_total`. It sends a PostgreSQL `NOTIFY` **after commit** as a wake-up signal. Repeating the completion request must not create a duplicate active job.
 2. Worker waits with `LISTEN` and also polls periodically so missed notifications do not strand jobs. In a transaction, it claims one ready job (`FOR UPDATE SKIP LOCKED`) and transitions it to `processing`. This prevents two workers handling the same document at once.
-3. Worker reads the document's ordered images by `position`, transcribes each one, increments `pages_done` after each success, produces the multi-page searchable PDF on the private filesystem, and writes extracted text into each `document_images.ocr_text` row. After the PDF is safely in place, it stores `documents.ocr_pdf_key`, sets job `status` to `done`, and records `finished_at`. On a recoverable error it records `error` and increments `attempts`; on exhausting retries it sets `status` to `failed`.
+3. Worker claims only jobs for live documents and checks again before OCR requests and before publishing the PDF. It reads the document's ordered images by `position`, transcribes each one, increments `pages_done` after each success, produces the multi-page searchable PDF on the private filesystem, and writes extracted text into each `document_images.ocr_text` row. After the PDF is safely in place, it stores `documents.ocr_pdf_key`, sets job `status` to `done`, and records `finished_at`. If it detects a soft-deleted document, it sets the job to `cancelled`; on a recoverable error it records `error` and increments `attempts`; on exhausting retries it sets `status` to `failed`.
 
 The **table** is the durable queue; `NOTIFY` is only a low-latency nudge. PostgreSQL cannot search text merely because a PDF exists on disk — the worker must write OCR text into `document_images.ocr_text` for the database index. This avoids another broker container at the project's expected volume. Do not send real archive data to an external transcription provider until the school's privacy/no-retention arrangement and the specific pipeline are confirmed.
 

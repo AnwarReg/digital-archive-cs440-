@@ -180,7 +180,7 @@ erDiagram
         int id PK
         int document_id FK
         string engine "gemini, qwen or kraken"
-        string status "pending, processing, done or failed"
+        string status "pending, processing, done, failed or cancelled"
         int pages_total "images in the volume when the job started"
         int pages_done "live progress"
         string error "optional, why it failed"
@@ -252,7 +252,7 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 - `GET /api/documents/{id}` — fetch one document with its linked locations (implemented)
 - `GET /api/documents?q=&authors=&subjects=&year_from=&year_to=&location_id=&sort=&page=&page_size=` — paginated document list, metadata filters, and optional full-text search; soft-deleted documents are excluded (implemented)
 - `PATCH /api/documents/{id}` — partially update supplied metadata; `subjects` replaces the full array; unknown and soft-deleted IDs return 404 (implemented)
-- `DELETE /api/documents/{id}` — soft-delete and cancel pending OCR jobs; unknown and already soft-deleted IDs return 404 (implemented)
+- `DELETE /api/documents/{id}` — soft-delete and cancel pending OCR jobs; the worker cancels in-progress jobs when it detects a deleted document; unknown and already soft-deleted IDs return 404 (implemented)
 
 **Document images** (scanned pages)
 - `POST /api/documents/{id}/images` — upload one page (`multipart/form-data`, `file` + `position`). For 40–100 pages, upload 4–6 in parallel; check existing positions with `GET /api/documents/{id}/images` before resuming an interrupted session.

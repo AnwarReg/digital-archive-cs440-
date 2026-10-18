@@ -9,10 +9,13 @@ The source repository's CLI, tuning tools, data, output files, and secrets were
 not copied. Its focused pipeline tests are in `tests/`.
 
 The adapted `process_images()` reports each page's text through a callback.
-`app.worker` claims pending PostgreSQL jobs with `FOR UPDATE SKIP LOCKED`,
+`app.worker` claims pending PostgreSQL jobs for live documents with `FOR UPDATE SKIP LOCKED`,
 reads the ordered `document_images.image_key` files from the private mount,
 records text/progress per page, and atomically publishes a job-specific PDF.
-It stores the relative PDF key in `documents.ocr_pdf_key` and marks the job done.
+It checks that the document is still live before each OCR call and before publishing
+the PDF. If a running job detects a soft-deleted document, it marks the job
+`cancelled`; it stores the relative PDF key in `documents.ocr_pdf_key` and marks
+the job `done` only for a live document.
 Failed jobs retry up to three times, at least 30 seconds apart. `LISTEN ocr_jobs`
 wakes the worker promptly; polling also catches missed notifications.
 

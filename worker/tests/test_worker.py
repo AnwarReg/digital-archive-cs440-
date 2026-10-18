@@ -22,8 +22,9 @@ class _Result:
 
 
 class _Connection:
-    def __init__(self, image_key):
+    def __init__(self, image_key, document_deleted=False):
         self.image_key = image_key
+        self.document_deleted = document_deleted
         self.writes = []
 
     def transaction(self):
@@ -32,6 +33,11 @@ class _Connection:
     def execute(self, sql, params=None):
         if sql.lstrip().startswith("SELECT id, image_key"):
             return _Result([{"id": 11, "image_key": self.image_key}])
+        if sql.lstrip().startswith("SELECT deleted_at FROM documents"):
+            deleted_at = object() if self.document_deleted else None
+            return _Result([{"deleted_at": deleted_at}])
+        if sql.lstrip().startswith("SELECT id FROM documents"):
+            return _Result([] if self.document_deleted else [{"id": 7}])
         self.writes.append((sql, params))
         return _Result([])
 
@@ -82,11 +88,39 @@ def test_process_job_rejects_missing_page(tmp_path):
     assert connection.writes == []
 
 
+def test_processing_job_for_deleted_document_is_cancelled_before_ocr(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    media.mkdir()
+    connection = _Connection("documents/7/page.png", document_deleted=True)
+    job = {"id": 9, "document_id": 7, "engine": "gemini", "pages_total": 1}
+    claim_count = [0]
+
+    def claim_once(_conn):
+        if claim_count[0]:
+            return None
+        claim_count[0] += 1
+        return job
+
+    monkeypatch.setattr(worker, "_claim_job", claim_once)
+    monkeypatch.setattr(
+        worker,
+        "GeminiEngine",
+        lambda _api_key: (_ for _ in ()).throw(AssertionError("OCR engine should not start")),
+    )
+
+    assert worker._run_available(connection, media) is True
+
+    assert any("status = 'cancelled'" in sql for sql, _ in connection.writes)
+    assert not any("UPDATE document_images" in sql for sql, _ in connection.writes)
+    assert not (media / "ocr" / "7" / "searchable-9.pdf").exists()
+
+
 def test_claim_uses_locked_pending_row():
     connection = _Connection("unused")
     assert worker._claim_job(connection) is None
     assert "FOR UPDATE SKIP LOCKED" in connection.writes[0][0]
     assert "status = 'pending'" in connection.writes[0][0]
+    assert "document.deleted_at IS NULL" in connection.writes[0][0]
 
 
 def test_empty_queue_is_reported_without_processing(tmp_path):
@@ -99,8 +133,14 @@ def test_empty_queue_is_reported_without_processing(tmp_path):
 @pytest.mark.parametrize("attempts, expected", [(1, "pending"), (2, "pending"), (3, "failed")])
 def test_failure_retries_only_twice(attempts, expected):
     connection = _Connection("unused")
-    worker._record_failure(connection, {"id": 5, "attempts": attempts}, RuntimeError("test failure"))
-    assert connection.writes[0][1][0] == expected
+    worker._record_failure(
+        connection,
+        {"id": 5, "document_id": 7, "attempts": attempts},
+        RuntimeError("test failure"),
+    )
+    update = next(sql for sql, _ in connection.writes if "UPDATE ocr_jobs SET status" in sql)
+    params = next(params for sql, params in connection.writes if sql == update)
+    assert params[0] == expected
 
 
 def test_sqlalchemy_database_url_is_accepted(monkeypatch):

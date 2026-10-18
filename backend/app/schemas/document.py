@@ -122,7 +122,7 @@ class DocumentCard(BaseModel):
     summary: str | None = None
     page_count: int
     thumbnail_url: str | None
-    ocr_status: Literal["pending", "processing", "done", "failed"] | None
+    ocr_status: Literal["pending", "processing", "done", "failed", "cancelled"] | None
     snippet: str | None = None
     match_source: Literal["metadata", "ocr"] | None = None
     metadata_match: DocumentMetadataMatch | None = None

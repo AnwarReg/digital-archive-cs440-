@@ -135,7 +135,8 @@ def test_delete_cancels_pending_ocr_job(client, db_session):
     db_session.add(document)
     db_session.flush()
     job = OcrJob(document_id=document.id, engine="test")
-    db_session.add(job)
+    processing_job = OcrJob(document_id=document.id, engine="test", status="processing")
+    db_session.add_all([job, processing_job])
     db_session.commit()
     job_id = job.id
 
@@ -144,8 +145,9 @@ def test_delete_cancels_pending_ocr_job(client, db_session):
     assert response.status_code == 204
     db_session.expire_all()
     cancelled_job = db_session.get(OcrJob, job_id)
-    assert cancelled_job.status == "failed"
+    assert cancelled_job.status == "cancelled"
     assert cancelled_job.error == "Document deleted before OCR started."
+    assert processing_job.status == "processing"
 
 
 def test_delete_returns_404_for_unknown_document(client):

@@ -90,7 +90,7 @@ def delete_document(db: Session, document_id: int, deleted_by: str) -> bool:
         OcrJob.status == "pending",
     ).update(
         {
-            OcrJob.status: "failed",
+            OcrJob.status: "cancelled",
             OcrJob.error: "Document deleted before OCR started.",
             OcrJob.finished_at: func.now(),
         },
