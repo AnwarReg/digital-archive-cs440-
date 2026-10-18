@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from app.models import Document
+from app.models import Document, OcrJob
 
 
 def test_create_document(client):
@@ -128,6 +128,24 @@ def test_delete_soft_deletes_and_hides_document_from_list(client, db_session):
     assert db_session.get(Document, document.id).deleted_at is not None
     listed = client.get("/api/documents").json()
     assert [item["reference"] for item in listed["items"]] == ["KEEP-ME"]
+
+
+def test_delete_cancels_pending_ocr_job(client, db_session):
+    document = Document(reference="DELETE-OCR")
+    db_session.add(document)
+    db_session.flush()
+    job = OcrJob(document_id=document.id, engine="test")
+    db_session.add(job)
+    db_session.commit()
+    job_id = job.id
+
+    response = client.delete(f"/api/documents/{document.id}")
+
+    assert response.status_code == 204
+    db_session.expire_all()
+    cancelled_job = db_session.get(OcrJob, job_id)
+    assert cancelled_job.status == "failed"
+    assert cancelled_job.error == "Document deleted before OCR started."
 
 
 def test_delete_returns_404_for_unknown_document(client):

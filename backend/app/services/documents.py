@@ -79,6 +79,17 @@ def delete_document(db: Session, document_id: int, deleted_by: str) -> bool:
         return False
     document.deleted_at = datetime.now(timezone.utc)
     document.updated_by = deleted_by
+    db.query(OcrJob).filter(
+        OcrJob.document_id == document_id,
+        OcrJob.status == "pending",
+    ).update(
+        {
+            OcrJob.status: "failed",
+            OcrJob.error: "Document deleted before OCR started.",
+            OcrJob.finished_at: func.now(),
+        },
+        synchronize_session=False,
+    )
     db.commit()
     return True
 
