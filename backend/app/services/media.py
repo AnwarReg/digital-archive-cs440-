@@ -1,0 +1,68 @@
+"""Private filesystem helpers shared by document and location media."""
+from io import BytesIO
+from pathlib import Path
+from typing import BinaryIO
+import warnings
+
+from PIL import Image, ImageOps, UnidentifiedImageError
+
+from app.config import settings
+
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+MAX_PIXELS = 40_000_000
+MAX_DIMENSION = 12_000
+THUMBNAIL_SIZE = (300, 300)
+WEB_QUALITY = 85
+
+
+class MediaError(Exception):
+    def __init__(self, status_code: int, detail: str):
+        self.status_code = status_code
+        self.detail = detail
+        super().__init__(detail)
+
+
+def storage_root() -> Path:
+    if not settings.storage_path:
+        raise MediaError(503, "Media storage is not configured")
+    return Path(settings.storage_path).resolve()
+
+
+def derivative_path(key: str) -> Path:
+    root = storage_root()
+    path = (root / key).resolve()
+    if Path(key).is_absolute() or not path.is_relative_to(root) or not path.is_file():
+        raise MediaError(404, "Image file not found")
+    return path
+
+
+def decode_photo(stream: BinaryIO, content_type: str | None) -> Image.Image:
+    raw = stream.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise MediaError(413, "Image exceeds the 20 MiB upload limit")
+    expected = {"image/jpeg": "JPEG", "image/png": "PNG"}.get(content_type)
+    if expected is None:
+        raise MediaError(415, "Only JPEG and PNG photographs are supported")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(raw)) as source:
+                if source.format != expected:
+                    raise MediaError(415, "Image content does not match its MIME type")
+                if source.width * source.height > MAX_PIXELS or max(source.size) > MAX_DIMENSION:
+                    raise MediaError(413, "Image exceeds 40 million pixels or 12000 pixels per side")
+                source.verify()
+            with Image.open(BytesIO(raw)) as source:
+                source.load()
+                return ImageOps.exif_transpose(source).convert("RGB")
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+        raise MediaError(413, "Image exceeds the pixel limit") from exc
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as exc:
+        raise MediaError(422, "Corrupt image data") from exc
+
+
+def save_derivatives(image: Image.Image, full: Path, thumbnail: Path) -> None:
+    image.save(full, format="JPEG", quality=WEB_QUALITY, optimize=True)
+    with image.copy() as thumb:
+        thumb.thumbnail(THUMBNAIL_SIZE)
+        thumb.save(thumbnail, format="JPEG", quality=WEB_QUALITY, optimize=True)

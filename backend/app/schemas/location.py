@@ -42,7 +42,7 @@ class LocationRead(BaseModel):
     updated_at: datetime
     thumbnail: str | None = Field(
         default=None,
-        description="Protected thumbnail URL; null until location media is available (#36).",
+        description="Protected thumbnail URL of the first ordered photograph, or null.",
     )
 
 
@@ -64,3 +64,8 @@ class LocationDocumentRead(BaseModel):
 class LocationDetail(LocationRead):
     images: list[LocationImageRead] = Field(default_factory=list)
     documents: list[LocationDocumentRead] = Field(default_factory=list)
+
+
+class LocationImageUploadRead(LocationImageRead):
+    location_id: int
+    created_at: datetime

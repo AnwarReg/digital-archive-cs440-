@@ -279,3 +279,17 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 - `sort=relevance` ranks matching results by full-text relevance; without a search term, the default sort is by archive reference
 
 Add new contracts in `app/schemas`, routes in `app/routers`, and data access in `app/services`. Storage keys are never returned to clients — images are always served through the streaming endpoints above.
+
+## Location photo uploads (L4)
+
+`POST /api/locations/{id}/images` accepts multipart JPEG/PNG `file`, required
+positive `position`, and optional `caption`. It returns 201 with photo metadata
+and protected full/thumbnail URLs. Fetch these URLs with the approved Clerk
+session; `GET /api/locations/{id}/images/{image_id}/file?variant=full|thumbnail`
+serves JPEG derivatives. Location detail/list thumbnails select the first ordered
+photo. Location photos never enqueue OCR work.
+
+Configure `STORAGE_PATH` to a private media directory. See the
+[photo storage contract](docs/location-photo-storage.md) for examples, exact
+limits/status codes, persistent deployment storage, cleanup and recovery, and
+outstanding team ownership agreements.

@@ -6,16 +6,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.config import settings
+from app.services import media
 from app.models import Document, DocumentImage
-
-THUMBNAIL_SIZE = (300, 300)
-WEB_QUALITY = 85
 
 
 def _process_and_save(file: UploadFile, document_id: int, stem: str) -> tuple[str, str, str]:
     """Save original, web JPEG, and thumbnail. Returns (original_key, image_key, thumbnail_key)."""
-    storage_root = Path(settings.storage_path)
+    storage_root = media.storage_root()
     base = storage_root / "documents" / str(document_id)
 
     orig_dir = base / "originals"
@@ -35,15 +32,10 @@ def _process_and_save(file: UploadFile, document_id: int, stem: str) -> tuple[st
     from io import BytesIO
     img = Image.open(BytesIO(raw)).convert("RGB")
 
-    # Web-quality JPEG
     img_path = img_dir / f"{stem}.jpg"
-    img.save(img_path, format="JPEG", quality=WEB_QUALITY, optimize=True)
-
-    # Thumbnail (fits within THUMBNAIL_SIZE, preserves aspect ratio)
-    thumb = img.copy()
-    thumb.thumbnail(THUMBNAIL_SIZE)
     thumb_path = thumb_dir / f"{stem}.jpg"
-    thumb.save(thumb_path, format="JPEG", quality=WEB_QUALITY, optimize=True)
+    media.save_derivatives(img, img_path, thumb_path)
+    img.close()
 
     def rel(p: Path) -> str:
         return str(p.relative_to(storage_root))
@@ -105,16 +97,7 @@ def get_image_file(db: Session, document_id: int, image_id: int, variant: str) -
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
 
     key = image.thumbnail_key if variant == "thumbnail" else image.image_key
-    storage_root = Path(settings.storage_path).resolve()
-    path = (storage_root / key).resolve()
-
-    if not path.is_relative_to(storage_root):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
-
-    if not path.is_file():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image file not found")
-
-    return path, "image/jpeg"
+    return media.derivative_path(key), "image/jpeg"
 
 
 def list_images(db: Session, document_id: int) -> list[DocumentImage]:
