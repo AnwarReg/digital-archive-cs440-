@@ -1,7 +1,7 @@
 import io
 
 import pytest
-from app.models import Document
+from app.models import Document, OcrJob
 
 
 @pytest.fixture
@@ -204,3 +204,51 @@ def test_delete_nulls_ocr_pdf_key(client, document, fake_image, db_session):
 def test_delete_missing_image_returns_404(client, document):
     res = client.delete(f"/api/documents/{document.id}/images/99999")
     assert res.status_code == 404
+
+
+# --- OCR coordination ---
+
+def _add_ocr_job(db_session, document, status="pending"):
+    job = OcrJob(document_id=document.id, engine="gemini", pages_total=1, status=status)
+    db_session.add(job)
+    db_session.commit()
+    return job
+
+
+def test_delete_with_processing_job_returns_409(client, document, fake_image, db_session):
+    image_id = _upload(client, document, fake_image)
+    _add_ocr_job(db_session, document, status="processing")
+    res = client.delete(f"/api/documents/{document.id}/images/{image_id}")
+    assert res.status_code == 409
+
+
+def test_delete_cancels_pending_ocr_job(client, document, fake_image, db_session):
+    image_id = _upload(client, document, fake_image)
+    job = _add_ocr_job(db_session, document, status="pending")
+    client.delete(f"/api/documents/{document.id}/images/{image_id}")
+    db_session.refresh(job)
+    assert job.status == "cancelled"
+
+
+def test_patch_position_with_processing_job_returns_409(client, document, fake_image, db_session):
+    image_id = _upload(client, document, fake_image, position=1)
+    _add_ocr_job(db_session, document, status="processing")
+    res = client.patch(f"/api/documents/{document.id}/images/{image_id}", json={"position": 2})
+    assert res.status_code == 409
+
+
+def test_patch_position_cancels_pending_ocr_job(client, document, fake_image, db_session):
+    image_id = _upload(client, document, fake_image, position=1)
+    job = _add_ocr_job(db_session, document, status="pending")
+    client.patch(f"/api/documents/{document.id}/images/{image_id}", json={"position": 2})
+    db_session.refresh(job)
+    assert job.status == "cancelled"
+
+
+def test_patch_same_position_does_not_cancel_ocr(client, document, fake_image, db_session):
+    image_id = _upload(client, document, fake_image, position=1)
+    job = _add_ocr_job(db_session, document, status="pending")
+    res = client.patch(f"/api/documents/{document.id}/images/{image_id}", json={"position": 1})
+    assert res.status_code == 200
+    db_session.refresh(job)
+    assert job.status == "pending"
