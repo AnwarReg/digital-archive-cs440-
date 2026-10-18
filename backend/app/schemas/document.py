@@ -44,6 +44,24 @@ class DocumentCreate(DocumentBase):
         return self
 
 
+class DocumentLocationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+
+
+class DocumentLocationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    location_id: int = Field(gt=0, strict=True)
+
+
+class DocumentLocationLink(BaseModel):
+    document_id: int
+    location_id: int
+
+
 class DocumentRead(DocumentBase):
     """What the API returns."""
 
@@ -53,6 +71,7 @@ class DocumentRead(DocumentBase):
     created_at: datetime
     updated_at: datetime
     updated_by: str | None
+    locations: list[DocumentLocationRead] = Field(default_factory=list)
 
 
 class DocumentSearchParams(BaseModel):
