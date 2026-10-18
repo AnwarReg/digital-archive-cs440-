@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ACCEPT_ATTRIBUTE, acceptFiles, canPreview, describeUploadFailure, moveItem, pageStem, planUploads, runPool, sortByName } from './uploadQueue.js'
+import { ACCEPT_ATTRIBUTE, acceptFiles, canPreview, createRunLock, describeUploadFailure, moveItem, pageStem, planUploads, runPool, sortByName } from './uploadQueue.js'
 
 const files = (...names) => names.map(name => ({ name, size: 10, type: '' }))
 const names = list => list.map(file => file.name)
@@ -116,4 +116,14 @@ test('failure messages are readable and use the server detail for conflicts', ()
   assert.match(describeUploadFailure(409), /already exists/)
   for (const status of [401, 403, 404, 413, 422, 500]) assert.ok(describeUploadFailure(status).length > 10)
   assert.match(describeUploadFailure(500), /valid image/)
+})
+
+test('only one upload run can hold the lock until it is released', () => {
+  const lock = createRunLock()
+  assert.equal(lock.held, false)
+  assert.equal(lock.acquire(), true)
+  assert.equal(lock.acquire(), false, 'a second click while planning is refused')
+  assert.equal(lock.held, true)
+  lock.release()
+  assert.equal(lock.acquire(), true, 'a retry after the run finishes is allowed')
 })

@@ -1,7 +1,7 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { documentsApi } from '../services/documentsApi'
 import { completeUpload, uploadPage } from '../services/uploadApi'
-import { acceptFiles, canPreview, moveItem, pageStem, planUploads, runPool, sortByName } from '../services/uploadQueue'
+import { acceptFiles, canPreview, createRunLock, moveItem, pageStem, planUploads, runPool, sortByName } from '../services/uploadQueue'
 
 function reducer(items, action) {
   switch (action.type) {
@@ -33,6 +33,10 @@ export function useUploadQueue({ onSettled } = {}) {
   const controller = useRef(null)
   const uploadedCount = useRef(0)
   const previews = useRef(new Map())
+  const lock = useRef(createRunLock())
+  // A run reads the tray as it is at the moment of the click, not as it was when a callback was made.
+  const latest = useRef(items)
+  useLayoutEffect(() => { latest.current = items }, [items])
 
   // Leaving the page cancels uploads in flight and releases the preview images.
   useEffect(() => {
@@ -77,46 +81,86 @@ export function useUploadQueue({ onSettled } = {}) {
   }
 
   // Send the planned items five at a time, then queue OCR once every image is stored.
-  async function send(documentId, queue) {
-    const abort = new AbortController()
-    controller.current = abort
-    setBusy(true)
+  async function send(documentId, queue, signal) {
     let failures = 0
     await runPool(queue, async item => {
       dispatch({ type: 'patch', key: item.key, patch: { status: 'uploading', progress: 0, error: null } })
       try {
         await uploadPage(documentId, item.file, {
-          position: item.position, signal: abort.signal,
+          position: item.position, signal,
           onProgress: progress => dispatch({ type: 'patch', key: item.key, patch: { progress } }),
         })
         uploadedCount.current += 1
         dispatch({ type: 'patch', key: item.key, patch: { status: 'uploaded', progress: 1 } })
       } catch (failure) {
-        if (abort.signal.aborted) return
+        if (signal.aborted) return
         failures += 1
         dispatch({ type: 'patch', key: item.key, patch: { status: 'failed', progress: 0, error: failure.message } })
       }
-    }, { signal: abort.signal })
-    if (abort.signal.aborted) return
-    setBusy(false)
+    }, { signal })
+    if (signal.aborted) return
     onSettled?.()
     // OCR is queued only when this session stored new images and nothing is left failing.
     if (failures === 0 && uploadedCount.current > 0) await finish(documentId)
   }
 
-  // Positions are planned against what the server holds right now, which is also how a resume works.
-  async function plan(documentId, list) {
+  // Lock the tray in the same click that starts a run, and create the run's controller before
+  // anything is awaited: leaving the page then cancels planning as well as uploads in flight.
+  // Returns the run's abort signal, or null if a run is already under way.
+  function claim() {
+    if (!lock.current.acquire()) return null
+    const abort = new AbortController()
+    controller.current = abort
+    setBusy(true)
     setError(null)
     setSkipped([])
+    return abort.signal
+  }
+  function unlock() {
+    lock.current.release()
+    setBusy(false)
+  }
+
+  // Positions are planned against what the server holds right now, which is also how a resume works.
+  // The caller has claimed the lock; it is released here once the run (including OCR queuing) ends.
+  async function plan(documentId, list, signal) {
     try {
-      const planned = planUploads(list.map(item => item.file), await documentsApi.images(documentId))
+      const stored = await documentsApi.images(documentId, { signal })
+      if (signal.aborted) return
+      const planned = planUploads(list.map(item => item.file), stored)
       dispatch({ type: 'merge', items: planned })
       const files = new Map(list.map(item => [item.key, item.file]))
-      await send(documentId, planned.filter(item => item.status === 'queued').map(item => ({ ...item, file: files.get(item.key) })))
+      await send(documentId, planned.filter(item => item.status === 'queued').map(item => ({ ...item, file: files.get(item.key) })), signal)
     } catch (failure) {
-      setError(failure)
-      setBusy(false)
+      if (!signal.aborted) setError(failure)
+    } finally {
+      unlock()
     }
+  }
+
+  // `target` is a document id, or an async function that creates the document and resolves to its
+  // id, so the tray stays locked while the document is being created too. If creating fails, the
+  // lock is released and the error is passed on to the caller (the form shows it).
+  async function upload(target) {
+    const signal = claim()
+    if (!signal) return
+    const list = latest.current
+    let documentId
+    try {
+      documentId = typeof target === 'function' ? await target() : target
+    } catch (failure) {
+      unlock()
+      throw failure
+    }
+    // Left the page while the document was being created: it exists, but nothing is uploaded.
+    if (signal.aborted) return unlock()
+    await plan(documentId, list, signal)
+  }
+
+  async function retryFailed(documentId) {
+    const signal = claim()
+    if (!signal) return
+    await plan(documentId, latest.current.filter(item => item.status === 'failed'), signal)
   }
 
   const counts = items.reduce((tally, item) => ({ ...tally, [item.status]: (tally[item.status] || 0) + 1 }), {})
@@ -127,7 +171,6 @@ export function useUploadQueue({ onSettled } = {}) {
     add, remove, clear, finish,
     move: (key, to) => dispatch({ type: 'move', key, to }),
     sort: () => dispatch({ type: 'sort' }),
-    upload: documentId => plan(documentId, items),
-    retryFailed: documentId => plan(documentId, items.filter(item => item.status === 'failed')),
+    upload, retryFailed,
   }
 }

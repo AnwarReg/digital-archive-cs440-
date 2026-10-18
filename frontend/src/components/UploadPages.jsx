@@ -19,11 +19,16 @@ function Notice({ request, children }) {
 }
 
 // What happened once uploading started: retry what failed, and report text recognition.
-function UploadOutcome({ queue, documentId, children }) {
+// `retryReady` offers to start again when the run stopped before any image was sent (for example,
+// the document was created but the server could not list its images), keeping the chosen order.
+function UploadOutcome({ queue, documentId, retryReady = false, children }) {
   const { counts, completion, busy, items } = queue
   const allSaved = items.length > 0 && (counts.uploaded || 0) + (counts.existing || 0) === items.length
   return <>
-    {queue.error && <Notice>{queue.error.message}</Notice>}
+    {queue.error && !busy && <div className={styles.notice} role="alert">
+      <p>{queue.error.message}</p>
+      {retryReady && counts.ready > 0 && <button onClick={() => queue.upload(documentId)}>Try again: upload {plural(counts.ready, 'image')}</button>}
+    </div>}
     {counts.failed > 0 && !busy && <div className={styles.notice} role="alert">
       <p>{plural(counts.failed, 'image')} did not upload. The others are saved.</p>
       <button onClick={() => queue.retryFailed(documentId)}>Retry {counts.failed} failed</button>
@@ -68,10 +73,15 @@ function NewDocument({ onReset }) {
   const [created, setCreated] = useState(null)
   const count = queue.items.length
 
+  // With images chosen, creating the document is part of the upload run, so the tray is locked
+  // from the click onwards and the images sent are exactly the ones shown at that moment.
   async function create(payload) {
-    const document = await documentsApi.create(payload)
-    setCreated(document)
-    if (count) await queue.upload(document.id)
+    if (!count) return setCreated(await documentsApi.create(payload))
+    await queue.upload(async () => {
+      const document = await documentsApi.create(payload)
+      setCreated(document)
+      return document.id
+    })
   }
 
   return <div className={styles.page}>
@@ -91,7 +101,7 @@ function NewDocument({ onReset }) {
           </>}
         </div> : <NewDocumentForm onSubmit={create}
           submitLabel={count ? `Create document and upload ${plural(count, 'image')}` : 'Create document'} />}
-        {created && <UploadOutcome queue={queue} documentId={created.id}>
+        {created && <UploadOutcome queue={queue} documentId={created.id} retryReady>
           <p className={styles.nextSteps}>
             <button onClick={onReset}>Create another document</button>
             <a href={uploadHash(created.id)}>Add more images</a>

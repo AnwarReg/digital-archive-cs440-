@@ -88,3 +88,14 @@ export function describeUploadFailure(status, detail) {
   if (status === 422) return 'The server could not accept this file.'
   return 'The server could not process this file. Check that it is a valid image and try again.'
 }
+
+// One upload run at a time. Taken synchronously in the click that starts a run, before anything is
+// awaited, so a second click or an edit to the tray cannot slip in while the run is being planned.
+export function createRunLock() {
+  let held = false
+  return {
+    acquire: () => (held ? false : (held = true)),
+    release: () => { held = false },
+    get held() { return held },
+  }
+}
