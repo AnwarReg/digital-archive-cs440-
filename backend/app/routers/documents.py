@@ -2,14 +2,17 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.auth import ArchiveUser, require_user
 from app.models import Document
+from app.services import document_locations
 from app.schemas.document import (
-    DocumentCreate, DocumentPatch, DocumentRead, DocumentSearchParams, DocumentSearchResults,
+    DocumentCreate, DocumentRead, DocumentSearchParams, DocumentSearchResults,
+    DocumentLocationCreate, DocumentLocationLink,
+    DocumentPatch,
 )
 from app.services.documents import (
     DuplicateDocumentReferenceError,
@@ -18,6 +21,7 @@ from app.services.documents import (
     delete_document as delete_document_record,
     list_documents,
     update_document as update_document_record,
+    get_document as get_document_record,
 )
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -78,9 +82,35 @@ def delete_document(
 
 
 @router.get("/{document_id}", response_model=DocumentRead)
-def get_document(document_id: int, db: DbSession) -> Document:
-    document = db.get(Document, document_id)
-    # Soft-deleted documents are treated exactly like documents that never existed.
-    if document is None or document.deleted_at is not None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+def get_document(document_id: Annotated[int, Path(gt=0)], db: DbSession):
+    document = get_document_record(db, document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
     return document
+
+
+@router.post("/{document_id}/locations", response_model=DocumentLocationLink,
+             status_code=201, responses={
+                 401: {"description": "Missing or invalid session"},
+                 403: {"description": "Account not approved"},
+                 404: {"description": "Document or location not found"},
+                 409: {"description": "Location already linked"},
+             })
+def link_location(document_id: Annotated[int, Path(gt=0)],
+                  payload: DocumentLocationCreate, db: DbSession,
+                  user: Annotated[ArchiveUser, Depends(require_user)]):
+    document_locations.link_location(db, document_id, payload.location_id, user.email)
+    return {"document_id": document_id, "location_id": payload.location_id}
+
+
+@router.delete("/{document_id}/locations/{location_id}", status_code=204,
+               response_class=Response, responses={
+                   401: {"description": "Missing or invalid session"},
+                   403: {"description": "Account not approved"},
+                   404: {"description": "Document or location not found"},
+               })
+def unlink_location(document_id: Annotated[int, Path(gt=0)],
+                    location_id: Annotated[int, Path(gt=0)], db: DbSession,
+                    user: Annotated[ArchiveUser, Depends(require_user)]):
+    document_locations.unlink_location(db, document_id, location_id, user.email)
+    return Response(status_code=204)

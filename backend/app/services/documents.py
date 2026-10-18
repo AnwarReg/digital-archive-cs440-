@@ -1,4 +1,4 @@
-"""Database queries for document browsing and full text search."""
+"""Database operations for document creation, detail, browsing, and search."""
 
 from datetime import datetime, timezone
 
@@ -9,7 +9,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Document, DocumentImage, DocumentLocation, Location, OcrJob
-from app.schemas.document import DocumentCreate, DocumentPatch, DocumentSearchParams
+from app.schemas.document import (
+    DocumentCreate,
+    DocumentLocationRead,
+    DocumentPatch,
+    DocumentRead,
+    DocumentSearchParams,
+)
 
 
 class DuplicateDocumentReferenceError(Exception):
@@ -325,5 +331,20 @@ def list_documents(db: Session, params: DocumentSearchParams):
             "match_source": match_source,
             "metadata_match": metadata_match,
         })
-
     return {"items": items, "total": total, "page": params.page, "page_size": params.page_size}
+
+
+def get_document(db: Session, document_id: int) -> DocumentRead | None:
+    document = db.scalar(select(Document).where(
+        Document.id == document_id, Document.deleted_at.is_(None)
+    ))
+    if document is None:
+        return None
+    locations = db.scalars(select(Location).join(
+        DocumentLocation, DocumentLocation.location_id == Location.id
+    ).where(
+        DocumentLocation.document_id == document_id, Location.deleted_at.is_(None)
+    ).order_by(Location.name, Location.id))
+    result = DocumentRead.model_validate(document)
+    result.locations = [DocumentLocationRead.model_validate(location) for location in locations]
+    return result

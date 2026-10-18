@@ -101,3 +101,26 @@ def test_locations_require_approved_session(auth_client, method, path, access, e
         headers = token(key, email="stranger@example.test")
     kwargs = {"json": {"name": "Synthetic place"}} if method == "post" else {}
     assert client.request(method, path, headers=headers, **kwargs).status_code == expected
+
+
+@pytest.mark.parametrize("method,path", [
+    ("post", "/api/documents/1/locations"),
+    ("delete", "/api/documents/1/locations/1"),
+])
+@pytest.mark.parametrize("access,expected", [("missing", 401), ("invalid", 401), ("unapproved", 403)])
+def test_associations_require_approved_session(auth_client, monkeypatch, method, path, access, expected):
+    from app.services import document_locations
+
+    def unexpected_write(*args, **kwargs):
+        pytest.fail("Rejected authentication reached a mutation service")
+
+    monkeypatch.setattr(document_locations, "link_location", unexpected_write)
+    monkeypatch.setattr(document_locations, "unlink_location", unexpected_write)
+    client, key = auth_client
+    headers = {}
+    if access == "invalid":
+        headers = {"Authorization": "Bearer invalid"}
+    elif access == "unapproved":
+        headers = token(key, email="stranger@example.test")
+    kwargs = {"json": {"location_id": 1}} if method == "post" else {}
+    assert client.request(method, path, headers=headers, **kwargs).status_code == expected

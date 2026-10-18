@@ -3,6 +3,10 @@
 .vscode/
 .idea/
 
+# Local Postman workspace
+/.postman/
+/postman/
+
 # Secrets
 .env
 .env.*
