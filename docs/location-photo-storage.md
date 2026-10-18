@@ -27,8 +27,12 @@ oriented dimensions, thumbnails fit 300 × 300, and both use JPEG quality 85.
 EXIF orientation is applied before derivative generation. Storage names are UUIDs.
 The byte reader stops at the limit plus one; it does not trust Content-Length.
 Multipart parsing precedes application validation, so the Nginx 21 MiB request
-limit is also required to bound inbound request spooling. Keep any external
-Reclaim proxy limit at 21 MiB as well. Direct API exposure bypasses that outer limit.
+limit applies only to `/api/locations/{id}/images` (including a trailing slash)
+to bound inbound request spooling. Apply the same route-specific limit at any
+external Reclaim proxy; do not impose it across `/api/`. Other API routes have
+Nginx body-size limiting disabled so document scans are not subject to either
+the photo limit or Nginx's default 1 MiB cap. A separate document-upload policy
+still needs team agreement. Direct API exposure bypasses that outer limit.
 
 - 401/403: missing/invalid session or unapproved account.
 - 404: absent/deleted location, wrong image parent, missing image or media file.
