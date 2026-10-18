@@ -1,0 +1,47 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { documentsApi } from './documentsApi.js'
+
+test('search and filters use documents endpoint and preserve abort signal', async () => {
+  const original = globalThis.fetch
+  const controller = new AbortController()
+  globalThis.fetch = async (url, options) => {
+    const parsed = new URL(url, 'http://localhost')
+    assert.equal(parsed.pathname, '/api/documents')
+    assert.equal(parsed.searchParams.get('q'), 'Cape Coast')
+    assert.equal(parsed.searchParams.get('authors'), 'Merchant A')
+    assert.equal(parsed.searchParams.get('year_from'), '1750')
+    assert.equal(parsed.searchParams.get('sort'), 'relevance')
+    assert.equal(parsed.searchParams.get('page'), '2')
+    assert.equal(parsed.searchParams.has('view'), false)
+    assert.equal(options.signal, controller.signal)
+    return { ok: true, json: async () => ({ items: [], total: 0, page: 2, page_size: 6 }) }
+  }
+  try {
+    await documentsApi.list({ q: 'Cape Coast', authors: ['Merchant A'], year_from: 1750, sort: 'relevance', page: 2, view: 'browse' }, { signal: controller.signal })
+  } finally { globalThis.fetch = original }
+})
+
+test('document browsing uses the documents endpoint', async () => {
+  const original = globalThis.fetch
+  const paths = []
+  globalThis.fetch = async url => { paths.push(url); return { ok: true, json: async () => ({ items: [], total: 0, page: 2, page_size: 6 }) } }
+  try {
+    await documentsApi.list({ page: 2, page_size: 6 })
+    assert.deepEqual(paths, ['/api/documents?page=2&page_size=6'])
+  } finally { globalThis.fetch = original }
+})
+
+test('unavailable, invalid, missing and network responses reject without preview fallback', async () => {
+  const original = globalThis.fetch
+  try {
+    for (const status of [501, 422, 404, 401, 500]) {
+      globalThis.fetch = async () => ({ ok: false, status })
+      await assert.rejects(documentsApi.list(), error => error.status === status)
+    }
+    globalThis.fetch = async () => { throw new TypeError('Failed to fetch') }
+    await assert.rejects(documentsApi.list({ q: 'fort' }), /server is unavailable/)
+    globalThis.fetch = async () => { throw new DOMException('Aborted', 'AbortError') }
+    await assert.rejects(documentsApi.list({ q: 'fort' }), error => error.name === 'AbortError')
+  } finally { globalThis.fetch = original }
+})

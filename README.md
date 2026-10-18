@@ -213,7 +213,7 @@ erDiagram
 **Relationships and delete rules**
 
 - A document can mention **many** locations; a location can appear in **many** documents. The association is recorded in `document_locations` (composite PK, no extra columns).
-- Deleting a **document** soft-deletes it (`deleted_at`); its `document_images` and `ocr_jobs` rows are removed. Deleting an image nulls `ocr_pdf_key` to flag a re-run.
+- Deleting a **document** soft-deletes it (`deleted_at`) and cancels its pending OCR jobs; processing jobs are left to the worker. Deleting an image nulls `ocr_pdf_key` to flag a re-run.
 - Deleting a **location** soft-deletes it; existing `document_locations` rows are preserved but the location is excluded from map and filter results.
 - Image and PDF bytes are **never** stored in the database — only their relative storage keys. Keys are never sent to browsers; images are streamed via authenticated API endpoints (SRS 5.1).
 
@@ -250,9 +250,9 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 **Documents**
 - `POST /api/documents` — create a document through the service layer; duplicate references return 409
 - `GET /api/documents/{id}` — fetch one document with its linked locations (implemented)
-- `GET /api/documents?page=&page_size=` — paginated document list; soft-deleted documents are excluded
+- `GET /api/documents?q=&authors=&subjects=&year_from=&year_to=&location_id=&sort=&page=&page_size=` — paginated document list, metadata filters, and optional full-text search; soft-deleted documents are excluded (implemented)
 - `PATCH /api/documents/{id}` — partially update supplied metadata; `subjects` replaces the full array; unknown and soft-deleted IDs return 404 (implemented)
-- `DELETE /api/documents/{id}` — soft-delete; unknown and already soft-deleted IDs return 404 (implemented)
+- `DELETE /api/documents/{id}` — soft-delete and cancel pending OCR jobs; unknown and already soft-deleted IDs return 404 (implemented)
 
 **Document images** (scanned pages)
 - `POST /api/documents/{id}/images` — upload one page (`multipart/form-data`, `file` + `position`). For 40–100 pages, upload 4–6 in parallel; check existing positions with `GET /api/documents/{id}/images` before resuming an interrupted session.
@@ -265,7 +265,7 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 
 **Locations**
 - `POST /api/locations` — implemented: create a location; `latitude`/`longitude` must be a pair or both omitted
-- `GET /api/locations?has_coordinates=true` — implemented: list locations; `has_coordinates=true` returns map-ready records for the GIS view
+- `GET /api/locations` — implemented authenticated location list with original and modern names and their IDs; `has_coordinates=true` filters to map-ready records
 - `GET /api/locations/{id}` — full detail with nested `images[]` and linked `documents[]`
 - `PATCH /api/locations/{id}` — partial update
 - `DELETE /api/locations/{id}` — soft-delete; preserves `document_locations` rows
@@ -273,7 +273,9 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 - `POST /api/documents/{id}/locations` — link a location to a document
 - `DELETE /api/documents/{id}/locations/{location_id}` — remove the association
 
-**Filters**
-- `GET /api/filters` — distinct `authors`, `subjects`, `locations`, and year range from live documents
+**Document browse and search**
+- `GET /api/filters` — distinct authors, subjects, linked locations, and year bounds for the filter UI
+- `GET /api/documents` — paginated browsing and search with optional metadata filters and `q`; when present, `q` searches document metadata and OCR text after the metadata filters are applied
+- `sort=relevance` ranks matching results by full-text relevance; without a search term, the default sort is by archive reference
 
 Add new contracts in `app/schemas`, routes in `app/routers`, and data access in `app/services`. Storage keys are never returned to clients — images are always served through the streaming endpoints above.

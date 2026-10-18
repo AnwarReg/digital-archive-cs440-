@@ -8,7 +8,9 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.auth import ArchiveUser, require_user
 from app.models import Document
-from app.schemas.document import DocumentCreate, DocumentListResults, DocumentPatch, DocumentRead
+from app.schemas.document import (
+    DocumentCreate, DocumentPatch, DocumentRead, DocumentSearchParams, DocumentSearchResults,
+)
 from app.services.documents import (
     DuplicateDocumentReferenceError,
     InvalidDocumentUpdateError,
@@ -19,16 +21,13 @@ from app.services.documents import (
 )
 
 router = APIRouter(prefix="/documents", tags=["documents"])
+
 DbSession = Annotated[Session, Depends(get_db)]
 
 
-@router.get("", response_model=DocumentListResults)
-def browse_documents(
-    db: DbSession,
-    page: Annotated[int, Query(ge=1)] = 1,
-    page_size: Annotated[int, Query(ge=1, le=100)] = 6,
-):
-    return list_documents(db, page, page_size)
+@router.get("", response_model=DocumentSearchResults)
+def browse_documents(params: Annotated[DocumentSearchParams, Query()], db: DbSession):
+    return list_documents(db, params)
 
 
 # Record the verified user's email instead of accepting an identity from the payload.
@@ -53,9 +52,15 @@ def patch_document(
     try:
         document = update_document_record(db, document_id, payload, user.email)
     except DuplicateDocumentReferenceError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A document with this reference already exists.") from exc
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A document with this reference already exists.",
+        ) from exc
     except InvalidDocumentUpdateError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="The updated document metadata is invalid.") from exc
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The updated document metadata is invalid.",
+        ) from exc
     if document is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
     return document

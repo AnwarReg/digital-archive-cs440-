@@ -100,11 +100,10 @@ changing it requires rebuilding the frontend image.
 Create `/opt/digital-archive` on the server. **Before replacing the current
 Compose file**, create `/opt/digital-archive/media`, set its group ID to `10001`,
 and give that group read/write/traverse access (for example, directory mode
-`2770`). Put the Kraken model file at `KRAKEN_MODEL_HOST_PATH` and make it
-readable by GID `10001`. The API and worker containers join GID `10001` without
+`2770`). Kraken's default `blla` segmenter ships with the worker image, so no
+separate model file is mounted. The API and worker containers join GID `10001` without
 running as root. Compose deliberately refuses to create these host paths
-implicitly. Back up media separately from PostgreSQL; never place it or the
-model inside an image.
+implicitly. Back up media separately from PostgreSQL; never put archive files in an image.
 Copy `deployment/compose.yml` there
 as `compose.yml`. Copy the environment example as `.env`, fill its placeholders
 on the server, and restrict it with `chmod 600 .env`. Never commit that private file.
@@ -115,7 +114,7 @@ scp deployment/compose.yml USER@HOST:/opt/digital-archive/compose.yml
 ```
 
 Set all three image versions, a strong database password, Clerk issuer, the exact
-public HTTPS origin, approved-user list, model path, and `OPENROUTER_KEY`.
+public HTTPS origin, approved-user list, and `OPENROUTER_KEY`.
 `DATABASE_URL` uses **db:5432**,
 not localhost. URL-encode password characters in the URL. PostgreSQL creates
 credentials only when its volume is first initialized; changing `.env` later
@@ -156,12 +155,12 @@ and production. Back up PostgreSQL and test restores before storing real data.
 The worker can claim `ocr_jobs`, read `document_images.image_key`, store
 per-image text, and publish a searchable PDF. The complete-upload endpoint
 creates its jobs. Test this flow end-to-end with synthetic images before using
-real archive files. The server `.env` provides `WORKER_IMAGE`, `OPENROUTER_KEY`,
-and `KRAKEN_MODEL_HOST_PATH`; it does not contain the Kraken model file itself.
+real archive files. The server `.env` provides `WORKER_IMAGE` and `OPENROUTER_KEY`;
+Kraken uses its bundled baseline segmentation model.
 Both containers run as non-root users; grant them only the host-directory access
 they need, without making archive files world-writable. The worker uses PostgreSQL
 `LISTEN ocr_jobs` plus a 15-second poll; the job-creating API sends
-`NOTIFY ocr_jobs` in the job transaction, delivered on commit. Never place images, the model,
+`NOTIFY ocr_jobs` in the job transaction, delivered on commit. Never place archive images
 or secrets in a container image.
 
 ## 4. Activate GitHub Actions later
