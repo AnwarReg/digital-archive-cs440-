@@ -57,6 +57,7 @@ def process_images(
     font_path: str,
     visible: bool = False,
     on_page_complete: Callable[[int, str], None] | None = None,
+    before_ocr: Callable[[], None] | None = None,
 ) -> None:
     """Process a list of images into a searchable multi-page PDF and text file.
 
@@ -88,7 +89,11 @@ def process_images(
             with Image.open(image_path) as raw:
                 img = ImageOps.exif_transpose(raw)
                 img.save(corrected_path, format='PNG')
+            if before_ocr is not None:
+                before_ocr()
             lines = engine.recognize(corrected_path)
+            if before_ocr is not None:
+                before_ocr()
         finally:
             corrected_path.unlink(missing_ok=True)
         print(f'        {len(lines)} line(s) recognized')

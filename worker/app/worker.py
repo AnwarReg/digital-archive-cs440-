@@ -18,6 +18,10 @@ MAX_ATTEMPTS = 3
 JOB_CHANNEL = "ocr_jobs"
 
 
+class DocumentDeletedError(Exception):
+    """Raised when a document is soft-deleted while its OCR job is running."""
+
+
 def _database_url() -> str:
     """Psycopg needs a plain PostgreSQL URL, not SQLAlchemy's driver suffix."""
     url = settings.DATABASE_URL
@@ -45,10 +49,12 @@ def _claim_job(conn: psycopg.Connection) -> dict | None:
         return conn.execute(
             """
             WITH next_job AS (
-                SELECT id FROM ocr_jobs
-                WHERE status = 'pending'
-                  AND (started_at IS NULL OR started_at <= now() - interval '30 seconds')
-                ORDER BY created_at, id
+                SELECT job.id FROM ocr_jobs AS job
+                JOIN documents AS document ON document.id = job.document_id
+                WHERE job.status = 'pending'
+                  AND document.deleted_at IS NULL
+                  AND (job.started_at IS NULL OR job.started_at <= now() - interval '30 seconds')
+                ORDER BY job.created_at, job.id
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1
             )
@@ -60,6 +66,24 @@ def _claim_job(conn: psycopg.Connection) -> dict | None:
             RETURNING job.id, job.document_id, job.engine, job.pages_total, job.attempts
             """
         ).fetchone()
+
+
+def _ensure_document_active(conn: psycopg.Connection, document_id: int) -> None:
+    row = conn.execute(
+        "SELECT deleted_at FROM documents WHERE id = %s",
+        (document_id,),
+    ).fetchone()
+    if row is None or row["deleted_at"] is not None:
+        raise DocumentDeletedError(f"Document {document_id} was deleted during OCR")
+
+
+def _record_cancelled(conn: psycopg.Connection, job: dict) -> None:
+    with conn.transaction():
+        conn.execute(
+            """UPDATE ocr_jobs SET status = 'cancelled', error = %s, finished_at = now()
+               WHERE id = %s AND status = 'processing'""",
+            ("Document deleted during OCR processing.", job["id"]),
+        )
 
 
 def _record_page(conn: psycopg.Connection, job_id: int, image_id: int, page_num: int, text: str) -> None:
@@ -77,6 +101,7 @@ def _record_page(conn: psycopg.Connection, job_id: int, image_id: int, page_num:
 
 def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
     # Job rows determine order and paths; no client-supplied filesystem path is used.
+    _ensure_document_active(conn, job["document_id"])
     if job["engine"].lower() != "gemini":
         raise ValueError(f"Unsupported OCR engine: {job['engine']}")
     rows = conn.execute(
@@ -98,6 +123,7 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
         temp = Path(temp_dir)
 
         def save_page(page_num: int, text: str) -> None:
+            _ensure_document_active(conn, job["document_id"])
             _record_page(conn, job["id"], rows[page_num - 1]["id"], page_num, text)
 
         process_images(
@@ -109,25 +135,50 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
             font_path=settings.FONT_PATH,
             visible=settings.TEXT_LAYER_VISIBLE,
             on_page_complete=save_page,
+            before_ocr=lambda: _ensure_document_active(conn, job["document_id"]),
         )
+        _ensure_document_active(conn, job["document_id"])
         os.replace(temp / "searchable.pdf", pdf_path)
 
     # The database never points to a partially written PDF.
-    with conn.transaction():
-        conn.execute(
-            "UPDATE documents SET ocr_pdf_key = %s, updated_at = now() WHERE id = %s",
-            (pdf_key, job["document_id"]),
-        )
-        conn.execute(
-            "UPDATE ocr_jobs SET status = 'done', finished_at = now(), error = NULL WHERE id = %s",
-            (job["id"],),
-        )
+    try:
+        with conn.transaction():
+            document = conn.execute(
+                "SELECT id FROM documents WHERE id = %s AND deleted_at IS NULL FOR UPDATE",
+                (job["document_id"],),
+            ).fetchone()
+            if document is None:
+                raise DocumentDeletedError(
+                    f"Document {job['document_id']} was deleted before OCR completed"
+                )
+            conn.execute(
+                "UPDATE documents SET ocr_pdf_key = %s, updated_at = now() WHERE id = %s AND deleted_at IS NULL",
+                (pdf_key, job["document_id"]),
+            )
+            conn.execute(
+                "UPDATE ocr_jobs SET status = 'done', finished_at = now(), error = NULL WHERE id = %s AND status = 'processing'",
+                (job["id"],),
+            )
+    except DocumentDeletedError:
+        pdf_path.unlink(missing_ok=True)
+        raise
 
 
 def _record_failure(conn: psycopg.Connection, job: dict, error: Exception) -> None:
     # Back off using started_at because the current schema has no scheduled-at column.
     status = "pending" if job["attempts"] < MAX_ATTEMPTS else "failed"
     with conn.transaction():
+        document = conn.execute(
+            "SELECT deleted_at FROM documents WHERE id = %s FOR UPDATE",
+            (job["document_id"],),
+        ).fetchone()
+        if document is None or document["deleted_at"] is not None:
+            conn.execute(
+                """UPDATE ocr_jobs SET status = 'cancelled', error = %s, finished_at = now()
+                   WHERE id = %s AND status = 'processing'""",
+                ("Document deleted during OCR processing.", job["id"]),
+            )
+            return
         conn.execute(
             """UPDATE ocr_jobs SET status = %s, error = %s,
                finished_at = CASE WHEN %s = 'failed' THEN now() ELSE NULL END
@@ -144,6 +195,9 @@ def _run_available(conn: psycopg.Connection, media_root: Path) -> bool:
         try:
             _process_job(conn, job, media_root)
             LOG.info("OCR job %s completed", job["id"])
+        except DocumentDeletedError:
+            _record_cancelled(conn, job)
+            LOG.info("OCR job %s cancelled because its document was deleted", job["id"])
         except Exception as error:
             LOG.exception("OCR job %s failed", job["id"])
             _record_failure(conn, job, error)
