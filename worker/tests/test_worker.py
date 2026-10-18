@@ -55,7 +55,7 @@ def test_process_job_stores_text_and_finished_pdf(tmp_path, monkeypatch):
     image_path.parent.mkdir(parents=True)
     Image.new("RGB", (800, 1200), "white").save(image_path)
     connection = _Connection("documents/7/page.png")
-    monkeypatch.setattr(worker, "GeminiEngine", lambda *_: FakeEngine(FIXTURE))
+    monkeypatch.setattr(worker, "GeminiEngine", lambda _api_key: FakeEngine(FIXTURE))
 
     worker._process_job(
         connection,
@@ -87,6 +87,13 @@ def test_claim_uses_locked_pending_row():
     assert worker._claim_job(connection) is None
     assert "FOR UPDATE SKIP LOCKED" in connection.writes[0][0]
     assert "status = 'pending'" in connection.writes[0][0]
+
+
+def test_empty_queue_is_reported_without_processing(tmp_path):
+    # The main loop uses this result to log idle state only once per idle stretch.
+    connection = _Connection("unused")
+    assert worker._run_available(connection, tmp_path) is False
+    assert len(connection.writes) == 1
 
 
 @pytest.mark.parametrize("attempts, expected", [(1, "pending"), (2, "pending"), (3, "failed")])
