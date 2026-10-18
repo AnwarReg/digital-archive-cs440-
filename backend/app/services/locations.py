@@ -28,11 +28,23 @@ def create_location(db: Session, payload: LocationCreate) -> Location:
     return location
 
 
-def list_locations(db: Session, has_coordinates: bool = False) -> list[Location]:
+def list_locations(db: Session, has_coordinates: bool = False) -> list[LocationRead]:
     query = select(Location).where(Location.deleted_at.is_(None))
     if has_coordinates:
         query = query.where(Location.latitude.is_not(None), Location.longitude.is_not(None))
-    return list(db.scalars(query.order_by(Location.name, Location.id)))
+    locations = list(db.scalars(query.order_by(Location.name, Location.id)))
+    # One query for all first photos avoids a per-location query on list/map views.
+    first_images = dict(db.execute(select(LocationImage.location_id, LocationImage.id)
+        .distinct(LocationImage.location_id)
+        .order_by(LocationImage.location_id, LocationImage.position, LocationImage.id)).all())
+    result = []
+    for location in locations:
+        public = LocationRead.model_validate(location)
+        image_id = first_images.get(location.id)
+        if image_id is not None:
+            public.thumbnail = f"/api/locations/{location.id}/images/{image_id}/file?variant=thumbnail"
+        result.append(public)
+    return result
 
 
 def get_location(db: Session, location_id: int) -> LocationDetail | None:
@@ -59,8 +71,11 @@ def get_location(db: Session, location_id: int) -> LocationDetail | None:
     ).where(
         DocumentLocation.location_id == location_id, Document.deleted_at.is_(None)
     ).order_by(Document.reference, Document.id))
+    public = LocationRead.model_validate(location)
+    if public_images:
+        public.thumbnail = public_images[0].thumbnail_url
     return LocationDetail(
-        **LocationRead.model_validate(location).model_dump(),
+        **public.model_dump(),
         images=public_images,
         documents=[LocationDocumentRead.model_validate(document) for document in documents],
     )

@@ -106,3 +106,20 @@ def test_list_images_returns_ordered(client, document, fake_image):
 def test_list_images_missing_document_returns_404(client):
     res = client.get("/api/documents/99999/images")
     assert res.status_code == 404
+
+
+def test_shared_derivative_delivery(client, document, fake_image):
+    from PIL import Image
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("synthetic.jpg", fake_image, "image/jpeg")},
+        data={"position": "1"},
+    )
+    assert response.status_code == 201
+    image_id = response.json()["id"]
+    for variant in ("full", "thumbnail"):
+        response = client.get(f"/api/documents/{document.id}/images/{image_id}/file?variant={variant}")
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "image/jpeg"
+        with Image.open(io.BytesIO(response.content)) as decoded:
+            assert decoded.size == (100, 100)

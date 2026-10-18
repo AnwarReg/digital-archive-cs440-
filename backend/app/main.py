@@ -4,8 +4,10 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
 
-from app.routers import archive, document_images, documents, filters, health, locations, ocr_jobs
+from app.routers import archive, document_images, documents, filters, health, locations, location_images, ocr_jobs
 from app.services.locations import DuplicateLocationName
+from app.services.media import MediaError
+
 from app.services.document_locations import AssociationParentNotFound, DuplicateDocumentLocation
 from app.services.archive import ArchiveNotImplementedError
 from app.auth import ArchiveUser, require_user
@@ -14,6 +16,7 @@ app = FastAPI(title="Digital Archive API")
 app.include_router(health.router, prefix="/api")
 app.include_router(documents.router, prefix="/api", dependencies=[Depends(require_user)])
 app.include_router(filters.router, prefix="/api", dependencies=[Depends(require_user)])
+app.include_router(location_images.router, prefix="/api", dependencies=[Depends(require_user)])
 app.include_router(locations.router, prefix="/api", dependencies=[Depends(require_user)])
 app.include_router(document_images.router, prefix="/api", dependencies=[Depends(require_user)])
 app.include_router(ocr_jobs.router, prefix="/api", dependencies=[Depends(require_user)])
@@ -36,6 +39,10 @@ async def archive_not_implemented(request, exc):
 async def duplicate_location_name(request, exc):
     return JSONResponse(status_code=409, content={"detail": "Location name already exists"})
 
+
+@app.exception_handler(MediaError)
+async def media_error(request, exc):
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 @app.exception_handler(AssociationParentNotFound)
 async def association_parent_not_found(request, exc):

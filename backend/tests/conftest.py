@@ -67,3 +67,10 @@ def client(db_session: Session) -> Iterator[TestClient]:
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture(autouse=True)
+def private_media_root(tmp_path, monkeypatch):
+    """All media tests use disposable synthetic files, never local archive storage."""
+    monkeypatch.setattr(settings, "storage_path", str(tmp_path))
+    return tmp_path
