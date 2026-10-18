@@ -180,7 +180,7 @@ erDiagram
         int id PK
         int document_id FK
         string engine "gemini, qwen or kraken"
-        string status "pending, processing, done or failed"
+        string status "pending, processing, done, failed or cancelled"
         int pages_total "images in the volume when the job started"
         int pages_done "live progress"
         string error "optional, why it failed"
@@ -213,7 +213,7 @@ erDiagram
 **Relationships and delete rules**
 
 - A document can mention **many** locations; a location can appear in **many** documents. The association is recorded in `document_locations` (composite PK, no extra columns).
-- Deleting a **document** soft-deletes it (`deleted_at`); its `document_images` and `ocr_jobs` rows are removed. Deleting an image nulls `ocr_pdf_key` to flag a re-run.
+- Deleting a **document** soft-deletes it (`deleted_at`) and cancels its pending OCR jobs; processing jobs are left to the worker. Deleting an image nulls `ocr_pdf_key` to flag a re-run.
 - Deleting a **location** soft-deletes it; existing `document_locations` rows are preserved but the location is excluded from map and filter results.
 - Image and PDF bytes are **never** stored in the database — only their relative storage keys. Keys are never sent to browsers; images are streamed via authenticated API endpoints (SRS 5.1).
 
@@ -251,8 +251,8 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 - `POST /api/documents` — create a document through the service layer; duplicate references return 409
 - `GET /api/documents/{id}` — fetch one document with its linked locations (implemented)
 - `GET /api/documents?q=&authors=&subjects=&year_from=&year_to=&location_id=&sort=&page=&page_size=` — paginated document list, metadata filters, and optional full-text search; soft-deleted documents are excluded (implemented)
-- `PATCH /api/documents/{id}` — update metadata; `subjects` replaces the full array
-- `DELETE /api/documents/{id}` — soft-delete
+- `PATCH /api/documents/{id}` — partially update supplied metadata; `subjects` replaces the full array; unknown and soft-deleted IDs return 404 (implemented)
+- `DELETE /api/documents/{id}` — soft-delete and cancel pending OCR jobs; the worker cancels in-progress jobs when it detects a deleted document; unknown and already soft-deleted IDs return 404 (implemented)
 
 **Document images** (scanned pages)
 - `POST /api/documents/{id}/images` — upload one page (`multipart/form-data`, `file` + `position`). For 40–100 pages, upload 4–6 in parallel; check existing positions with `GET /api/documents/{id}/images` before resuming an interrupted session.
@@ -270,8 +270,8 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 - `PATCH /api/locations/{id}` — partial update
 - `DELETE /api/locations/{id}` — soft-delete; preserves `document_locations` rows
 - `POST /api/locations/{id}/images` — upload a location photograph
-- `POST /api/documents/{id}/locations` — link a location to a document
-- `DELETE /api/documents/{id}/locations/{location_id}` — remove the association
+- `POST /api/documents/{id}/locations` — implemented: link a location to a document
+- `DELETE /api/documents/{id}/locations/{location_id}` — implemented: remove the association
 
 **Document browse and search**
 - `GET /api/filters` — distinct authors, subjects, linked locations, and year bounds for the filter UI
@@ -293,3 +293,29 @@ Configure `STORAGE_PATH` to a private media directory. See the
 [photo storage contract](docs/location-photo-storage.md) for examples, exact
 limits/status codes, persistent deployment storage, cleanup and recovery, and
 outstanding team ownership agreements.
+
+
+### Document/location association contract (L3, #35)
+
+Approved users may POST `{"location_id": 1}` to `/api/documents/{id}/locations`.
+A new link returns `201` with `{"document_id": 2, "location_id": 1}`;
+an existing link returns `409`. DELETE `/api/documents/{id}/locations/{location_id}`
+returns an empty `204`, including retries when the link is already absent.
+Both operations return `404` for missing or soft-deleted parents and `422` for
+invalid IDs or payloads. JSON location IDs must be positive integers; extra fields
+are rejected. Missing/invalid sessions return `401`, unapproved accounts `403`.
+
+Only actual relationship changes update the document's `updated_at` and
+`updated_by` (the verified editor email). Unlinking removes only the join row,
+preserving both parents and all images. Document detail includes `locations: []`
+or live `{ "id": ..., "name": ... }` summaries sorted by name then ID. Location
+detail immediately reflects changes through its existing live `documents` list.
+No storage keys or deleted records are exposed.
+
+L3 owns the additive `DocumentRead.locations` integration specified by #35;
+#26's list/create behavior is preserved. Association transactions acquire
+`FOR UPDATE` locks on the live document first, then the live location, and hold
+them through commit. Future #27 and location lifecycle writers must coordinate
+this same order when locking both parents; soft deletion preserves associations.
+The existing composite primary key enforces uniqueness, and only its PostgreSQL
+unique-violation error is translated to `409`. No schema migration is added.

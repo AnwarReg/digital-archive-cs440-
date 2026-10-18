@@ -1,15 +1,29 @@
-"""Database queries for document browsing and full text search."""
+"""Database operations for document creation, detail, browsing, and search."""
+
+from datetime import datetime, timezone
+
+from pydantic import ValidationError
 
 from sqlalchemy import String, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Document, DocumentImage, DocumentLocation, Location, OcrJob
-from app.schemas.document import DocumentCreate, DocumentSearchParams
+from app.schemas.document import (
+    DocumentCreate,
+    DocumentLocationRead,
+    DocumentPatch,
+    DocumentRead,
+    DocumentSearchParams,
+)
 
 
 class DuplicateDocumentReferenceError(Exception):
     """Raised when a document reference is already in use."""
+
+
+class InvalidDocumentUpdateError(Exception):
+    """Raised when a partial update would leave document metadata invalid."""
 
 
 def create_document(db: Session, payload: DocumentCreate, updated_by: str) -> Document:
@@ -27,6 +41,69 @@ def create_document(db: Session, payload: DocumentCreate, updated_by: str) -> Do
         raise
     db.refresh(document)
     return document
+
+
+def update_document(
+    db: Session, document_id: int, payload: DocumentPatch, updated_by: str
+) -> Document | None:
+    document = db.get(Document, document_id)
+    if document is None or document.deleted_at is not None:
+        return None
+
+    changes = payload.model_dump(exclude_unset=True)
+    merged = {
+        "reference": document.reference,
+        "authors": document.authors or [],
+        "subjects": document.subjects or [],
+        "year_from": document.year_from,
+        "year_to": document.year_to,
+    }
+    merged.update(changes)
+    try:
+        validated = DocumentCreate(**merged)
+    except ValidationError as exc:
+        raise InvalidDocumentUpdateError(str(exc)) from exc
+
+    for field in changes:
+        setattr(document, field, getattr(validated, field))
+    document.updated_by = updated_by
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        duplicate = db.scalar(
+            select(Document.id).where(
+                Document.reference == validated.reference,
+                Document.id != document_id,
+            )
+        )
+        if duplicate is not None:
+            raise DuplicateDocumentReferenceError(validated.reference) from None
+        raise
+    db.refresh(document)
+    return document
+
+
+def delete_document(db: Session, document_id: int, deleted_by: str) -> bool:
+    document = db.get(Document, document_id)
+    if document is None or document.deleted_at is not None:
+        return False
+
+    document.deleted_at = datetime.now(timezone.utc)
+    document.updated_by = deleted_by
+    db.query(OcrJob).filter(
+        OcrJob.document_id == document_id,
+        OcrJob.status == "pending",
+    ).update(
+        {
+            OcrJob.status: "cancelled",
+            OcrJob.error: "Document deleted before OCR started.",
+            OcrJob.finished_at: func.now(),
+        },
+        synchronize_session=False,
+    )
+    db.commit()
+    return True
 
 
 def _location_names(document_id):
@@ -254,5 +331,20 @@ def list_documents(db: Session, params: DocumentSearchParams):
             "match_source": match_source,
             "metadata_match": metadata_match,
         })
-
     return {"items": items, "total": total, "page": params.page, "page_size": params.page_size}
+
+
+def get_document(db: Session, document_id: int) -> DocumentRead | None:
+    document = db.scalar(select(Document).where(
+        Document.id == document_id, Document.deleted_at.is_(None)
+    ))
+    if document is None:
+        return None
+    locations = db.scalars(select(Location).join(
+        DocumentLocation, DocumentLocation.location_id == Location.id
+    ).where(
+        DocumentLocation.document_id == document_id, Location.deleted_at.is_(None)
+    ).order_by(Location.name, Location.id))
+    result = DocumentRead.model_validate(document)
+    result.locations = [DocumentLocationRead.model_validate(location) for location in locations]
+    return result

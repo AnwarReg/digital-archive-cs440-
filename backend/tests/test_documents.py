@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from app.models import Document
+from app.models import Document, OcrJob
 
 
 def test_create_document(client):
@@ -53,6 +53,113 @@ def test_get_soft_deleted_document_returns_404(client, db_session):
 
     res = client.get(f"/api/documents/{doc.id}")
     assert res.status_code == 404
+
+
+def test_patch_updates_only_supplied_fields(client):
+    created = client.post(
+        "/api/documents",
+        json={
+            "reference": "PATCH-1",
+            "authors": ["Original author"],
+            "subjects": ["original subject"],
+            "year_from": 1750,
+            "year_to": 1760,
+        },
+    ).json()
+
+    response = client.patch(
+        f"/api/documents/{created['id']}", json={"authors": ["Updated author"]}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["authors"] == ["Updated author"]
+    assert response.json()["reference"] == "PATCH-1"
+    assert response.json()["subjects"] == ["original subject"]
+    assert response.json()["year_from"] == 1750
+    assert response.json()["year_to"] == 1760
+    assert response.json()["updated_by"] == "editor@example.test"
+
+
+def test_patch_subjects_replaces_the_entire_array(client):
+    created = client.post(
+        "/api/documents",
+        json={"reference": "PATCH-SUBJECTS", "subjects": ["first", "second"]},
+    ).json()
+
+    response = client.patch(
+        f"/api/documents/{created['id']}", json={"subjects": ["replacement"]}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["subjects"] == ["replacement"]
+
+
+def test_patch_rejects_a_year_range_that_becomes_invalid(client):
+    created = client.post(
+        "/api/documents",
+        json={"reference": "PATCH-YEARS", "year_from": 1750, "year_to": 1760},
+    ).json()
+
+    response = client.patch(f"/api/documents/{created['id']}", json={"year_from": 1770})
+
+    assert response.status_code == 422
+
+
+def test_patch_returns_404_for_missing_or_deleted_documents(client, db_session):
+    deleted = Document(reference="PATCH-DELETED", deleted_at=datetime.now(timezone.utc))
+    db_session.add(deleted)
+    db_session.commit()
+
+    assert client.patch("/api/documents/999999", json={"subjects": ["new"]}).status_code == 404
+    assert client.patch(
+        f"/api/documents/{deleted.id}", json={"subjects": ["new"]}
+    ).status_code == 404
+
+
+def test_delete_soft_deletes_and_hides_document_from_list(client, db_session):
+    document = Document(reference="DELETE-ME")
+    keep = Document(reference="KEEP-ME")
+    db_session.add_all([document, keep])
+    db_session.commit()
+
+    response = client.delete(f"/api/documents/{document.id}")
+
+    assert response.status_code == 204
+    assert db_session.get(Document, document.id).deleted_at is not None
+    listed = client.get("/api/documents").json()
+    assert [item["reference"] for item in listed["items"]] == ["KEEP-ME"]
+
+
+def test_delete_cancels_pending_ocr_job(client, db_session):
+    document = Document(reference="DELETE-OCR")
+    db_session.add(document)
+    db_session.flush()
+    job = OcrJob(document_id=document.id, engine="test")
+    processing_job = OcrJob(document_id=document.id, engine="test", status="processing")
+    db_session.add_all([job, processing_job])
+    db_session.commit()
+    job_id = job.id
+
+    response = client.delete(f"/api/documents/{document.id}")
+
+    assert response.status_code == 204
+    db_session.expire_all()
+    cancelled_job = db_session.get(OcrJob, job_id)
+    assert cancelled_job.status == "cancelled"
+    assert cancelled_job.error == "Document deleted before OCR started."
+    assert processing_job.status == "processing"
+
+
+def test_delete_returns_404_for_unknown_document(client):
+    assert client.delete("/api/documents/999999").status_code == 404
+
+
+def test_delete_returns_404_for_already_deleted_document(client, db_session):
+    document = Document(reference="ALREADY-DELETED", deleted_at=datetime.now(timezone.utc))
+    db_session.add(document)
+    db_session.commit()
+
+    assert client.delete(f"/api/documents/{document.id}").status_code == 404
 
 
 def test_create_duplicate_reference_returns_conflict(client):

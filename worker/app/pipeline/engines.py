@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import re
 import subprocess
 import tempfile
@@ -32,54 +33,31 @@ class FakeEngine:
         return parse_hocr(self._fixture)
 
 
-class KrakenEngine:
-    """Runs Kraken CLI (v7.1.1) for real HTR on manuscript page images."""
+def _segment_image(image_path: Path) -> list[tuple[int, int, int, int]]:
+    """Find line boxes with Kraken's bundled baseline segmenter."""
+    with tempfile.NamedTemporaryFile(suffix='.json', delete=False) as tmp:
+        json_path = Path(tmp.name)
 
-    def __init__(self, model_path: str) -> None:
-        self.model_path = model_path
+    try:
+        # Native segmentation JSON needs no recognition model or OCR pass.
+        command = ['kraken', '-n', '-i', str(image_path), str(json_path), 'segment', '-bl']
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise RuntimeError(f'Kraken segmentation exited with code {result.returncode}')
 
-    def recognize(self, image_path: Path) -> list[Line]:
-        """Run Kraken on *image_path* and return parsed lines.
-
-        Invokes the Kraken CLI as a subprocess:
-            kraken -h -i <image> <output.hocr> segment -bl ocr -m <model>
-
-        The ``-h`` flag selects hOCR output format.
-        ``segment -bl`` uses the neural baseline segmenter.
-        ``ocr -m`` passes the HTR model.
-
-        Raises RuntimeError (including captured stderr) on non-zero exit.
-        """
-        with tempfile.NamedTemporaryFile(suffix='.hocr', delete=False) as tmp:
-            hocr_path = Path(tmp.name)
-
-        try:
-            cmd = [
-                'kraken',
-                '-h',
-                '-i', str(image_path), str(hocr_path),
-                'segment', '-bl',
-                'ocr', '-m', self.model_path,
-            ]
-            print(f'  [Kraken] segmenting {image_path.name}...')
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-            )
-            if result.returncode != 0:
-                raise RuntimeError(
-                    f'Kraken exited with code {result.returncode}.\n'
-                    f'stderr: {result.stderr.strip()}'
-                )
-            lines = parse_hocr(hocr_path)
-            print(f'  [Kraken] {len(lines)} raw line(s) detected')
-            return lines
-        finally:
-            hocr_path.unlink(missing_ok=True)
+        data = json.loads(json_path.read_text(encoding='utf-8'))
+        boxes = []
+        for line in data.get('lines', []):
+            boundary = line.get('boundary') or line.get('baseline', [])
+            if boundary:
+                xs = [point[0] for point in boundary]
+                ys = [point[1] for point in boundary]
+                boxes.append((min(xs), min(ys), max(xs), max(ys)))
+        return boxes
+    finally:
+        json_path.unlink(missing_ok=True)
 
 
-QWEN_MODEL = 'qwen/qwen3-vl-235b-a22b-instruct'
 GEMINI_MODEL = 'google/gemini-2.5-pro'
 
 _DEFAULT_FONT_PATH = str(Path(__file__).parent.parent / 'fonts' / 'DejaVuSans.ttf')
@@ -179,52 +157,11 @@ def _split_line_into_words(text: str, line_bbox: tuple[int, int, int, int]) -> l
     return words
 
 
-def _merge_bboxes_with_text(kraken_lines: list[Line], text_lines: list[str], label: str) -> list[Line]:
-    n_kraken, n_text = len(kraken_lines), len(text_lines)
-    if n_kraken != n_text:
-        print(f'  [{label}] line count mismatch: Kraken={n_kraken}, text={n_text}.')
+class GeminiEngine:
+    """Use Kraken for line boxes and Gemini for the actual transcription."""
 
-    result = []
-    for i, kraken_line in enumerate(kraken_lines):
-        if i < n_text:
-            text = text_lines[i]
-        else:
-            # Fallback: Kraken's own OCR text for lines Qwen didn't cover
-            text = ' '.join(w.text for w in kraken_line.words)
-        words = _split_line_into_words(text, kraken_line.bbox)
-        if words:
-            result.append(Line(bbox=kraken_line.bbox, words=words))
-    return result
-
-
-def _parse_qwen_txt(txt_path: Path) -> dict[str, list[str]]:
-    """Parse output_qwen.txt → {image_filename: [line, ...]}."""
-    pages: dict[str, list[str]] = {}
-    current_key: str | None = None
-    current_lines: list[str] = []
-
-    for raw in txt_path.read_text(encoding='utf-8').splitlines():
-        if raw.startswith('=== ') and raw.endswith(' ==='):
-            if current_key is not None:
-                pages[current_key] = [l for l in current_lines if l.strip()]
-            current_key = raw[4:-4].strip()
-            current_lines = []
-        elif current_key is not None:
-            current_lines.append(raw)
-
-    if current_key is not None:
-        pages[current_key] = [l for l in current_lines if l.strip()]
-
-    return pages
-
-
-class VisionLLMEngine:
-    """Hybrid engine: Kraken for line bboxes, any OpenRouter vision model for text."""
-
-    def __init__(self, kraken_model: str, api_key: str, model: str) -> None:
-        self._kraken = KrakenEngine(kraken_model)
+    def __init__(self, api_key: str) -> None:
         self._client = OpenAI(api_key=api_key, base_url='https://openrouter.ai/api/v1')
-        self._model = model
 
     def _transcribe(self, annotated_img: Image.Image) -> list[tuple[int, str]]:
         if annotated_img.mode not in ('RGB', 'L'):
@@ -234,7 +171,7 @@ class VisionLLMEngine:
         b64 = base64.b64encode(buf.getvalue()).decode()
 
         response = self._client.chat.completions.create(
-            model=self._model,
+            model=GEMINI_MODEL,
             messages=[{
                 'role': 'user',
                 'content': [
@@ -244,13 +181,13 @@ class VisionLLMEngine:
             }],
         )
         choice = response.choices[0]
-        print(f'  [{self._model}] finish_reason={choice.finish_reason!r}')
-        print(f'  [{self._model}] usage={response.usage}')
+        print(f'  [Gemini] finish_reason={choice.finish_reason!r}')
+        print(f'  [Gemini] usage={response.usage}')
         content = choice.message.content
         if not content:
             # API responses can contain private transcriptions; never log them.
             raise RuntimeError(
-                f'[{self._model}] returned empty content (finish_reason={choice.finish_reason!r})'
+                f'Gemini returned empty content (finish_reason={choice.finish_reason!r})'
             )
         return _parse_numbered_lines(content)
 
@@ -258,12 +195,13 @@ class VisionLLMEngine:
         with Image.open(image_path) as raw:
             img = ImageOps.exif_transpose(raw)
 
-        print(f'  [Kraken] running segmentation...')
-        kraken_lines = _filter_small_lines(self._kraken.recognize(image_path))
-        print(f'  [Kraken] {len(kraken_lines)} line(s) after filtering')
+        # Kraken detects line geometry only; Gemini supplies every transcribed word.
+        print('  [Kraken] running segmentation...')
+        lines = _filter_small_lines([Line(bbox=box) for box in _segment_image(image_path)])
+        print(f'  [Kraken] {len(lines)} line(s) after filtering')
 
-        print(f'  [annotate] drawing numbered bboxes...')
-        annotated = _annotate_lines(img, kraken_lines)
+        print('  [annotate] drawing numbered bboxes...')
+        annotated = _annotate_lines(img, lines)
         # Debug copies are opt-in because annotations contain private pages.
         if settings.OCR_SAVE_DEBUG_IMAGES:
             drawn_path = settings.OUTPUT_DIR / f'drawn_{image_path.name}'
@@ -271,44 +209,18 @@ class VisionLLMEngine:
             annotated.save(str(drawn_path))
             print(f'  [annotate] saved → {drawn_path}')
 
-        print(f'  [{self._model}] sending annotated image to model...')
+        print('  [Gemini] sending annotated image to model...')
         numbered_pairs = self._transcribe(annotated)
-        print(f'  [{self._model}] received {len(numbered_pairs)} transcribed line(s)')
+        print(f'  [Gemini] received {len(numbered_pairs)} transcribed line(s)')
 
-        print(f'  [merge] aligning text with bboxes...')
+        print('  [merge] aligning text with bboxes...')
         result = []
         for idx, text in numbered_pairs:
-            if 0 <= idx < len(kraken_lines):
-                words = _split_line_into_words(text, kraken_lines[idx].bbox)
+            if 0 <= idx < len(lines):
+                words = _split_line_into_words(text, lines[idx].bbox)
                 if words:
-                    result.append(Line(bbox=kraken_lines[idx].bbox, words=words))
+                    result.append(Line(bbox=lines[idx].bbox, words=words))
             else:
-                print(f'  [merge] region {idx + 1} out of range (have {len(kraken_lines)}), skipping')
+                print(f'  [merge] region {idx + 1} out of range (have {len(lines)}), skipping')
         print(f'  [merge] {len(result)} line(s) ready for PDF layer')
         return result
-
-
-class QwenEngine(VisionLLMEngine):
-    def __init__(self, kraken_model: str, api_key: str) -> None:
-        super().__init__(kraken_model, api_key, QWEN_MODEL)
-
-
-class GeminiEngine(VisionLLMEngine):
-    def __init__(self, kraken_model: str, api_key: str) -> None:
-        super().__init__(kraken_model, api_key, GEMINI_MODEL)
-
-
-class CachedTextEngine:
-    """Kraken for line bboxes, pre-saved output_qwen.txt for text — no API call."""
-
-    def __init__(self, kraken_model: str, txt_path: Path) -> None:
-        self._kraken = KrakenEngine(kraken_model)
-        self._cache = _parse_qwen_txt(txt_path)
-
-    def recognize(self, image_path: Path) -> list[Line]:
-        kraken_lines = _filter_small_lines(self._kraken.recognize(image_path))
-        text_lines = self._cache.get(image_path.name, [])
-        if not text_lines:
-            print(f'  [CachedTextEngine] no cached text for {image_path.name}, falling back to Kraken text')
-            return kraken_lines
-        return _merge_bboxes_with_text(kraken_lines, text_lines, 'CachedTextEngine')
