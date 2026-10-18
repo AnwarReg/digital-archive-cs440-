@@ -1,8 +1,10 @@
 # OCR worker integration
 
 The core modules in `app/pipeline/` and `app/fonts/DejaVuSans.ttf` were copied
-from `minhvdq/handwritting-ocr-pipeline` at commit `6531ab48` so this worker
-image can run the same Kraken + OpenRouter transcription and PDF assembly.
+from `minhvdq/handwritting-ocr-pipeline` at commit `6531ab48`; the segmentation-
+only engine was adapted from commit `4831ca6a`. Kraken's bundled `blla` model
+finds line boxes, while Gemini through OpenRouter transcribes them. No external
+recognition model or model mount is needed.
 The source repository's CLI, tuning tools, data, output files, and secrets were
 not copied. Its focused pipeline tests are in `tests/`.
 
@@ -14,13 +16,11 @@ It stores the relative PDF key in `documents.ocr_pdf_key` and marks the job done
 Failed jobs retry up to three times, at least 30 seconds apart. `LISTEN ocr_jobs`
 wakes the worker promptly; polling also catches missed notifications.
 
-The API upload-completion endpoint must commit a pending job with `engine='gemini'`
-and `pages_total` equal to the image count, then send `NOTIFY ocr_jobs`. That API
-flow is not implemented here. Crashed `processing` jobs currently require manual
-recovery; do not deploy against real archive files before this and backup/restore
-procedures are settled. The worker can be enabled through the `ocr` profile in
-the main deployment Compose file after the API flow and synthetic integration
-tests are complete.
+The API upload-completion endpoint commits a pending job with `engine='gemini'`
+and `pages_total` equal to the image count, then sends `NOTIFY ocr_jobs`.
+Crashed `processing` jobs currently require manual recovery; do not use real
+archive files before this and backup/restore procedures are settled. The worker
+starts with the normal deployment Compose stack; test with synthetic images first.
 
 For local tests, install `requirements-dev.txt` and run `pytest` from `worker/`.
 The tests use a fake OCR engine and synthetic images, not an API key or real

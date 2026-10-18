@@ -1,12 +1,11 @@
-"""Runtime settings for the OCR pipeline and its future job adapter."""
+"""Runtime settings for the OCR worker and transcription pipeline."""
 
 import os
 from pathlib import Path
 
 
 class _Config:
-    # Keep model, database, and API credentials outside the container image.
-    KRAKEN_MODEL = os.getenv("KRAKEN_MODEL", "")
+    # Only the database and API credentials are supplied at runtime.
     OPENROUTER_KEY = os.getenv("OPENROUTER_KEY", "")
     DATABASE_URL = os.getenv("DATABASE_URL", "")
     ARCHIVE_MEDIA_ROOT = Path(os.getenv("ARCHIVE_MEDIA_ROOT", "/archive-media"))

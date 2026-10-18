@@ -41,24 +41,17 @@ services:
     restart: unless-stopped
 
   worker:
-    # Start with the app; OCR requires its image, model file, and API key at runtime.
+    # Start with the app; Kraken's default segmenter ships with its image.
     image: ${WORKER_IMAGE:?Set WORKER_IMAGE}
     group_add: ["10001"]
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       ARCHIVE_MEDIA_ROOT: /archive-media
-      KRAKEN_MODEL: /models/kraken.mlmodel
       OPENROUTER_KEY: ${OPENROUTER_KEY:?Set OPENROUTER_KEY}
     volumes:
       - type: bind
         source: ${ARCHIVE_MEDIA_HOST_PATH:-/opt/digital-archive/media}
         target: /archive-media
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ${KRAKEN_MODEL_HOST_PATH:?Set KRAKEN_MODEL_HOST_PATH}
-        target: /models/kraken.mlmodel
-        read_only: true
         bind:
           create_host_path: false
     depends_on:

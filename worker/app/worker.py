@@ -86,7 +86,7 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
     if not rows or len(rows) != job["pages_total"]:
         raise ValueError("OCR job page count does not match uploaded images")
     paths = [_media_file(media_root, row["image_key"]) for row in rows]
-    engine = GeminiEngine(settings.KRAKEN_MODEL, settings.OPENROUTER_KEY)
+    engine = GeminiEngine(settings.OPENROUTER_KEY)
 
     # Build on the same mount; publish only the complete searchable PDF.
     pdf_key = f"ocr/{job['document_id']}/searchable-{job['id']}.pdf"
@@ -136,22 +136,25 @@ def _record_failure(conn: psycopg.Connection, job: dict, error: Exception) -> No
         )
 
 
-def _run_available(conn: psycopg.Connection, media_root: Path) -> None:
+def _run_available(conn: psycopg.Connection, media_root: Path) -> bool:
     # Drain jobs after each wake-up, including jobs queued while we were busy.
+    processed = False
     while job := _claim_job(conn):
+        processed = True
         try:
             _process_job(conn, job, media_root)
             LOG.info("OCR job %s completed", job["id"])
         except Exception as error:
             LOG.exception("OCR job %s failed", job["id"])
             _record_failure(conn, job, error)
+    return processed
 
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
     media_root = settings.ARCHIVE_MEDIA_ROOT.resolve(strict=True)
-    if not media_root.is_dir() or not Path(settings.KRAKEN_MODEL).is_file() or not settings.OPENROUTER_KEY:
-        raise RuntimeError("OCR media directory, Kraken model, and OpenRouter key are required")
+    if not media_root.is_dir() or not settings.OPENROUTER_KEY:
+        raise RuntimeError("OCR media directory and OpenRouter key are required")
     url = _database_url()
 
     # LISTEN is only a wake-up signal; periodic polling also catches missed events.
@@ -160,8 +163,15 @@ def main() -> None:
             with psycopg.connect(url, autocommit=True, row_factory=dict_row) as conn:
                 with psycopg.connect(url, autocommit=True) as listener:
                     listener.execute(f"LISTEN {JOB_CHANNEL}")
+                    idle_logged = False
                     while True:
-                        _run_available(conn, media_root)
+                        # Log once per idle stretch so an empty queue is observable
+                        # without filling production logs every polling interval.
+                        if _run_available(conn, media_root):
+                            idle_logged = False
+                        elif not idle_logged:
+                            LOG.info("OCR queue is empty; waiting for jobs")
+                            idle_logged = True
                         for _ in listener.notifies(timeout=settings.OCR_POLL_SECONDS, stop_after=1):
                             break
         except psycopg.OperationalError:
