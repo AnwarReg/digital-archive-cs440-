@@ -1,0 +1,30 @@
+/* The scan rests on a dark reading table, per SRS Figure 4: a thin edge of it shows around the
+   scan, and the zoom and page controls float over the image rather than taking space of their own. */
+.frame{--table:#2a1f19;position:relative;min-width:0;background:radial-gradient(ellipse at 50% 40%,#3a2b22 0%,var(--table) 70%);border:1px solid #1d1511;color:#f4ecdc}
+.viewport{height:660px;overflow:hidden;padding:12px;cursor:zoom-in;overscroll-behavior:contain;outline-offset:-3px}
+.zoomed{overflow:auto;cursor:grab}
+.zoomed:active{cursor:grabbing}
+.stage{display:grid;place-items:center;min-width:100%;min-height:100%;width:max-content}
+.stage img{display:block;max-width:none;box-shadow:0 18px 40px rgba(0,0,0,.45);user-select:none}
+.message{margin:0;color:#e8dcc4;font-size:14px}
+.message button{margin-left:8px;color:var(--ink)}
+
+.toolbar,.pager{position:absolute;left:50%;transform:translateX(-50%);z-index:1;display:flex;align-items:center;background:rgba(24,18,14,.88);border:1px solid rgba(255,255,255,.12);border-radius:999px;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.toolbar{top:22px;gap:2px;padding:4px 8px}
+.toolbar button{border:0;background:transparent;color:#f4ecdc;padding:7px 12px;font-size:15px;border-radius:999px}
+.toolbar button:hover:not(:disabled){background:rgba(255,255,255,.12);color:#fff}
+.toolbar button:disabled{opacity:.35}
+.toolbar output{min-width:54px;text-align:center;font-size:15px;font-variant-numeric:tabular-nums}
+.divider{width:1px;height:20px;margin:0 6px;background:rgba(255,255,255,.22)}
+.pager{bottom:22px;gap:38px;padding:0;background:transparent;border:0;box-shadow:none}
+.pager span{padding:8px 18px;border-radius:999px;background:rgba(24,18,14,.88);border:1px solid rgba(255,255,255,.12);font-size:13px;font-weight:600;letter-spacing:1.6px;white-space:nowrap}
+.pager button{width:48px;height:48px;padding:0;border:0;border-radius:50%;background:var(--white);color:var(--red);font-size:26px;line-height:1;box-shadow:0 4px 12px rgba(0,0,0,.35)}
+.pager button:hover:not(:disabled){background:#fff;color:var(--red-dark)}
+/* Over a light scan a faded button vanishes; keep it visible but clearly inactive. */
+.pager button:disabled{opacity:1;background:rgba(24,18,14,.7);color:rgba(244,236,220,.45);box-shadow:none}
+
+/* Full screen: the table takes the whole display. */
+.frame:fullscreen{display:grid}
+.frame:fullscreen .viewport{height:100vh}
+
+@media(max-width:720px){.viewport{height:480px;padding:8px}.pager{gap:16px}.pager button{width:40px;height:40px;font-size:22px}.toolbar button{padding:6px 9px}}
