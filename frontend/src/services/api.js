@@ -2,18 +2,25 @@
 let getSessionToken = async () => null
 export function setTokenGetter(getter) { getSessionToken = getter }
 
+// Uploads use XMLHttpRequest for progress events, so they share this token getter.
+export async function authHeaders() {
+  const token = await getSessionToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
 // This transport also handles protected image bytes without putting tokens in URLs.
-export async function request(path, { params = {}, signal, blob = false } = {}) {
+export async function request(path, { params = {}, signal, blob = false, method = 'GET', body } = {}) {
   const query = new URLSearchParams()
   Object.entries(params).forEach(([key, value]) => {
     if (Array.isArray(value)) value.filter(item => item !== '' && item != null).forEach(item => query.append(key, item))
     else if (value !== '' && value != null) query.append(key, value)
   })
   let response
-  const token = await getSessionToken()
+  const headers = await authHeaders()
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
   try {
     response = await fetch(`/api${path}${query.size ? `?${query}` : ''}`, {
-      signal, headers: token ? { Authorization: `Bearer ${token}` } : {},
+      method, signal, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     })
   } catch (error) {
     if (error.name === 'AbortError') throw error
