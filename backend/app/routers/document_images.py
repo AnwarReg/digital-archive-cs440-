@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.schemas.document_images import DocumentImageRead
+from app.schemas.document_images import DocumentImageRead, DocumentImageUpdate
 from app.services import document_images
 
 router = APIRouter(prefix="/documents", tags=["document-images"])
@@ -41,6 +41,16 @@ def get_image_file(
 ):
     path, media_type = document_images.get_image_file(db, document_id, image_id, variant)
     return FileResponse(path, media_type=media_type)
+
+
+@router.patch("/{document_id}/images/{image_id}", response_model=DocumentImageRead)
+def update_image(document_id: int, image_id: int, body: DocumentImageUpdate, db: DbSession):
+    return document_images.update_image(db, document_id, image_id, body)
+
+
+@router.delete("/{document_id}/images/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_image(document_id: int, image_id: int, db: DbSession):
+    document_images.delete_image(db, document_id, image_id)
 
 
 @router.get("/{document_id}/images", response_model=list[DocumentImageRead])

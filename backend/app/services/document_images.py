@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.services import media
 from app.models import Document, DocumentImage
+from app.schemas.document_images import DocumentImageUpdate
 
 
 def _process_and_save(file: UploadFile, document_id: int, stem: str) -> tuple[str, str, str]:
@@ -98,6 +99,67 @@ def get_image_file(db: Session, document_id: int, image_id: int, variant: str) -
 
     key = image.thumbnail_key if variant == "thumbnail" else image.image_key
     return media.derivative_path(key), "image/jpeg"
+
+
+def update_image(
+    db: Session,
+    document_id: int,
+    image_id: int,
+    data: DocumentImageUpdate,
+) -> DocumentImage:
+    document = db.get(Document, document_id)
+    if document is None or document.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    image = db.scalars(
+        select(DocumentImage).where(
+            DocumentImage.id == image_id,
+            DocumentImage.document_id == document_id,
+        )
+    ).first()
+    if image is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
+
+    if "position" in data.model_fields_set and data.position is not None:
+        image.position = data.position
+    if "page_label" in data.model_fields_set:
+        image.page_label = data.page_label
+
+    try:
+        db.commit()
+    except IntegrityError as e:
+        db.rollback()
+        detail = str(e.orig)
+        if "uq_document_images_document_position" in detail:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Position {data.position} is already taken for this document")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Conflict updating image")
+    db.refresh(image)
+    return image
+
+
+def delete_image(db: Session, document_id: int, image_id: int) -> None:
+    document = db.get(Document, document_id)
+    if document is None or document.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    image = db.scalars(
+        select(DocumentImage).where(
+            DocumentImage.id == image_id,
+            DocumentImage.document_id == document_id,
+        )
+    ).first()
+    if image is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
+
+    storage_root = Path(settings.storage_path).resolve()
+    for key in (image.original_key, image.image_key, image.thumbnail_key):
+        path = (storage_root / key).resolve()
+        if path.is_relative_to(storage_root):
+            path.unlink(missing_ok=True)
+
+    db.delete(image)
+    document.ocr_pdf_key = None
+    db.commit()
 
 
 def list_images(db: Session, document_id: int) -> list[DocumentImage]:
