@@ -4,7 +4,7 @@ import ScanViewer from './components/ScanViewer'
 import ProtectedImage from './components/ProtectedImage'
 import UploadPages from './components/UploadPages'
 import { locationsApi } from './services/locationsApi'
-import { orderPages, pageImageUrl, pageLabel, pageSubtitle } from './services/documentPages'
+import { firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './services/documentPages'
 import styles from './App.module.css'
 
 const PAGE_SIZE = 6
@@ -285,7 +285,9 @@ function Document({ route }) {
   if (!record) return <div className={styles.empty}><a href={backHref}>← Back to results</a><RequestState request={documentRequest} /></div>
 
   const pages = pagesRequest.data ? orderPages(pagesRequest.data) : null
-  const index = pages ? Math.max(0, pages.findIndex(page => String(page.id) === route.image)) : -1
+  const chosen = pages ? pages.findIndex(page => String(page.id) === route.image) : -1
+  // Arriving from a search without a chosen page opens the first page whose text matches it.
+  const index = !pages ? -1 : chosen >= 0 ? chosen : Math.max(0, firstMatchingPage(pages, route.q))
   const selected = pages?.[index]
   const locations = record.locations ?? []
   function showPage(page) { if (page) window.location.hash = href({ ...route, image: page.id }) }
@@ -317,7 +319,7 @@ function Document({ route }) {
 
     <div className={styles.detailLayout} ref={viewerArea}>
       {selected
-        ? <ScanViewer key={selected.id} src={pageImageUrl(record.id, selected.id)}
+        ? <ScanViewer src={pageImageUrl(record.id, selected.id)}
           alt={`${selected.filename}, ${pageSubtitle(selected, record.reference)}`}
           pager={{ index, total: pages.length, onPrevious: () => showPage(pages[index - 1]), onNext: () => showPage(pages[index + 1]) }} />
         : <section className={styles.viewerEmpty} aria-label="Scanned page viewer">

@@ -5,11 +5,22 @@ import styles from './ScanViewer.module.css'
 
 // The scan on a dark reading table: fitted whole at 100%, zoomable to 500%, draggable when zoomed.
 // `pager` = { index, total, onPrevious, onNext } adds page controls and the ←/→ keys.
+// The viewer stays mounted across page turns, so full screen and keyboard focus survive them;
+// only the state that belongs to one image is reset when `src` changes.
 export default function ScanViewer({ src, alt, pager }) {
   const [zoom, setZoom] = useState(1)
   const [failed, setFailed] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  // The image's own size, tagged with its src. The previous page's size keeps the frame's height
+  // steady while the next page loads; the fit only uses the size of the image actually shown.
   const [natural, setNatural] = useState(null)
+  const [shownSrc, setShownSrc] = useState(src)
+  if (src !== shownSrc) {
+    setShownSrc(src)
+    setZoom(MIN_ZOOM)
+    setFailed(false)
+    setLoaded(false)
+  }
   const [box, setBox] = useState(null)
   const [fullscreen, setFullscreen] = useState(false)
   const frame = useRef(null)
@@ -47,6 +58,12 @@ export default function ScanViewer({ src, alt, pager }) {
     element.scrollLeft += anchorCorrection(pending.fx, rect.left, rect.width, pending.x)
     element.scrollTop += anchorCorrection(pending.fy, rect.top, rect.height, pending.y)
   }, [zoom])
+
+  // A new page starts at the top-left with no zoom in progress.
+  useEffect(() => {
+    anchor.current = null
+    viewport.current?.scrollTo(0, 0)
+  }, [src])
 
   // Fit to the space actually available, including after a resize or entering full screen.
   useEffect(() => {
@@ -87,7 +104,7 @@ export default function ScanViewer({ src, alt, pager }) {
     return () => document.removeEventListener('fullscreenchange', onChange)
   }, [])
 
-  const fitted = fitSize(natural, box)
+  const fitted = fitSize(natural?.src === src ? natural : null, box)
   // Outside full screen, size the frame to the scan so only a thin edge of the table shows.
   const height = fullscreen ? null : frameHeight(natural, box?.width, { padding: box?.padY ?? 0, max: box?.maxHeight })
   const imageStyle = fitted ? { width: `${fitted.width * zoom}px`, height: `${fitted.height * zoom}px` } : { maxWidth: '100%', maxHeight: '100%' }
@@ -124,7 +141,7 @@ export default function ScanViewer({ src, alt, pager }) {
         {failed || !src ? <p className={styles.message} role="alert">This image could not be loaded. <button onClick={() => { setFailed(false); setLoaded(false) }}>Retry</button></p> : <>
           {!loaded && <p className={styles.message} role="status">Loading page…</p>}
           <ProtectedImage draggable="false" src={src} alt={alt} style={imageStyle}
-            onLoad={event => { setLoaded(true); setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight }) }}
+            onLoad={event => { setLoaded(true); setNatural({ src, width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight }) }}
             onError={handleError} />
         </>}
       </div>

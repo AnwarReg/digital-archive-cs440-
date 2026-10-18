@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { orderPages, pageImageUrl, pageLabel, pageSubtitle } from './documentPages.js'
+import { firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './documentPages.js'
 
 test('pages are shown in reading order regardless of response order', () => {
   const pages = [{ id: 9, position: 3 }, { id: 4, position: 1 }, { id: 7, position: 2 }, { id: 2, position: 2 }]
@@ -24,4 +24,20 @@ test('the page subtitle names spreads as pages and uses an en dash', () => {
   assert.equal(pageSubtitle({ position: 3, page_label: '6 – 7' }, 'T 70/30'), 'Pages 6–7 of T 70/30')
   assert.equal(pageSubtitle({ position: 3, page_label: null }, 'T 70/30'), 'Page 3 of T 70/30')
   assert.equal(pageSubtitle({ position: 3, page_label: 'iv' }, 'T 70/30'), 'Page iv of T 70/30')
+})
+
+test('arriving from a search opens the first page whose text matches it', () => {
+  const pages = [
+    { ocr_text: null },
+    { ocr_text: 'Accounts of goods received at the Fort.' },
+    { ocr_text: 'The remainder of the Stores demanded in my former Letter.' },
+    { ocr_text: 'Stores and trade goods for the fort.' },
+  ]
+  assert.equal(firstMatchingPage(pages, 'stores demanded'), 2, 'the whole phrase wins')
+  assert.equal(firstMatchingPage(pages, 'fort stores'), 3, 'then a page with every word')
+  assert.equal(firstMatchingPage(pages, 'fort ships'), 1, 'then a page with any word')
+  assert.equal(firstMatchingPage(pages, '  STORES '), 2, 'case and spacing do not matter')
+  assert.equal(firstMatchingPage(pages, 'elephant'), -1)
+  assert.equal(firstMatchingPage(pages, ''), -1)
+  assert.equal(firstMatchingPage(pages, undefined), -1)
 })
