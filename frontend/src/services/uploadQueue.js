@@ -50,23 +50,48 @@ export function moveItem(list, from, to) {
 }
 
 // Give each file, in the order the uploader arranged them, its position on the document.
-// - A file whose name already exists on the document is not sent again ("existing"), which is how an
-//   interrupted session resumes.
-// - New files take the lowest free positions in order, so a new document gets 1…N exactly as
-//   arranged, a resumed run lands each image where the first run would have, and a document that
-//   already has images gets the new ones appended.
-export function planUploads(files, existing = []) {
+// - A file whose name already exists on the document is not sent again ("existing").
+// - New files go after the last page that is not part of this selection, in order: a new document
+//   gets 1…N as arranged, and new images are added after a document's pages. Gaps left by deleted
+//   pages stay gaps.
+// - Resuming an interrupted upload by choosing the same files again: the files of that batch that
+//   did arrive belong to this selection, so they do not move the start; the missing files drop into
+//   the batch's own gaps, where the first run put them.
+// - `keep` maps a file key to the position planned for it earlier in this session (a retry); it is
+//   reused while it is still free.
+export function planUploads(files, existing = [], { keep } = {}) {
   const stored = new Map(existing.map(page => [page.filename, page]))
+  const selected = new Set(files.map(file => pageStem(file.name)))
   const taken = new Set(existing.map(page => page.position))
-  let next = 1
+  const reserved = new Map()
+  for (const file of files) {
+    const key = pageStem(file.name)
+    const position = keep?.get(key)
+    if (stored.has(key) || position == null || taken.has(position)) continue
+    reserved.set(key, position)
+    taken.add(position)
+  }
+  let next = Math.max(0, ...existing.filter(page => !selected.has(page.filename)).map(page => page.position)) + 1
   return files.map(file => {
     const key = pageStem(file.name)
     const page = stored.get(key)
     if (page) return { key, position: page.position, status: 'existing', progress: 1, error: null }
-    while (taken.has(next)) next += 1
-    taken.add(next)
-    return { key, position: next, status: 'queued', progress: 0, error: null }
+    let position = reserved.get(key)
+    if (position == null) {
+      while (taken.has(next)) next += 1
+      position = next
+      taken.add(position)
+    }
+    return { key, position, status: 'queued', progress: 0, error: null }
   })
+}
+
+// While a document's OCR job is pending or processing, new images would not be part of it: the
+// worker checks the page count it was given, and complete-upload returns the active job.
+export const isActiveJob = job => Boolean(job && ['pending', 'processing'].includes(job.status))
+export function describeActiveJob(job) {
+  const progress = job.status === 'processing' && job.pages_total ? ` (${job.pages_done} of ${job.pages_total} pages done)` : ''
+  return `Text recognition is ${job.status === 'processing' ? 'running' : 'queued'} for this document${progress}. Add images after it finishes, so they are included.`
 }
 
 // Run `worker` over `items` with at most `limit` in flight. Workers handle their own errors;

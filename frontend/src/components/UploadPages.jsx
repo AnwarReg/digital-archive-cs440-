@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useArchive } from '../hooks/useArchive'
 import { useUploadQueue } from '../hooks/useUploadQueue'
 import { documentsApi } from '../services/documentsApi'
+import { describeActiveJob, isActiveJob } from '../services/uploadQueue'
 import NewDocumentForm from './NewDocumentForm'
 import PageTray from './PageTray'
 import styles from './UploadPages.module.css'
@@ -117,10 +118,13 @@ function NewDocument({ onReset }) {
 function ExistingDocument({ id }) {
   const documentRequest = useArchive('get', id)
   const pagesRequest = useArchive('images', id)
-  const queue = useUploadQueue({ onSettled: pagesRequest.retry })
+  const jobRequest = useArchive('ocrJob', id)
+  const queue = useUploadQueue({ onSettled: () => { pagesRequest.retry(); jobRequest.retry() } })
   const record = documentRequest.data
   if (!record) return <div className={styles.page}><a href={uploadHash()}>← Back to add documents</a><Notice request={documentRequest} /></div>
   const ready = queue.counts.ready || 0
+  // Images added while OCR is pending or processing would not be part of that job.
+  const activeJob = isActiveJob(jobRequest.data)
 
   return <div className={styles.page}>
     <a href={uploadHash()}>← Back to add documents</a>
@@ -136,7 +140,11 @@ function ExistingDocument({ id }) {
           <div><dt>Subjects</dt><dd>{record.subjects.join(', ') || 'Not recorded'}</dd></div>
           <div><dt>Years</dt><dd>{[record.year_from, record.year_to].filter(year => year != null).join(' – ') || 'Not recorded'}</dd></div>
         </dl>
-        {ready > 0 && queue.editable && <button className={styles.primary} onClick={() => queue.upload(id)}>Upload {plural(ready, 'image')}</button>}
+        {activeJob && !queue.busy && queue.completion.state === 'idle' && <div className={styles.notice} role="status">
+          <p>{describeActiveJob(jobRequest.data)}</p>
+          <button onClick={jobRequest.retry}>Check again</button>
+        </div>}
+        {ready > 0 && queue.editable && <button className={styles.primary} disabled={activeJob} onClick={() => queue.upload(id)}>Upload {plural(ready, 'image')}</button>}
         <UploadOutcome queue={queue} documentId={id}>
           <p className={styles.nextSteps}><button onClick={queue.clear}>Add more images</button></p>
         </UploadOutcome>

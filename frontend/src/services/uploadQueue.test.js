@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ACCEPT_ATTRIBUTE, acceptFiles, canPreview, createRunLock, describeUploadFailure, moveItem, pageStem, planUploads, runPool, sortByName } from './uploadQueue.js'
+import { ACCEPT_ATTRIBUTE, acceptFiles, canPreview, createRunLock, describeActiveJob, describeUploadFailure, isActiveJob, moveItem, pageStem, planUploads, runPool, sortByName } from './uploadQueue.js'
 
 const files = (...names) => names.map(name => ({ name, size: 10, type: '' }))
 const names = list => list.map(file => file.name)
@@ -52,6 +52,34 @@ test('moving a tile drops it at the target index and leaves the rest in order', 
 
 test('a new document numbers images 1…N in the order they were arranged', () => {
   assert.deepEqual(summary(planUploads(files('c.jpg', 'a.jpg', 'b.png'))), ['c:1:queued', 'a:2:queued', 'b:3:queued'])
+})
+
+test('new images go after the last page, leaving gaps from deleted pages alone', () => {
+  // Pages at 1 and 3 (page 2 was deleted): a new image is page 4, not page 2.
+  assert.deepEqual(summary(planUploads(files('new.jpg'), [page('a', 1), page('c', 3)])), ['new:4:queued'])
+})
+
+test('resuming after older pages refills only the interrupted batch\'s own gaps', () => {
+  // x, y were already there (1–2); the batch p1–p4 was planned at 3–6 and only p1 and p3 arrived.
+  const stored = [page('x', 1), page('y', 2), page('p1', 3), page('p3', 5)]
+  assert.deepEqual(summary(planUploads(files('p1.jpg', 'p2.jpg', 'p3.jpg', 'p4.jpg'), stored)),
+    ['p1:3:existing', 'p2:4:queued', 'p3:5:existing', 'p4:6:queued'])
+})
+
+test('a retried image keeps its planned position while it is free', () => {
+  const stored = [page('a', 1), page('b', 2), page('d', 4)]
+  assert.deepEqual(summary(planUploads(files('c.jpg'), stored, { keep: new Map([['c', 3]]) })), ['c:3:queued'])
+  // Someone else took position 3 meanwhile: the image goes after the last page instead.
+  const taken = [...stored, page('other', 3)]
+  assert.deepEqual(summary(planUploads(files('c.jpg'), taken, { keep: new Map([['c', 3]]) })), ['c:5:queued'])
+})
+
+test('pending and processing OCR jobs block new images, finished ones do not', () => {
+  for (const status of ['pending', 'processing']) assert.equal(isActiveJob({ status }), true)
+  for (const status of ['done', 'failed', 'cancelled']) assert.equal(isActiveJob({ status }), false)
+  assert.equal(isActiveJob(null), false)
+  assert.match(describeActiveJob({ status: 'processing', pages_done: 12, pages_total: 34 }), /running .*12 of 34 pages/)
+  assert.match(describeActiveJob({ status: 'pending', pages_done: 0, pages_total: 34 }), /queued/)
 })
 
 test('images are appended after the ones a document already has', () => {

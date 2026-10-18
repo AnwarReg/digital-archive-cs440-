@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { documentsApi } from '../services/documentsApi'
 import { completeUpload, uploadPage } from '../services/uploadApi'
-import { acceptFiles, canPreview, createRunLock, moveItem, pageStem, planUploads, runPool, sortByName } from '../services/uploadQueue'
+import { acceptFiles, canPreview, createRunLock, describeActiveJob, isActiveJob, moveItem, pageStem, planUploads, runPool, sortByName } from '../services/uploadQueue'
 
 function reducer(items, action) {
   switch (action.type) {
@@ -123,11 +123,16 @@ export function useUploadQueue({ onSettled } = {}) {
 
   // Positions are planned against what the server holds right now, which is also how a resume works.
   // The caller has claimed the lock; it is released here once the run (including OCR queuing) ends.
-  async function plan(documentId, list, signal) {
+  async function plan(documentId, list, signal, keep) {
     try {
-      const stored = await documentsApi.images(documentId, { signal })
+      const [stored, job] = await Promise.all([
+        documentsApi.images(documentId, { signal }),
+        documentsApi.ocrJob(documentId, { signal }),
+      ])
       if (signal.aborted) return
-      const planned = planUploads(list.map(item => item.file), stored)
+      // Checked again here because a job can start after the page was loaded.
+      if (isActiveJob(job)) throw new Error(describeActiveJob(job))
+      const planned = planUploads(list.map(item => item.file), stored, { keep })
       dispatch({ type: 'merge', items: planned })
       const files = new Map(list.map(item => [item.key, item.file]))
       await send(documentId, planned.filter(item => item.status === 'queued').map(item => ({ ...item, file: files.get(item.key) })), signal)
@@ -157,10 +162,12 @@ export function useUploadQueue({ onSettled } = {}) {
     await plan(documentId, list, signal)
   }
 
+  // Failed images keep the positions they were given, so a retry does not reshuffle the order.
   async function retryFailed(documentId) {
     const signal = claim()
     if (!signal) return
-    await plan(documentId, latest.current.filter(item => item.status === 'failed'), signal)
+    const failed = latest.current.filter(item => item.status === 'failed')
+    await plan(documentId, failed, signal, new Map(failed.map(item => [item.key, item.position])))
   }
 
   const counts = items.reduce((tally, item) => ({ ...tally, [item.status]: (tally[item.status] || 0) + 1 }), {})
