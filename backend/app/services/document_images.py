@@ -157,8 +157,12 @@ def update_image(
 
 
 def delete_image(db: Session, document_id: int, image_id: int) -> None:
-    document = db.get(Document, document_id)
-    if document is None or document.deleted_at is not None:
+    document = db.scalar(
+        select(Document)
+        .where(Document.id == document_id, Document.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if document is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
 
     image = db.scalars(
