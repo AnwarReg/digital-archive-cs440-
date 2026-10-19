@@ -237,12 +237,21 @@ def test_patch_position_with_processing_job_returns_409(client, document, fake_i
     assert res.status_code == 409
 
 
-def test_patch_position_cancels_pending_ocr_job(client, document, fake_image, db_session):
+def test_patch_position_preserves_pending_ocr_job(client, document, fake_image, db_session):
     image_id = _upload(client, document, fake_image, position=1)
     job = _add_ocr_job(db_session, document, status="pending")
     client.patch(f"/api/documents/{document.id}/images/{image_id}", json={"position": 2})
     db_session.refresh(job)
-    assert job.status == "cancelled"
+    assert job.status == "pending"
+
+
+def test_patch_position_nulls_ocr_pdf_key(client, document, fake_image, db_session):
+    document.ocr_pdf_key = "ocr/1/searchable-1.pdf"
+    db_session.commit()
+    image_id = _upload(client, document, fake_image, position=1)
+    client.patch(f"/api/documents/{document.id}/images/{image_id}", json={"position": 2})
+    db_session.refresh(document)
+    assert document.ocr_pdf_key is None
 
 
 def test_patch_same_position_does_not_cancel_ocr(client, document, fake_image, db_session):

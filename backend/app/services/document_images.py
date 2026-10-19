@@ -140,10 +140,6 @@ def update_image(
                 detail="An OCR job is active for this document. Try again after it finishes.",
             )
         document.ocr_pdf_key = None
-        for job in job_rows:
-            job.status = "cancelled"
-            job.error = "Page order changed before OCR completed."
-            job.finished_at = func.now()
         image.position = data.position
     if "page_label" in data.model_fields_set:
         image.page_label = data.page_label
