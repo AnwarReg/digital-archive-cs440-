@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+from app.auth import require_user
+from app.main import app
 from app.models import Document, OcrJob
 
 
@@ -53,6 +55,55 @@ def test_get_soft_deleted_document_returns_404(client, db_session):
 
     res = client.get(f"/api/documents/{doc.id}")
     assert res.status_code == 404
+
+
+def test_searchable_pdf_download_requires_auth_and_uses_private_storage(client, db_session, private_media_root):
+    # The browser receives PDF bytes, never the worker's private storage key.
+    document = Document(reference="PDF-READY")
+    db_session.add(document)
+    db_session.flush()
+    document.ocr_pdf_key = f"ocr/{document.id}/searchable-42.pdf"
+    pdf_path = private_media_root / document.ocr_pdf_key
+    pdf_path.parent.mkdir(parents=True)
+    pdf_path.write_bytes(b"%PDF-1.4\nsynthetic test PDF")
+    db_session.commit()
+    url = f"/api/documents/{document.id}/searchable-pdf"
+
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.content == b"%PDF-1.4\nsynthetic test PDF"
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["cache-control"] == "private, no-store"
+    assert "attachment" in response.headers["content-disposition"]
+
+    # Remove only this test's auth override to verify the route itself rejects anonymous access.
+    authorized_user = app.dependency_overrides.pop(require_user)
+    try:
+        assert client.get(url).status_code == 401
+    finally:
+        app.dependency_overrides[require_user] = authorized_user
+
+
+def test_searchable_pdf_rejects_unready_deleted_and_unsafe_keys(client, db_session, private_media_root):
+    # A malformed database key must never reveal another document's file.
+    document = Document(reference="PDF-NOT-READY")
+    db_session.add(document)
+    db_session.commit()
+    url = f"/api/documents/{document.id}/searchable-pdf"
+    assert client.get(url).status_code == 404
+
+    document.ocr_pdf_key = f"ocr/{document.id}/../../other.pdf"
+    db_session.commit()
+    assert client.get(url).status_code == 404
+
+    document.ocr_pdf_key = f"ocr/{document.id}/missing.pdf"
+    db_session.commit()
+    assert client.get(url).status_code == 404
+
+    document.deleted_at = datetime.now(timezone.utc)
+    db_session.commit()
+    assert client.get(url).status_code == 404
+    assert client.get("/api/documents/999999/searchable-pdf").status_code == 404
 
 
 def test_patch_updates_only_supplied_fields(client):

@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { documentsApi } from './documentsApi.js'
+import { setTokenGetter } from './api.js'
 
 test('search and filters use documents endpoint and preserve abort signal', async () => {
   const original = globalThis.fetch
@@ -70,6 +71,23 @@ test('document detail rejects a missing id as not found without calling the serv
       await assert.rejects(documentsApi.images(id), error => error.status === 404)
     }
   } finally { globalThis.fetch = original }
+})
+
+test('searchable PDF fetches protected bytes with the current Clerk token', async () => {
+  const original = globalThis.fetch
+  const pdf = new Blob(['%PDF-1.4'], { type: 'application/pdf' })
+  setTokenGetter(async () => 'test-session')
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/api/documents/12/searchable-pdf')
+    assert.equal(options.headers.Authorization, 'Bearer test-session')
+    return { ok: true, blob: async () => pdf }
+  }
+  try {
+    assert.equal(await documentsApi.searchablePdf('12'), pdf)
+  } finally {
+    globalThis.fetch = original
+    setTokenGetter(async () => null)
+  }
 })
 
 test('the latest OCR job comes from the ocr-jobs route, and none is null', async () => {

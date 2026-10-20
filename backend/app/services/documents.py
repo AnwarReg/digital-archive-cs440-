@@ -1,6 +1,7 @@
 """Database operations for document creation, detail, browsing, and search."""
 
 from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
 
 from pydantic import ValidationError
 
@@ -9,6 +10,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Document, DocumentImage, DocumentLocation, Location, OcrJob
+from app.services import media
+from app.services.media import MediaError
 from app.schemas.document import (
     DocumentCreate,
     DocumentLocationRead,
@@ -348,3 +351,25 @@ def get_document(db: Session, document_id: int) -> DocumentRead | None:
     result = DocumentRead.model_validate(document)
     result.locations = [DocumentLocationRead.model_validate(location) for location in locations]
     return result
+
+
+def get_searchable_pdf(db: Session, document_id: int) -> Path | None:
+    # Only a live document with a published OCR result can be downloaded.
+    document = db.scalar(select(Document).where(
+        Document.id == document_id, Document.deleted_at.is_(None)
+    ))
+    if document is None or not document.ocr_pdf_key:
+        return None
+
+    # A stored key must stay inside this document's OCR folder, even if the database is corrupted.
+    key = PurePosixPath(document.ocr_pdf_key)
+    if (key.is_absolute() or len(key.parts) != 3 or
+            key.parts[:2] != ("ocr", str(document_id)) or key.suffix.lower() != ".pdf" or
+            "\\" in document.ocr_pdf_key):
+        return None
+    try:
+        return media.derivative_path(document.ocr_pdf_key)
+    except MediaError as exc:
+        if exc.status_code == 404:
+            return None
+        raise
