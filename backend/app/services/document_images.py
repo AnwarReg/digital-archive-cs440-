@@ -1,4 +1,5 @@
 from pathlib import Path
+from sqlalchemy import func
 
 from fastapi import HTTPException, UploadFile, status
 from PIL import Image, ImageOps
