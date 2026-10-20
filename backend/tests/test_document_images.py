@@ -1,7 +1,10 @@
 import io
+from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 from app.models import Document, OcrJob
+from app.services import document_images
 
 
 @pytest.fixture
@@ -45,6 +48,48 @@ def test_upload_with_page_label(client, document, fake_image):
     )
     assert res.status_code == 201
     assert res.json()["page_label"] == "6-7"
+
+
+def test_nef_upload_keeps_raw_and_serves_full_size_jpeg(client, document, private_media_root, monkeypatch):
+    # A synthetic RAW decoder proves the upload path without storing client scans in tests.
+    import numpy as np
+
+    class FakeRaw:
+        sizes = SimpleNamespace(width=120, height=100)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def postprocess(self, **_):
+            return np.full((100, 120, 3), 180, dtype=np.uint8)
+
+    monkeypatch.setattr(document_images.rawpy, "imread", lambda _: FakeRaw())
+    raw = b"II*\x00synthetic RAW data"
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("page.NEF", raw, "application/octet-stream")},
+        data={"position": "1"},
+    )
+
+    assert response.status_code == 201
+    stored = private_media_root / "documents" / str(document.id)
+    assert (stored / "originals" / "page.NEF").read_bytes() == raw
+    with Image.open(stored / "images" / "page.jpg") as derivative:
+        assert derivative.size == (120, 100)
+    assert response.json()["filename"] == "page"
+
+
+def test_invalid_nef_does_not_write_an_original(client, document, private_media_root):
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("broken.NEF", b"not a RAW file", "application/octet-stream")},
+        data={"position": "1"},
+    )
+    assert response.status_code == 422
+    assert not (private_media_root / "documents" / str(document.id)).exists()
 
 
 def test_duplicate_position_returns_409(client, document, fake_image):

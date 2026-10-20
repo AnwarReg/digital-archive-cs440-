@@ -1,9 +1,10 @@
+from io import BytesIO
 from pathlib import Path
-from sqlalchemy import func
 
 from fastapi import HTTPException, UploadFile, status
 from PIL import Image, ImageOps
-from sqlalchemy import select
+import rawpy
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -11,11 +12,36 @@ from app.services import media
 from app.models import Document, DocumentImage, OcrJob
 from app.schemas.document_images import DocumentImageUpdate
 
+MAX_NEF_BYTES = 64 * 1024 * 1024
+
+
+def _decode_nef(raw: bytes) -> Image.Image:
+    # Decode the RAW sensor data, not the tiny JPEG preview embedded in a NEF.
+    if raw[:4] not in (b"II*\x00", b"MM\x00*"):
+        raise media.MediaError(422, "Invalid NEF image data")
+    try:
+        with rawpy.imread(BytesIO(raw)) as source:
+            width, height = source.sizes.width, source.sizes.height
+            if width * height > media.MAX_PIXELS or max(width, height) > media.MAX_DIMENSION:
+                raise media.MediaError(413, "Image exceeds 40 million pixels or 12000 pixels per side")
+            rgb = source.postprocess(output_bps=8, use_camera_wb=True)
+        return Image.fromarray(rgb)
+    except (rawpy.LibRawError, OSError, ValueError) as exc:
+        raise media.MediaError(422, "Invalid or unsupported NEF image data") from exc
+
 
 def _process_and_save(file: UploadFile, document_id: int, stem: str) -> tuple[str, str, str]:
     """Save original, web JPEG, and thumbnail. Returns (original_key, image_key, thumbnail_key)."""
     storage_root = media.storage_root()
     base = storage_root / "documents" / str(document_id)
+
+    # Keep the established JPEG/PNG path unchanged; only NEF needs RAW decoding.
+    suffix = Path(file.filename or "upload").suffix or ".jpg"
+    is_nef = suffix.lower() == ".nef"
+    raw = file.file.read(MAX_NEF_BYTES + 1 if is_nef else -1)
+    if is_nef and len(raw) > MAX_NEF_BYTES:
+        raise media.MediaError(413, "NEF image exceeds the 64 MiB upload limit")
+    image = _decode_nef(raw) if is_nef else None
 
     orig_dir = base / "originals"
     img_dir = base / "images"
@@ -23,22 +49,24 @@ def _process_and_save(file: UploadFile, document_id: int, stem: str) -> tuple[st
     for d in (orig_dir, img_dir, thumb_dir):
         d.mkdir(parents=True, exist_ok=True)
 
-    raw = file.file.read()
-    suffix = Path(file.filename or "upload").suffix or ".jpg"
-
     # Save original as-is
     orig_path = orig_dir / f"{stem}{suffix}"
     orig_path.write_bytes(raw)
 
-    # Open with Pillow for derivatives — exif_transpose before convert so
-    # EXIF orientation is applied while the tag is still readable.
-    from io import BytesIO
-    with Image.open(BytesIO(raw)) as src:
-        img = ImageOps.exif_transpose(src).convert("RGB")
+    # Keep RAW decoding separate; ordinary photos need their EXIF rotation baked
+    # into the pixels before the new JPEG loses the camera's orientation tag.
+    if image is not None:
+        img = image
+    else:
+        with Image.open(BytesIO(raw)) as source:
+            img = ImageOps.exif_transpose(source).convert("RGB")
 
     img_path = img_dir / f"{stem}.jpg"
     thumb_path = thumb_dir / f"{stem}.jpg"
-    media.save_derivatives(img, img_path, thumb_path)
+    try:
+        media.save_derivatives(img, img_path, thumb_path)
+    finally:
+        img.close()
 
     def rel(p: Path) -> str:
         return str(p.relative_to(storage_root))
