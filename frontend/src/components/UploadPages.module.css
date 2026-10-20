@@ -38,6 +38,8 @@
 .success p{margin:0}
 .success p+p{margin-top:8px}
 section>.success+.success,section>.notice+.success{margin-top:22px}
+.primaryLink{display:inline-block;padding:11px 15px;border:1px solid var(--red);background:var(--red);color:var(--white);font-size:13px;letter-spacing:.7px;text-decoration:none;transition:background-color .18s ease}
+.primaryLink:hover{background:var(--red-dark);color:var(--white)}
 .nextSteps{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:16px!important}
 
 /* Image tray. */

@@ -4,6 +4,7 @@ import ScanViewer from './components/ScanViewer'
 import ProtectedImage from './components/ProtectedImage'
 import UploadPages from './components/UploadPages'
 import { locationsApi } from './services/locationsApi'
+import { firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './services/documentPages'
 import styles from './App.module.css'
 
 const PAGE_SIZE = 6
@@ -14,19 +15,17 @@ function RequestState({ request }) {
     <span className={styles.noticeRule} aria-hidden="true" />Reading the archive…
   </p>
   if (request.error) return <div className={styles.notice} role="alert">
-    <p className={styles.noticeTitle}>{request.error.status === 501 ? 'Not available yet' : 'The archive could not be reached'}</p>
+    <p className={styles.noticeTitle}>{request.error.status === 501 ? 'Not available yet' : request.error.status === 404 ? 'Not found' : 'The archive could not be reached'}</p>
     <p>{request.error.message}</p>
     <button onClick={request.retry}>Try again</button>
   </div>
   return null
 }
-function Thumbnail({ document }) {
+function Thumbnail({ src, alt, className = styles.thumbnail }) {
   const [failed, setFailed] = useState(false)
   const handleError = useCallback(() => setFailed(true), [])
-  const src = document.thumbnail_url
-  if (failed || !src) return <div className={styles.thumbnail}>Image unavailable</div>
-  return <ProtectedImage className={styles.thumbnail} loading="lazy" src={src}
-    alt={`Thumbnail: ${document.reference}`} onError={handleError} />
+  if (failed || !src) return <div className={className}>Image unavailable</div>
+  return <ProtectedImage className={className} loading="lazy" src={src} alt={alt} onError={handleError} />
 }
 // documents carry a year range, either end of which may be unrecorded.
 function formatYears({ year_from: from, year_to: to }) {
@@ -39,7 +38,7 @@ function DocumentCard({ document, query = '' }) {
   const years = formatYears(document)
   return <article className={styles.documentCard}>
     {years && <p className={styles.eyebrow}><Highlight text={years} query={query} /></p>}
-    <h3><Highlight text={document.reference} query={query} /></h3>
+    <h3><a href={href({ view: 'document', id: document.id })}><Highlight text={document.reference} query={query} /></a></h3>
     {document.authors.length > 0 && <strong><Highlight text={document.authors.join(', ')} query={query} /></strong>}
     {document.subjects.length > 0 && <p className={styles.subjects}><Highlight text={document.subjects.join(' · ')} query={query} /></p>}
     {document.summary && <p>{document.summary}</p>}
@@ -128,6 +127,7 @@ function Browse({ route }) {
   const invalidLocation = locationName.trim() && !matchingLocation
   const invalidRange = filters.year_from && filters.year_to && Number(filters.year_from) > Number(filters.year_to)
   function update(patch) { window.location.hash = href({ ...route, ...patch, view: 'browse' }) }
+  const openDocument = id => href({ ...route, view: 'document', id, image: '' })
 
   return <>
     <div className={styles.pageHeading}>
@@ -205,10 +205,12 @@ function Browse({ route }) {
             <a href={href({ view: 'browse' })}>Clear search →</a>
           </div> : <>
             <div className={styles.results}>{result.items.map(document => <article key={document.id} className={styles.result}>
-              <Thumbnail document={document} />
+              <a href={openDocument(document.id)} tabIndex={-1} aria-hidden="true">
+                <Thumbnail src={document.thumbnail_url} alt={`Thumbnail: ${document.reference}`} />
+              </a>
               <div>
                 <p className={styles.eyebrow}>DOCUMENT · {document.page_count} PAGES</p>
-                <h2><Highlight text={document.reference} query={route.q} /></h2>
+                <h2><a href={openDocument(document.id)}><Highlight text={document.reference} query={route.q} /></a></h2>
                 <div className={styles.resultMeta}>
                   <span>Authors: <Highlight text={document.authors.join(', ') || 'Not recorded'} query={route.q} /></span>
                   <span>Subject: <Highlight text={document.subjects.join(', ') || 'Not recorded'} query={route.q} /></span>
@@ -235,12 +237,131 @@ function Browse({ route }) {
     </div>
   </>
 }
+const PinIcon = () => <svg className={styles.pin} viewBox="0 0 12 16" aria-hidden="true"><path d="M6 0a6 6 0 0 0-6 6c0 4.5 6 10 6 10s6-5.5 6-10a6 6 0 0 0-6-6Zm0 8.5A2.5 2.5 0 1 1 6 3.5a2.5 2.5 0 0 1 0 5Z" /></svg>
+// Linked places as chips; hovering or focusing one shows its card (SRS Figure 4). Details come from
+// the locations list; the map in the card is a placeholder until the Map view exists.
+function PlacesOfFile({ locations }) {
+  const [details, setDetails] = useState({})
+  useEffect(() => {
+    const controller = new AbortController()
+    locationsApi.list({ signal: controller.signal })
+      .then(all => setDetails(Object.fromEntries(all.map(location => [location.id, location]))))
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+  return <section className={styles.places} aria-labelledby="places-heading">
+    <h3 id="places-heading" className={styles.cardLabel}>Places of this file</h3>
+    <ul>{locations.map(location => {
+      const place = details[location.id]
+      const meta = [place?.kind, place?.region, place?.modern_name && `today ${place.modern_name}`].filter(Boolean).join(' · ')
+      return <li key={location.id} className={styles.place}>
+        <a className={styles.placeChip} href={href({ view: 'map', location_id: location.id })} aria-describedby={`place-card-${location.id}`}>
+          <PinIcon />{location.name}
+        </a>
+        <div className={styles.placeCard} id={`place-card-${location.id}`} role="tooltip">
+          <strong>{location.name}</strong>
+          {meta && <span>{meta}</span>}
+          <div className={styles.placeMap} aria-hidden="true"><PinIcon /><small>Map preview arrives with the Map view</small></div>
+          <a href={href({ view: 'map', location_id: location.id })} tabIndex={-1}>Open location →</a>
+        </div>
+      </li>
+    })}</ul>
+  </section>
+}
 function Document({ route }) {
-  const request = useArchive('getPage', route.id)
-  const page = request.data
-  if (!page) return <div className={styles.empty}><a href={href({ ...route, view: 'browse', id: '' })}>← Back to results</a><RequestState request={request} /></div>
-  function changePage(id) { if (id != null) window.location.hash = href({ ...route, id }) }
-  return <div className={styles.document}><a href={href({ ...route, view: 'browse', id: '' })}>← Back to results</a><div className={styles.documentHeading}><div><p className={styles.eyebrow}>{page.file} / BOOK / {page.reference}</p><h1>{page.reference}</h1></div><span>{page.year_from} · {page.location}</span></div><div className={styles.documentLayout}><ScanViewer page={page} key={page.id} /><aside className={styles.details}><section><p className={styles.eyebrow}>ABOUT THIS PAGE</p><h2>Archival record</h2><dl>{[['Archival file', page.file], ['Document / book', page.document], ['Page / image', page.reference], ['Authors', page.authors.join(', ')], ['Year', page.year_from], ['Location', page.location], ['Subjects', page.subjects.join(', ')]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value ?? 'Not recorded'}</dd></div>)}</dl><p>{page.description}</p></section><section><div className={styles.sectionHeading}><h2>Extracted text</h2></div><p className={styles.caption}>Machine recognition can contain errors. Compare extracted text with the scan.</p>{route.q && <p className={styles.caption}>Highlighting: <strong>{route.q}</strong></p>}<div className={styles.transcription}>{page.text ? <Highlight text={page.text} query={route.q} /> : <p role="status">{page.transcriptionStatus === 'failed' ? 'Text extraction failed.' : page.transcriptionStatus === 'pending' ? 'Awaiting transcription.' : 'No extracted text available.'} You can still view this page and its metadata.</p>}</div></section></aside></div><nav className={styles.pagination} aria-label="Document pages"><button disabled={page.previousPageId == null} onClick={() => changePage(page.previousPageId)}>← Previous page</button><span>Page {page.position} / {page.pageCount}</span><button disabled={page.nextPageId == null} onClick={() => changePage(page.nextPageId)}>Next page →</button></nav></div>
+  const id = /^[1-9]\d*$/.test(route.id ?? '') ? route.id : null
+  const documentRequest = useArchive('get', id)
+  const pagesRequest = useArchive('images', id)
+  // Choosing a page from the grid below brings the viewer back into view.
+  const viewerArea = useRef(null)
+  const revealViewer = useRef(false)
+  useEffect(() => {
+    if (!revealViewer.current) return
+    revealViewer.current = false
+    viewerArea.current?.scrollIntoView({ block: 'start' })
+  }, [route.image])
+  const backHref = href({ ...route, view: 'browse', id: '', image: '' })
+  const record = documentRequest.data
+  if (!record) return <div className={styles.empty}><a href={backHref}>← Back to results</a><RequestState request={documentRequest} /></div>
+
+  const pages = pagesRequest.data ? orderPages(pagesRequest.data) : null
+  const chosen = pages ? pages.findIndex(page => String(page.id) === route.image) : -1
+  // Arriving from a search without a chosen page opens the first page whose text matches it.
+  const index = !pages ? -1 : chosen >= 0 ? chosen : Math.max(0, firstMatchingPage(pages, route.q))
+  const selected = pages?.[index]
+  const locations = record.locations ?? []
+  function showPage(page) { if (page) window.location.hash = href({ ...route, image: page.id }) }
+  const facts = [
+    ['Archival file', record.reference],
+    ['Authors', record.authors.join(', ')],
+    ['Date range', formatYears(record)],
+    ['Subjects', record.subjects.join(', ')],
+  ]
+
+  return <div className={styles.document}>
+    <nav className={styles.breadcrumb} aria-label="Breadcrumb"><ol>
+      <li><a href={href({ view: 'browse' })}>Archival files</a></li>
+      <li>{selected ? <a href={href({ view: 'document', id: record.id })}>{record.reference}</a> : <span aria-current="page">{record.reference}</span>}</li>
+      {selected && <li><span aria-current="page">{selected.filename}</span></li>}
+    </ol></nav>
+    <header className={styles.detailHeader}>
+      <div>
+        <h1>{selected?.filename ?? record.reference}</h1>
+        {selected && <p className={styles.detailSubtitle}>{pageSubtitle(selected, record.reference)}</p>}
+      </div>
+      <div className={styles.detailActions}>
+        <a className={styles.outlineButton} href={backHref}>← Back to results</a>
+        {/* Placeholder until the API serves the OCR worker's searchable PDF. */}
+        <button type="button" className={styles.outlineButton} disabled aria-describedby="pdf-coming" title="Coming soon">↓ Download searchable PDF</button>
+        <span id="pdf-coming" className={styles.srOnly}>Coming soon: the searchable PDF cannot be downloaded yet.</span>
+      </div>
+    </header>
+
+    <div className={styles.detailLayout} ref={viewerArea}>
+      {selected
+        ? <ScanViewer src={pageImageUrl(record.id, selected.id)}
+          alt={`${selected.filename}, ${pageSubtitle(selected, record.reference)}`}
+          pager={{ index, total: pages.length, onPrevious: () => showPage(pages[index - 1]), onNext: () => showPage(pages[index + 1]) }} />
+        : <section className={styles.viewerEmpty} aria-label="Scanned page viewer">
+          <RequestState request={pagesRequest} />
+          {pages && <p role="status">No scanned pages have been added to this document yet.</p>}
+        </section>}
+
+      <aside className={styles.detailCard}>
+        <h2>About this page</h2>
+        <dl className={styles.cardFacts}>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || 'Not recorded'}</dd></div>)}</dl>
+        {locations.length > 0 && <PlacesOfFile locations={locations} />}
+        {record.summary && <section className={styles.summary} aria-labelledby="summary-heading">
+          <h2 id="summary-heading">Summary of {record.reference}</h2>
+          <p className={styles.caption}>Generated automatically. Compare with the scans.</p>
+          <p className={styles.dropCap}>{record.summary}</p>
+        </section>}
+        {selected && <>
+          <details key={selected.id} className={styles.extracted} open={Boolean(route.q)}>
+            <summary>Show extracted text of this page</summary>
+            <p className={styles.caption}>Machine recognition can contain errors. Compare extracted text with the scan.</p>
+            <div className={styles.transcription}>
+              {selected.ocr_text
+                ? <Highlight text={selected.ocr_text} query={route.q} />
+                : <p role="status">No extracted text is available for this page yet.</p>}
+            </div>
+          </details>
+          <p className={styles.caption}>Opens automatically, highlighted, when you arrive from a search.</p>
+        </>}
+      </aside>
+    </div>
+
+    {pages?.length > 0 && <section className={styles.pagesSection} aria-labelledby="document-pages-heading">
+      <h2 id="document-pages-heading">All pages <small>{pages.length}</small></h2>
+      <ol className={styles.pageThumbs}>{pages.map(page => <li key={page.id}>
+        <a href={href({ ...route, image: page.id })} aria-current={page.id === selected.id ? 'page' : undefined}
+          onClick={() => { revealViewer.current = true }}>
+          <Thumbnail className={styles.pageThumb} src={page.thumbnail_url} alt={`Page ${pageLabel(page)} of ${record.reference}`} />
+          <span>{pageLabel(page)}</span>
+        </a>
+      </li>)}</ol>
+    </section>}
+  </div>
 }
 const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archive'], ['map', 'Map'], ['upload', 'Add documents'], ['guide', 'Research guide']]
 // One rule that travels between tabs, rather than a separate rule per tab.
@@ -300,7 +421,18 @@ function ResearchGuide() {
 }
 export default function App() {
   const [route, setRoute] = useState(readRoute)
-  useEffect(() => { const handle = () => { setRoute(readRoute()); window.scrollTo(0, 0) }; window.addEventListener('hashchange', handle); return () => window.removeEventListener('hashchange', handle) }, [])
+  const shown = useRef(route)
+  useEffect(() => {
+    const handle = () => {
+      const next = readRoute()
+      // A new page starts at the top; turning pages within a document keeps the reader's place.
+      if (next.view !== shown.current.view || next.id !== shown.current.id) window.scrollTo(0, 0)
+      shown.current = next
+      setRoute(next)
+    }
+    window.addEventListener('hashchange', handle)
+    return () => window.removeEventListener('hashchange', handle)
+  }, [])
   useEffect(() => { document.title = `${route.view === 'document' ? 'Document viewer · ' : route.view === 'browse' ? 'Browse archive · ' : route.view === 'map' ? 'Map · ' : route.view === 'upload' ? 'Add documents · ' : ['guide', 'about', 'history'].includes(route.view) ? 'Research guide · ' : ''}Trans-Atlantic Slave Trade | A Digital Archive` }, [route.view])
   const view = route.view || 'home'
   return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><header className={styles.header}><a className={styles.brand} href={href({ view: 'home' })}><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>A Digital Archive</small></span></a><span className={styles.headerNote}>A collection for research<br />and historical inquiry</span></header><Nav view={view} /><main id="main-content" tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'map' ? <MapPlaceholder /> : view === 'upload' ? <UploadPages route={route} key={route.id} /> : view === 'guide' || view === 'about' || view === 'history' ? <ResearchGuide /> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><footer className={styles.footer}><strong>Trans-Atlantic Slave Trade</strong><p>CS 440 · Professor Traut & project team</p><a href={href({ view: 'guide' })}>Research guide ↗</a></footer></>

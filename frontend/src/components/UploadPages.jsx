@@ -8,6 +8,7 @@ import PageTray from './PageTray'
 import styles from './UploadPages.module.css'
 
 const uploadHash = id => `#${new URLSearchParams({ view: 'upload', ...(id ? { id } : {}) })}`
+const documentHash = id => `#${new URLSearchParams({ view: 'document', id })}`
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 function Notice({ request, children }) {
@@ -96,6 +97,7 @@ function NewDocument({ onReset }) {
           {!count && <>
             <p>It has no images yet.</p>
             <p className={styles.nextSteps}>
+              <a className={styles.primaryLink} href={documentHash(created.id)}>View document →</a>
               <button onClick={onReset}>Create another document</button>
               <a href={uploadHash(created.id)}>Add images to it</a>
             </p>
@@ -104,6 +106,7 @@ function NewDocument({ onReset }) {
           submitLabel={count ? `Create document and upload ${plural(count, 'image')}` : 'Create document'} />}
         {created && <UploadOutcome queue={queue} documentId={created.id} retryReady>
           <p className={styles.nextSteps}>
+            <a className={styles.primaryLink} href={documentHash(created.id)}>View document →</a>
             <button onClick={onReset}>Create another document</button>
             <a href={uploadHash(created.id)}>Add more images</a>
           </p>
@@ -146,7 +149,10 @@ function ExistingDocument({ id }) {
         </div>}
         {ready > 0 && queue.editable && <button className={styles.primary} disabled={activeJob} onClick={() => queue.upload(id)}>Upload {plural(ready, 'image')}</button>}
         <UploadOutcome queue={queue} documentId={id}>
-          <p className={styles.nextSteps}><button onClick={queue.clear}>Add more images</button></p>
+          <p className={styles.nextSteps}>
+            <a className={styles.primaryLink} href={documentHash(id)}>View document →</a>
+            <button onClick={queue.clear}>Add more images</button>
+          </p>
         </UploadOutcome>
       </section>
       <PageTray queue={queue} heading="New images" />
