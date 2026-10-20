@@ -45,3 +45,45 @@ test('unavailable, invalid, missing and network responses reject without preview
     await assert.rejects(documentsApi.list({ q: 'fort' }), error => error.name === 'AbortError')
   } finally { globalThis.fetch = original }
 })
+
+test('document detail and page list use the document routes with the abort signal', async () => {
+  const original = globalThis.fetch
+  const controller = new AbortController()
+  const seen = []
+  globalThis.fetch = async (url, options) => {
+    seen.push([url, options.signal === controller.signal])
+    return { ok: true, json: async () => ({}) }
+  }
+  try {
+    await documentsApi.get('12', { signal: controller.signal })
+    await documentsApi.images('12', { signal: controller.signal })
+    assert.deepEqual(seen, [['/api/documents/12', true], ['/api/documents/12/images', true]])
+  } finally { globalThis.fetch = original }
+})
+
+test('document detail rejects a missing id as not found without calling the server', async () => {
+  const original = globalThis.fetch
+  globalThis.fetch = async () => { throw new Error('fetch must not be called') }
+  try {
+    for (const id of [undefined, null, '']) {
+      await assert.rejects(documentsApi.get(id), error => error.status === 404)
+      await assert.rejects(documentsApi.images(id), error => error.status === 404)
+    }
+  } finally { globalThis.fetch = original }
+})
+
+test('the latest OCR job comes from the ocr-jobs route, and none is null', async () => {
+  const original = globalThis.fetch
+  const seen = []
+  globalThis.fetch = async url => {
+    seen.push(url)
+    return seen.length === 1 ? { ok: true, json: async () => ({ status: 'processing' }) } : { ok: false, status: 404 }
+  }
+  try {
+    assert.deepEqual(await documentsApi.ocrJob('12'), { status: 'processing' })
+    assert.equal(await documentsApi.ocrJob('12'), null)
+    assert.deepEqual(seen, ['/api/ocr-jobs/12', '/api/ocr-jobs/12'])
+    globalThis.fetch = async () => ({ ok: false, status: 500 })
+    await assert.rejects(documentsApi.ocrJob('12'), error => error.status === 500)
+  } finally { globalThis.fetch = original }
+})
