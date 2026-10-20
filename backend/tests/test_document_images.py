@@ -53,6 +53,34 @@ def test_upload_with_page_label(client, document, fake_image):
     assert res.json()["page_label"] == "6-7"
 
 
+def test_upload_applies_exif_rotation_before_ocr(client, document, private_media_root):
+    # The original keeps the camera's orientation tag; the OCR copy must have
+    # upright pixels because its newly encoded JPEG does not carry that tag.
+    source = Image.new("RGB", (40, 20), "red")
+    for x in range(20, 40):
+        for y in range(20):
+            source.putpixel((x, y), (0, 0, 255))
+    exif = Image.Exif()
+    exif[274] = 3  # The camera requests a 180-degree display rotation.
+    raw = io.BytesIO()
+    source.save(raw, format="JPEG", exif=exif)
+
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("rotated.jpg", raw.getvalue(), "image/jpeg")},
+        data={"position": "1"},
+    )
+
+    assert response.status_code == 201
+    stored = private_media_root / "documents" / str(document.id)
+    with Image.open(stored / "originals" / "rotated.jpg") as original:
+        assert original.getexif().get(274) == 3
+    with Image.open(stored / "images" / "rotated.jpg") as derivative:
+        assert derivative.getexif().get(274) is None
+        red, _, blue = derivative.getpixel((5, 5))
+        assert blue > red
+
+
 def test_nef_upload_keeps_raw_and_serves_full_size_jpeg(client, document, private_media_root, monkeypatch):
     # A synthetic RAW decoder proves the upload path without storing client scans in tests.
     import numpy as np
