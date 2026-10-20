@@ -1,8 +1,9 @@
 from pathlib import Path
+from sqlalchemy import func
 
 from fastapi import HTTPException, UploadFile, status
-from PIL import Image
-from sqlalchemy import func, select
+from PIL import Image, ImageOps
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -29,14 +30,15 @@ def _process_and_save(file: UploadFile, document_id: int, stem: str) -> tuple[st
     orig_path = orig_dir / f"{stem}{suffix}"
     orig_path.write_bytes(raw)
 
-    # Open with Pillow for derivatives
+    # Open with Pillow for derivatives — exif_transpose before convert so
+    # EXIF orientation is applied while the tag is still readable.
     from io import BytesIO
-    img = Image.open(BytesIO(raw)).convert("RGB")
+    with Image.open(BytesIO(raw)) as src:
+        img = ImageOps.exif_transpose(src).convert("RGB")
 
     img_path = img_dir / f"{stem}.jpg"
     thumb_path = thumb_dir / f"{stem}.jpg"
     media.save_derivatives(img, img_path, thumb_path)
-    img.close()
 
     def rel(p: Path) -> str:
         return str(p.relative_to(storage_root))
