@@ -3,6 +3,11 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, computed_field
 
 
+class DocumentImageUpdate(BaseModel):
+    position: int | None = None
+    page_label: str | None = None
+
+
 class DocumentImageRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

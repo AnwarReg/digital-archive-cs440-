@@ -2,12 +2,13 @@ from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.services import media
-from app.models import Document, DocumentImage
+from app.models import Document, DocumentImage, OcrJob
+from app.schemas.document_images import DocumentImageUpdate
 
 
 def _process_and_save(file: UploadFile, document_id: int, stem: str) -> tuple[str, str, str]:
@@ -98,6 +99,116 @@ def get_image_file(db: Session, document_id: int, image_id: int, variant: str) -
 
     key = image.thumbnail_key if variant == "thumbnail" else image.image_key
     return media.derivative_path(key), "image/jpeg"
+
+
+def update_image(
+    db: Session,
+    document_id: int,
+    image_id: int,
+    data: DocumentImageUpdate,
+) -> DocumentImage:
+    document = db.scalar(
+        select(Document)
+        .where(Document.id == document_id, Document.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if document is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    image = db.scalars(
+        select(DocumentImage).where(
+            DocumentImage.id == image_id,
+            DocumentImage.document_id == document_id,
+        )
+    ).first()
+    if image is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
+
+    position_changing = (
+        "position" in data.model_fields_set
+        and data.position is not None
+        and data.position != image.position
+    )
+    if position_changing:
+        job_rows = db.scalars(
+            select(OcrJob)
+            .where(
+                OcrJob.document_id == document_id,
+                OcrJob.status.in_(["pending", "processing"]),
+            )
+            .with_for_update()
+        ).all()
+        if any(j.status == "processing" for j in job_rows):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An OCR job is active for this document. Try again after it finishes.",
+            )
+        document.ocr_pdf_key = None
+        image.position = data.position
+    if "page_label" in data.model_fields_set:
+        image.page_label = data.page_label
+
+    try:
+        db.commit()
+    except IntegrityError as e:
+        db.rollback()
+        detail = str(e.orig)
+        if "uq_document_images_document_position" in detail:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Position {data.position} is already taken for this document")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Conflict updating image")
+    db.refresh(image)
+    return image
+
+
+def delete_image(db: Session, document_id: int, image_id: int) -> None:
+    document = db.scalar(
+        select(Document)
+        .where(Document.id == document_id, Document.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if document is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    image = db.scalars(
+        select(DocumentImage).where(
+            DocumentImage.id == image_id,
+            DocumentImage.document_id == document_id,
+        )
+    ).first()
+    if image is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
+
+    job_rows = db.scalars(
+        select(OcrJob)
+        .where(
+            OcrJob.document_id == document_id,
+            OcrJob.status.in_(["pending", "processing"]),
+        )
+        .with_for_update()
+    ).all()
+    if any(j.status == "processing" for j in job_rows):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An OCR job is active for this document. Try again after it finishes.",
+        )
+
+    keys = (image.original_key, image.image_key, image.thumbnail_key)
+    db.delete(image)
+    document.ocr_pdf_key = None
+    for job in job_rows:
+        job.status = "cancelled"
+        job.error = "Page deleted before OCR completed."
+        job.finished_at = func.now()
+    db.commit()
+
+    storage_root = media.storage_root()
+    for key in keys:
+        path = (storage_root / key).resolve()
+        if path.is_relative_to(storage_root):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass  # row is already gone; orphaned files can be reconciled separately
 
 
 def list_images(db: Session, document_id: int) -> list[DocumentImage]:
