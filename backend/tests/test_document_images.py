@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 from PIL import Image
-from app.models import Document, OcrJob
+from app.models import Document, DocumentImage, OcrJob
 from app.services import document_images
 
 
@@ -25,7 +25,7 @@ def fake_image():
     return buf
 
 
-def test_upload_returns_201(client, document, fake_image):
+def test_upload_returns_201(client, db_session, document, fake_image):
     res = client.post(
         f"/api/documents/{document.id}/images",
         files={"file": ("DSC_0161.jpg", fake_image, "image/jpeg")},
@@ -38,6 +38,9 @@ def test_upload_returns_201(client, document, fake_image):
     assert body["filename"] == "DSC_0161"
     assert body["ocr_text"] is None
     assert "thumbnail_url" in body
+    # The Linux worker reads these keys, including after a Windows local upload.
+    image = db_session.get(DocumentImage, body["id"])
+    assert image.image_key == f"documents/{document.id}/images/DSC_0161.jpg"
 
 
 def test_upload_with_page_label(client, document, fake_image):

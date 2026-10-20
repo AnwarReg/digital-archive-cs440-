@@ -69,7 +69,8 @@ def _process_and_save(file: UploadFile, document_id: int, stem: str) -> tuple[st
         img.close()
 
     def rel(p: Path) -> str:
-        return str(p.relative_to(storage_root))
+        # Database keys use Linux-style separators even when uploads run on Windows.
+        return p.relative_to(storage_root).as_posix()
 
     return rel(orig_path), rel(img_path), rel(thumb_path)
 
