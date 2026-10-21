@@ -54,11 +54,13 @@
 .pages .sectionHeading{margin-bottom:8px}
 .pages .sectionHeading h2{font-size:28px}
 .pages li{padding:15px 0;border-bottom-color:rgba(207,195,168,.65)}
-.pageInfo{grid-template-columns:62px minmax(160px,1fr) auto;align-items:center;gap:14px}
+.pageInfo{grid-template-columns:92px 62px minmax(160px,1fr) auto;align-items:center;gap:14px}
+.pageThumbnail{display:block;width:92px;height:72px;object-fit:contain;background:#28251f;border:1px solid var(--gold-soft)}
 .pageNumber{display:grid;place-items:center;min-height:42px;padding:6px 8px;border:1px solid var(--gold-soft);background:rgba(231,221,196,.38);font-family:var(--serif);font-size:17px;color:var(--red)}
 .pageInfo label{font-size:11px;letter-spacing:.3px;color:var(--muted)}
 .pageInfo button{white-space:nowrap}
 .pages li>.danger{flex:none}
+.pages>button.save{margin-top:16px}
 .srOnly{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-@media(max-width:720px){.catalog,.form,.pages{padding:21px}.sectionHeading h2{font-size:26px}.editorHeading{align-items:flex-start}.form{grid-template-columns:1fr}.formIntro,.form>label:first-of-type,.form fieldset,.save,.error,.success{grid-column:1}.form fieldset{grid-template-columns:1fr 1fr}.pageInfo{grid-template-columns:54px minmax(100px,1fr)}.pageInfo button{grid-column:2}.pages li>.danger{align-self:flex-end}}
-@media(max-width:480px){.page{padding:32px 5% 56px}.catalog,.form,.pages{padding:17px}.sectionHeading{align-items:flex-start}.count{font-size:10px}.search button{min-width:auto;padding:10px}.list li{gap:10px}.list li>a{padding:7px}.fileMark{width:31px;height:38px}.fileSummary strong{font-size:17px}.editorHeading{padding:17px}.editorHeading h2{font-size:27px}.form fieldset{gap:10px}.pageInfo{grid-template-columns:48px minmax(0,1fr)}.pageInfo label{grid-column:2}.pageInfo button{grid-column:2}}
+@media(max-width:720px){.catalog,.form,.pages{padding:21px}.sectionHeading h2{font-size:26px}.editorHeading{align-items:flex-start}.form{grid-template-columns:1fr}.formIntro,.form>label:first-of-type,.form fieldset,.save,.error,.success{grid-column:1}.form fieldset{grid-template-columns:1fr 1fr}.pageInfo{grid-template-columns:80px 54px minmax(100px,1fr)}.pageThumbnail{width:80px;height:66px}.pageInfo button{grid-column:3}.pages li>.danger{align-self:flex-end}}
+@media(max-width:480px){.page{padding:32px 5% 56px}.catalog,.form,.pages{padding:17px}.sectionHeading{align-items:flex-start}.count{font-size:10px}.search button{min-width:auto;padding:10px}.list li{gap:10px}.list li>a{padding:7px}.fileMark{width:31px;height:38px}.fileSummary strong{font-size:17px}.editorHeading{padding:17px}.editorHeading h2{font-size:27px}.form fieldset{gap:10px}.pageInfo{grid-template-columns:64px 48px minmax(0,1fr)}.pageThumbnail{width:64px;height:58px}.pageInfo label{grid-column:3}.pageInfo button{grid-column:3}}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { buildDocumentPayload } from '../services/documentForm'
 import styles from './UploadPages.module.css'
+import DocumentLocations from './DocumentLocations'
 
 const empty = { reference: '', authors: '', subjects: '', year_from: '', year_to: '' }
 
@@ -10,6 +11,7 @@ export default function NewDocumentForm({ onSubmit, submitLabel }) {
   const [fields, setFields] = useState(empty)
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [locationIds, setLocationIds] = useState([])
   const field = key => ({ value: fields[key], onChange: event => setFields({ ...fields, [key]: event.target.value }) })
 
   async function submit(event) {
@@ -19,7 +21,7 @@ export default function NewDocumentForm({ onSubmit, submitLabel }) {
     setError(null)
     setSaving(true)
     try {
-      await onSubmit(payload)
+      await onSubmit({ ...payload, location_ids: locationIds })
     } catch (failure) {
       setError(failure.message)
       setSaving(false)
@@ -42,6 +44,7 @@ export default function NewDocumentForm({ onSubmit, submitLabel }) {
       <label>From<input type="number" min="1" max="9999" inputMode="numeric" {...field('year_from')} /></label>
       <label>To<input type="number" min="1" max="9999" inputMode="numeric" {...field('year_to')} /></label>
     </fieldset>
+    <DocumentLocations selectedIds={locationIds} onChange={setLocationIds} />
     {error && <p className={styles.formError} role="alert">{error}</p>}
     <button className={styles.primary} disabled={saving}>{saving ? 'Creating…' : submitLabel}</button>
   </form>

@@ -12,6 +12,7 @@ function explainCreateFailure(error) {
 }
 
 export const documentsApi = {
+  locations: (_params = {}, options = {}) => request('/locations', options),
   create: (payload, options = {}) => request('/documents', { ...options, method: 'POST', body: payload }).catch(explainCreateFailure),
   filters: (_params = {}, options = {}) => request('/filters', options),
   list: (params = {}, options = {}) => {
@@ -25,6 +26,8 @@ export const documentsApi = {
     ? Promise.reject(noDocument())
     : request(documentPath(id), options),
   update: (id, payload, options = {}) => request(documentPath(id), { ...options, method: 'PATCH', body: payload }),
+  linkLocation: (id, locationId, options = {}) => request(documentPath(id, '/locations'), { ...options, method: 'POST', body: { location_id: locationId } }),
+  unlinkLocation: (id, locationId, options = {}) => request(documentPath(id, `/locations/${encodeURIComponent(locationId)}`), { ...options, method: 'DELETE' }),
   delete: (id, options = {}) => request(documentPath(id), { ...options, method: 'DELETE' }),
   images: (id, options = {}) => id == null || id === ''
     ? Promise.reject(noDocument())
