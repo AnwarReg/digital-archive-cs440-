@@ -24,9 +24,13 @@ export const documentsApi = {
   get: (id, options = {}) => id == null || id === ''
     ? Promise.reject(noDocument())
     : request(documentPath(id), options),
+  update: (id, payload, options = {}) => request(documentPath(id), { ...options, method: 'PATCH', body: payload }),
+  delete: (id, options = {}) => request(documentPath(id), { ...options, method: 'DELETE' }),
   images: (id, options = {}) => id == null || id === ''
     ? Promise.reject(noDocument())
     : request(documentPath(id, '/images'), options),
+  updateImage: (documentId, imageId, payload, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}`), { ...options, method: 'PATCH', body: payload }),
+  deleteImage: (documentId, imageId, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}`), { ...options, method: 'DELETE' }),
   // The document's latest OCR job, or null if it has never had one (the API answers 404).
   ocrJob: (id, options = {}) => request(`/ocr-jobs/${encodeURIComponent(id)}`, options)
     .catch(error => { if (error.status === 404) return null; throw error }),
