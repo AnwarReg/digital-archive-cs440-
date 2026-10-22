@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.services import media
+from app.services import media, ocr_jobs
 from app.models import Document, DocumentImage, OcrJob
 from app.schemas.document_images import DocumentImageUpdate
 
@@ -82,9 +82,23 @@ def upload_image(
     position: int,
     page_label: str | None,
 ) -> DocumentImage:
-    document = db.get(Document, document_id)
-    if document is None or document.deleted_at is not None:
+    # Serialize page changes with OCR publication so an older worker cannot
+    # publish a PDF after this upload invalidates it.
+    document = db.scalar(
+        select(Document)
+        .where(Document.id == document_id, Document.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if document is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    active_job = db.scalar(
+        select(OcrJob.id).where(
+            OcrJob.document_id == document_id,
+            OcrJob.status.in_(ocr_jobs.ACTIVE_STATUSES),
+        ).limit(1)
+    )
+    if active_job is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="OCR is active for this document. Add pages after it finishes.")
 
     stem = Path(file.filename or "upload").stem
 
@@ -100,6 +114,8 @@ def upload_image(
         thumbnail_key=thumbnail_key,
     )
     db.add(image)
+    old_pdf_key = document.ocr_pdf_key
+    document.ocr_pdf_key = None
     try:
         db.commit()
     except IntegrityError as e:
@@ -110,6 +126,9 @@ def upload_image(
         if "uq_document_images_document_filename" in detail:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"A page with filename '{stem}' already exists for this document")
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Conflict inserting image")
+    # Remove the superseded file only after a successful commit; a failed upload
+    # must leave the old PDF available.
+    media.remove_searchable_pdf(old_pdf_key, document_id)
     db.refresh(image)
     return image
 
@@ -160,6 +179,8 @@ def update_image(
         and data.position is not None
         and data.position != image.position
     )
+    old_pdf_key = document.ocr_pdf_key if position_changing else None
+    queue_replacement = False
     if position_changing:
         job_rows = db.scalars(
             select(OcrJob)
@@ -176,10 +197,17 @@ def update_image(
             )
         document.ocr_pdf_key = None
         image.position = data.position
+        # A pending job will read the new order; only a published PDF needs
+        # another job when no OCR is already queued.
+        queue_replacement = bool(old_pdf_key) and not job_rows
     if "page_label" in data.model_fields_set:
         image.page_label = data.page_label
 
     try:
+        if queue_replacement:
+            ocr_jobs.queue_job(db, document_id, db.scalar(
+                select(func.count()).select_from(DocumentImage).where(DocumentImage.document_id == document_id)
+            ))
         db.commit()
     except IntegrityError as e:
         db.rollback()
@@ -187,6 +215,7 @@ def update_image(
         if "uq_document_images_document_position" in detail:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Position {data.position} is already taken for this document")
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Conflict updating image")
+    media.remove_searchable_pdf(old_pdf_key, document_id)
     db.refresh(image)
     return image
 
@@ -223,6 +252,9 @@ def delete_image(db: Session, document_id: int, image_id: int) -> None:
             detail="An OCR job is active for this document. Try again after it finishes.",
         )
 
+    # The old PDF must be hidden immediately; a new job covers only the pages
+    # left after this deletion.
+    old_pdf_key = document.ocr_pdf_key
     keys = (image.original_key, image.image_key, image.thumbnail_key)
     db.delete(image)
     document.ocr_pdf_key = None
@@ -230,8 +262,15 @@ def delete_image(db: Session, document_id: int, image_id: int) -> None:
         job.status = "cancelled"
         job.error = "Page deleted before OCR completed."
         job.finished_at = func.now()
+    db.flush()
+    pages_remaining = db.scalar(
+        select(func.count()).select_from(DocumentImage).where(DocumentImage.document_id == document_id)
+    )
+    if pages_remaining:
+        ocr_jobs.queue_job(db, document_id, pages_remaining)
     db.commit()
 
+    media.remove_searchable_pdf(old_pdf_key, document_id)
     storage_root = media.storage_root()
     for key in keys:
         path = (storage_root / key).resolve()

@@ -181,6 +181,22 @@ def test_delete_soft_deletes_and_hides_document_from_list(client, db_session):
     assert [item["reference"] for item in listed["items"]] == ["KEEP-ME"]
 
 
+def test_delete_document_removes_published_pdf(client, db_session, private_media_root):
+    document = Document(reference="DELETE-PDF")
+    db_session.add(document)
+    db_session.flush()
+    pdf = private_media_root / "ocr" / str(document.id) / "searchable-old.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"%PDF-1.4 old")
+    document.ocr_pdf_key = f"ocr/{document.id}/{pdf.name}"
+    db_session.commit()
+
+    assert client.delete(f"/api/documents/{document.id}").status_code == 204
+    db_session.refresh(document)
+    assert document.ocr_pdf_key is None
+    assert not pdf.exists()
+
+
 def test_delete_cancels_pending_ocr_job(client, db_session):
     document = Document(reference="DELETE-OCR")
     db_session.add(document)

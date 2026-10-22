@@ -1,7 +1,8 @@
 """Private filesystem helpers shared by document and location media."""
 from io import BytesIO
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import BinaryIO
+import logging
 import warnings
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -34,6 +35,28 @@ def derivative_path(key: str) -> Path:
     if Path(key).is_absolute() or not path.is_relative_to(root) or not path.is_file():
         raise MediaError(404, "Image file not found")
     return path
+
+
+def remove_searchable_pdf(key: str | None, document_id: int) -> None:
+    # A database key is untrusted for deletion; only this document's OCR PDF may be removed.
+    if not key or "\\" in key:
+        return
+    relative = PurePosixPath(key)
+    if (relative.is_absolute() or len(relative.parts) != 3 or
+            relative.parts[:2] != ("ocr", str(document_id)) or relative.suffix.lower() != ".pdf"):
+        return
+    try:
+        root = storage_root()
+    except MediaError:
+        logging.getLogger(__name__).warning("Could not clean up OCR PDF: media storage is unavailable")
+        return  # A missing mount must not turn a committed database change into an API failure.
+    path = (root / Path(*relative.parts)).resolve()
+    if path.is_relative_to(root / "ocr" / str(document_id)):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            # The database is committed, so report an orphan for later cleanup.
+            logging.getLogger(__name__).warning("Could not remove superseded OCR PDF %s", path, exc_info=True)
 
 
 def decode_photo(stream: BinaryIO, content_type: str | None) -> Image.Image:

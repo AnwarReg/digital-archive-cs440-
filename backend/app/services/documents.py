@@ -88,10 +88,16 @@ def update_document(
 
 
 def delete_document(db: Session, document_id: int, deleted_by: str) -> bool:
-    document = db.get(Document, document_id)
-    if document is None or document.deleted_at is not None:
+    # Lock the document while soft-deleting it so OCR cannot publish another PDF
+    # between reading its key and committing the deletion.
+    document = db.scalar(select(Document).where(
+        Document.id == document_id, Document.deleted_at.is_(None)
+    ).with_for_update())
+    if document is None:
         return False
 
+    old_pdf_key = document.ocr_pdf_key
+    document.ocr_pdf_key = None
     document.deleted_at = datetime.now(timezone.utc)
     document.updated_by = deleted_by
     db.query(OcrJob).filter(
@@ -106,6 +112,7 @@ def delete_document(db: Session, document_id: int, deleted_by: str) -> bool:
         synchronize_session=False,
     )
     db.commit()
+    media.remove_searchable_pdf(old_pdf_key, document_id)
     return True
 
 

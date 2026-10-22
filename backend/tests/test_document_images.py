@@ -43,6 +43,48 @@ def test_upload_returns_201(client, db_session, document, fake_image):
     assert image.image_key == f"documents/{document.id}/images/DSC_0161.jpg"
 
 
+def test_upload_invalidates_and_removes_old_pdf(client, db_session, document, fake_image, private_media_root):
+    # A newly uploaded page makes the previously published PDF incomplete.
+    pdf = private_media_root / "ocr" / str(document.id) / "searchable-old.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"%PDF-1.4 old")
+    document.ocr_pdf_key = f"ocr/{document.id}/{pdf.name}"
+    db_session.commit()
+
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("new.jpg", fake_image, "image/jpeg")},
+        data={"position": "1"},
+    )
+
+    assert response.status_code == 201
+    db_session.refresh(document)
+    assert document.ocr_pdf_key is None
+    assert not pdf.exists()
+    assert client.get(f"/api/documents/{document.id}/searchable-pdf").status_code == 404
+
+
+def test_failed_upload_keeps_old_pdf(client, db_session, document, fake_image, private_media_root):
+    _upload(client, document, fake_image)
+    pdf = private_media_root / "ocr" / str(document.id) / "searchable-old.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"%PDF-1.4 old")
+    document.ocr_pdf_key = f"ocr/{document.id}/{pdf.name}"
+    db_session.commit()
+
+    fake_image.seek(0)
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("duplicate.jpg", fake_image, "image/jpeg")},
+        data={"position": "1"},
+    )
+
+    assert response.status_code == 409
+    db_session.refresh(document)
+    assert document.ocr_pdf_key == f"ocr/{document.id}/{pdf.name}"
+    assert pdf.exists()
+
+
 def test_upload_with_page_label(client, document, fake_image):
     res = client.post(
         f"/api/documents/{document.id}/images",
@@ -267,14 +309,41 @@ def test_delete_image_no_longer_in_list(client, document, fake_image):
 
 
 def test_delete_nulls_ocr_pdf_key(client, document, fake_image, db_session):
+    image_id = _upload(client, document, fake_image)
     document.ocr_pdf_key = "documents/1/scan.pdf"
     db_session.commit()
-
-    image_id = _upload(client, document, fake_image)
     client.delete(f"/api/documents/{document.id}/images/{image_id}")
 
     db_session.refresh(document)
     assert document.ocr_pdf_key is None
+
+
+def test_delete_page_requeues_remaining_pages_and_removes_pdf(client, document, fake_image, db_session, private_media_root):
+    first_id = _upload(client, document, fake_image, position=1)
+    _upload(client, document, fake_image, position=2)
+    pdf = private_media_root / "ocr" / str(document.id) / "searchable-old.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"%PDF-1.4 old")
+    document.ocr_pdf_key = f"ocr/{document.id}/{pdf.name}"
+    db_session.commit()
+
+    response = client.delete(f"/api/documents/{document.id}/images/{first_id}")
+
+    assert response.status_code == 204
+    db_session.refresh(document)
+    assert document.ocr_pdf_key is None
+    assert not pdf.exists()
+    jobs = db_session.query(OcrJob).filter_by(document_id=document.id).all()
+    assert len(jobs) == 1
+    assert jobs[0].status == "pending"
+    assert jobs[0].pages_total == 1
+
+
+def test_delete_last_page_does_not_queue_ocr(client, document, fake_image, db_session):
+    image_id = _upload(client, document, fake_image)
+
+    assert client.delete(f"/api/documents/{document.id}/images/{image_id}").status_code == 204
+    assert db_session.query(OcrJob).filter_by(document_id=document.id).count() == 0
 
 
 def test_delete_missing_image_returns_404(client, document):
@@ -306,6 +375,33 @@ def test_delete_cancels_pending_ocr_job(client, document, fake_image, db_session
     assert job.status == "cancelled"
 
 
+def test_delete_replaces_pending_job_for_remaining_pages(client, document, fake_image, db_session):
+    first_id = _upload(client, document, fake_image, position=1)
+    _upload(client, document, fake_image, position=2)
+    old_job = _add_ocr_job(db_session, document, status="pending")
+
+    assert client.delete(f"/api/documents/{document.id}/images/{first_id}").status_code == 204
+    db_session.refresh(old_job)
+    assert old_job.status == "cancelled"
+    jobs = db_session.query(OcrJob).filter_by(document_id=document.id).order_by(OcrJob.id).all()
+    assert len(jobs) == 2
+    assert jobs[-1].status == "pending"
+    assert jobs[-1].pages_total == 1
+
+
+def test_upload_waits_for_active_ocr(client, document, fake_image, db_session):
+    # A worker already processing a document could otherwise publish a PDF
+    # that excludes the new page after the upload clears the old key.
+    _add_ocr_job(db_session, document, status="processing")
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("late.jpg", fake_image, "image/jpeg")},
+        data={"position": "1"},
+    )
+    assert response.status_code == 409
+    assert client.get(f"/api/documents/{document.id}/images").json() == []
+
+
 def test_patch_position_with_processing_job_returns_409(client, document, fake_image, db_session):
     image_id = _upload(client, document, fake_image, position=1)
     _add_ocr_job(db_session, document, status="processing")
@@ -322,12 +418,15 @@ def test_patch_position_preserves_pending_ocr_job(client, document, fake_image, 
 
 
 def test_patch_position_nulls_ocr_pdf_key(client, document, fake_image, db_session):
-    document.ocr_pdf_key = "ocr/1/searchable-1.pdf"
-    db_session.commit()
     image_id = _upload(client, document, fake_image, position=1)
+    document.ocr_pdf_key = f"ocr/{document.id}/searchable-1.pdf"
+    db_session.commit()
     client.patch(f"/api/documents/{document.id}/images/{image_id}", json={"position": 2})
     db_session.refresh(document)
     assert document.ocr_pdf_key is None
+    jobs = db_session.query(OcrJob).filter_by(document_id=document.id).all()
+    assert len(jobs) == 1
+    assert jobs[0].status == "pending"
 
 
 def test_patch_same_position_does_not_cancel_ocr(client, document, fake_image, db_session):
