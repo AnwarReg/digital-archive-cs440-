@@ -5,7 +5,9 @@ COPY package*.json ./
 RUN npm ci
 COPY . .
 ARG VITE_CLERK_PUBLISHABLE_KEY
+ARG VITE_LOCAL_AUTH_BYPASS=false
 ENV VITE_CLERK_PUBLISHABLE_KEY=$VITE_CLERK_PUBLISHABLE_KEY
+ENV VITE_LOCAL_AUTH_BYPASS=$VITE_LOCAL_AUTH_BYPASS
 RUN test -n "$VITE_CLERK_PUBLISHABLE_KEY" && npm run build
 
 # Nginx is both the frontend server and the only public container.

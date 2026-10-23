@@ -20,6 +20,8 @@ services:
       CLERK_ISSUER: ${CLERK_ISSUER:?Set CLERK_ISSUER}
       CLERK_AUTHORIZED_PARTIES: ${CLERK_AUTHORIZED_PARTIES:?Set CLERK_AUTHORIZED_PARTIES}
       ARCHIVE_ALLOWED_EMAILS: ${ARCHIVE_ALLOWED_EMAILS:?Set ARCHIVE_ALLOWED_EMAILS}
+      # Defaults to false for every deployed environment. Set only for isolated local testing.
+      LOCAL_AUTH_BYPASS: ${LOCAL_AUTH_BYPASS:-false}
       ARCHIVE_MEDIA_ROOT: /archive-media
       STORAGE_PATH: /archive-media
     volumes:
