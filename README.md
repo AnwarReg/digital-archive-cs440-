@@ -105,6 +105,21 @@ npm run dev                      # http://localhost:5173
 
 The home page shows "Backend status: ok" when everything is connected.
 
+### Running locally without Clerk
+
+For isolated local testing only, add these two settings and restart both servers:
+
+```dotenv
+# backend/.env
+LOCAL_AUTH_BYPASS=true
+
+# frontend/.env
+VITE_LOCAL_AUTH_BYPASS=true
+```
+
+The backend identifies every request as `local-dev@localhost` while this is enabled.
+Do not use either setting in a shared, staging, or production environment.
+
 ## Daily workflow
 
 ```bash

@@ -11,6 +11,9 @@ class Settings(BaseSettings):
     clerk_issuer: str = ""
     clerk_authorized_parties: str = "http://localhost:5173"
     archive_allowed_emails: str = ""
+    # Local-only escape hatch for working without a Clerk development instance.
+    # This must remain false in every shared or deployed environment.
+    local_auth_bypass: bool = False
     storage_path: str = ""
 
 

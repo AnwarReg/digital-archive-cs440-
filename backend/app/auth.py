@@ -34,6 +34,10 @@ def jwks_client(issuer: str) -> jwt.PyJWKClient:
 def require_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> ArchiveUser:
+    # Deliberately opt-in for local development.  The frontend has a matching
+    # VITE_LOCAL_AUTH_BYPASS switch so it does not attempt a Clerk sign-in.
+    if settings.local_auth_bypass:
+        return ArchiveUser(user_id="local-development", email="local-dev@localhost")
     # Reject missing credentials before contacting Clerk or the database.
     if credentials is None:
         raise HTTPException(401, "Sign in required", headers={"WWW-Authenticate": "Bearer"})

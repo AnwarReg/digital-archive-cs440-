@@ -17,6 +17,7 @@ from app.main import app
 def auth_client(monkeypatch):
     # Replace only key retrieval; signature and all claim checks still run.
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(settings, "local_auth_bypass", False)
     monkeypatch.setattr(settings, "clerk_issuer", "https://clerk.example.test")
     monkeypatch.setattr(settings, "clerk_authorized_parties", "http://localhost:5173")
     monkeypatch.setattr(settings, "archive_allowed_emails", "approved@example.test")
@@ -88,6 +89,14 @@ def test_empty_allowlist_denies_read_and_write(auth_client, monkeypatch):
 def test_health_stays_public(auth_client):
     client, _ = auth_client
     assert client.get("/api/health").status_code == 200
+
+
+def test_local_auth_bypass_allows_requests_without_a_token(auth_client, monkeypatch):
+    client, _ = auth_client
+    monkeypatch.setattr(settings, "local_auth_bypass", True)
+    response = client.get("/api/auth/me")
+    assert response.status_code == 200
+    assert response.json() == {"email": "local-dev@localhost"}
 
 
 @pytest.mark.parametrize("method,path", [("get", "/api/locations"), ("post", "/api/locations"), ("get", "/api/locations/1"), ("post", "/api/locations/1/images"), ("get", "/api/locations/1/images/1/file")])
