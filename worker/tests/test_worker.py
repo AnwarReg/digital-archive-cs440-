@@ -33,6 +33,8 @@ class _Connection:
     def execute(self, sql, params=None):
         if sql.lstrip().startswith("SELECT id, image_key"):
             return _Result([{"id": 11, "image_key": self.image_key}])
+        if sql.lstrip().startswith("SELECT count(*) AS page_count FROM document_images"):
+            return _Result([{"page_count": 1}])
         if sql.lstrip().startswith("SELECT deleted_at FROM documents"):
             deleted_at = object() if self.document_deleted else None
             return _Result([{"deleted_at": deleted_at}])
@@ -118,7 +120,7 @@ def test_processing_job_for_deleted_document_is_cancelled_before_ocr(tmp_path, m
 def test_claim_uses_locked_pending_row():
     connection = _Connection("unused")
     assert worker._claim_job(connection) is None
-    assert "FOR UPDATE SKIP LOCKED" in connection.writes[0][0]
+    assert "FOR UPDATE OF job, document SKIP LOCKED" in connection.writes[0][0]
     assert "status = 'pending'" in connection.writes[0][0]
     assert "document.deleted_at IS NULL" in connection.writes[0][0]
 

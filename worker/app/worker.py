@@ -159,9 +159,9 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
                     f"Document {job['document_id']} was deleted before OCR completed"
                 )
             current_pages = conn.execute(
-                "SELECT count(*) FROM document_images WHERE document_id = %s",
+                "SELECT count(*) AS page_count FROM document_images WHERE document_id = %s",
                 (job["document_id"],),
-            ).fetchone()[0]
+            ).fetchone()["page_count"]
             if current_pages == job["pages_total"]:
                 conn.execute(
                     "UPDATE documents SET ocr_pdf_key = %s, updated_at = now() WHERE id = %s AND deleted_at IS NULL",
