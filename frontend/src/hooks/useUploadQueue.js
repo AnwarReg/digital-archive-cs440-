@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { documentsApi } from '../services/documentsApi'
 import { completeUpload, uploadPage } from '../services/uploadApi'
-import { acceptFiles, canPreview, createRunLock, describeActiveJob, isActiveJob, moveItem, pageStem, planUploads, runPool, sortByName } from '../services/uploadQueue'
+import { acceptFiles, canPreview, createRunLock, moveItem, pageStem, planUploads, runPool, sortByName } from '../services/uploadQueue'
 
 function reducer(items, action) {
   switch (action.type) {
@@ -99,9 +99,9 @@ export function useUploadQueue({ onSettled } = {}) {
       }
     }, { signal })
     if (signal.aborted) return
-    onSettled?.()
     // OCR is queued only when this session stored new images and nothing is left failing.
     if (failures === 0 && uploadedCount.current > 0) await finish(documentId)
+    onSettled?.()
   }
 
   // Lock the tray in the same click that starts a run, and create the run's controller before
@@ -125,13 +125,8 @@ export function useUploadQueue({ onSettled } = {}) {
   // The caller has claimed the lock; it is released here once the run (including OCR queuing) ends.
   async function plan(documentId, list, signal, keep) {
     try {
-      const [stored, job] = await Promise.all([
-        documentsApi.images(documentId, { signal }),
-        documentsApi.ocrJob(documentId, { signal }),
-      ])
+      const stored = await documentsApi.images(documentId, { signal })
       if (signal.aborted) return
-      // Checked again here because a job can start after the page was loaded.
-      if (isActiveJob(job)) throw new Error(describeActiveJob(job))
       const planned = planUploads(list.map(item => item.file), stored, { keep })
       dispatch({ type: 'merge', items: planned })
       const files = new Map(list.map(item => [item.key, item.file]))

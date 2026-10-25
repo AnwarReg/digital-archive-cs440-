@@ -180,7 +180,7 @@ function ExistingDocument({ id }) {
           <p>{describeActiveJob(jobRequest.data)}</p>
           <button onClick={jobRequest.retry}>Check again</button>
         </div>}
-        {ready > 0 && queue.editable && <button className={styles.primary} disabled={activeJob} onClick={() => queue.upload(id)}>Upload {plural(ready, 'image')}</button>}
+        {ready > 0 && queue.editable && <button className={styles.primary} onClick={() => queue.upload(id)}>Upload {plural(ready, 'image')}</button>}
         <UploadOutcome queue={queue} documentId={id}>
           <p className={styles.nextSteps}>
             <a className={styles.primaryLink} href={documentHash(id)}>View document →</a>

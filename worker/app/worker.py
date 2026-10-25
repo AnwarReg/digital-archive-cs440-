@@ -44,7 +44,8 @@ def _media_file(root: Path, key: str) -> Path:
 
 
 def _claim_job(conn: psycopg.Connection) -> dict | None:
-    # A locked row can only be claimed by one worker, even if we scale later.
+    # Lock both job and document. This prevents two workers from starting two OCR
+    # runs for the same document while still allowing unrelated documents to run.
     with conn.transaction():
         return conn.execute(
             """
@@ -54,8 +55,13 @@ def _claim_job(conn: psycopg.Connection) -> dict | None:
                 WHERE job.status = 'pending'
                   AND document.deleted_at IS NULL
                   AND (job.started_at IS NULL OR job.started_at <= now() - interval '30 seconds')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM ocr_jobs AS active
+                      WHERE active.document_id = job.document_id
+                        AND active.status = 'processing'
+                  )
                 ORDER BY job.created_at, job.id
-                FOR UPDATE SKIP LOCKED
+                FOR UPDATE OF job, document SKIP LOCKED
                 LIMIT 1
             )
             UPDATE ocr_jobs AS job
@@ -105,8 +111,9 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
     if job["engine"].lower() != "gemini":
         raise ValueError(f"Unsupported OCR engine: {job['engine']}")
     rows = conn.execute(
-        "SELECT id, image_key FROM document_images WHERE document_id = %s ORDER BY position, id",
-        (job["document_id"],),
+        """SELECT id, image_key FROM document_images
+           WHERE document_id = %s ORDER BY position, id LIMIT %s""",
+        (job["document_id"], job["pages_total"]),
     ).fetchall()
     if not rows or len(rows) != job["pages_total"]:
         raise ValueError("OCR job page count does not match uploaded images")
@@ -151,10 +158,22 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
                 raise DocumentDeletedError(
                     f"Document {job['document_id']} was deleted before OCR completed"
                 )
-            conn.execute(
-                "UPDATE documents SET ocr_pdf_key = %s, updated_at = now() WHERE id = %s AND deleted_at IS NULL",
-                (pdf_key, job["document_id"]),
-            )
+            current_pages = conn.execute(
+                "SELECT count(*) FROM document_images WHERE document_id = %s",
+                (job["document_id"],),
+            ).fetchone()[0]
+            if current_pages == job["pages_total"]:
+                conn.execute(
+                    "UPDATE documents SET ocr_pdf_key = %s, updated_at = now() WHERE id = %s AND deleted_at IS NULL",
+                    (pdf_key, job["document_id"]),
+                )
+            else:
+                # A page was added after this run took its snapshot. Keep the PDF
+                # unavailable until the queued follow-up has processed every page.
+                conn.execute(
+                    "UPDATE documents SET ocr_pdf_key = NULL, updated_at = now() WHERE id = %s AND deleted_at IS NULL",
+                    (job["document_id"],),
+                )
             conn.execute(
                 "UPDATE ocr_jobs SET status = 'done', finished_at = now(), error = NULL WHERE id = %s AND status = 'processing'",
                 (job["id"],),

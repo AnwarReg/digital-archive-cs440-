@@ -59,6 +59,22 @@ def upload_image(
 
     original_key, image_key, thumbnail_key = _process_and_save(file, document_id, stem)
 
+    # Serialize the row insert with OCR job claims/completion. The lock is taken
+    # only after image conversion, so parallel page uploads can still prepare files.
+    document = db.scalar(
+        select(Document)
+        .where(Document.id == document_id, Document.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if document is None:
+        for key in (original_key, image_key, thumbnail_key):
+            try:
+                media.derivative_path(key).unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    document.ocr_pdf_key = None
+
     image = DocumentImage(
         document_id=document_id,
         filename=stem,

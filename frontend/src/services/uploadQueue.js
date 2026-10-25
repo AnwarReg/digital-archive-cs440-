@@ -86,12 +86,12 @@ export function planUploads(files, existing = [], { keep } = {}) {
   })
 }
 
-// While a document's OCR job is pending or processing, new images would not be part of it: the
-// worker checks the page count it was given, and complete-upload returns the active job.
+// OCR progress is per document. New pages are allowed during a run and completion
+// queues a follow-up job if the active run already took its page-count snapshot.
 export const isActiveJob = job => Boolean(job && ['pending', 'processing'].includes(job.status))
 export function describeActiveJob(job) {
   const progress = job.status === 'processing' && job.pages_total ? ` (${job.pages_done} of ${job.pages_total} pages done)` : ''
-  return `Text recognition is ${job.status === 'processing' ? 'running' : 'queued'} for this document${progress}. Add images after it finishes, so they are included.`
+  return `Text recognition is ${job.status === 'processing' ? 'running' : 'queued'} for this document${progress}. You can add pages now; they will be included in the queued OCR work.`
 }
 
 // Run `worker` over `items` with at most `limit` in flight. Workers handle their own errors;
