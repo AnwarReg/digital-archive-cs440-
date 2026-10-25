@@ -1,18 +1,20 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Document, DocumentLocation, Location, LocationImage
-from app.schemas.location import LocationCreate, LocationDetail, LocationDocumentRead, LocationImageRead, LocationRead
+from app.schemas.location import LocationCreate, LocationDetail, LocationDocumentRead, LocationImageRead, LocationPatch, LocationRead
 
 
 class DuplicateLocationName(Exception):
     pass
 
 
-def create_location(db: Session, payload: LocationCreate) -> Location:
-    location = Location(**payload.model_dump())
-    db.add(location)
+class LocationNotFound(Exception):
+    pass
+
+
+def _commit_location(db: Session) -> None:
     try:
         db.commit()
     except IntegrityError as exc:
@@ -24,8 +26,45 @@ def create_location(db: Session, payload: LocationCreate) -> Location:
         ):
             raise DuplicateLocationName from exc
         raise
+
+
+def create_location(db: Session, payload: LocationCreate) -> Location:
+    location = Location(**payload.model_dump())
+    db.add(location)
+    _commit_location(db)
     db.refresh(location)
     return location
+
+
+def _lock_location(db: Session, location_id: int) -> Location:
+    # Only the location is locked: no document writes or reversed parent lock order.
+    location = db.scalar(select(Location).where(
+        Location.id == location_id, Location.deleted_at.is_(None)
+    ).with_for_update().execution_options(populate_existing=True))
+    if location is None:
+        raise LocationNotFound
+    return location
+
+
+def update_location(db: Session, location_id: int, payload: LocationPatch) -> LocationDetail:
+    location = _lock_location(db, location_id)
+    changes = payload.model_dump(exclude_unset=True)
+    for field, value in changes.items():
+        setattr(location, field, value)
+    if changes:
+        location.updated_at = func.clock_timestamp()
+    _commit_location(db)
+    response = get_location(db, location_id)
+    if response is None:
+        raise LocationNotFound
+    return response
+
+
+def delete_location(db: Session, location_id: int) -> None:
+    location = _lock_location(db, location_id)
+    location.deleted_at = func.clock_timestamp()
+    location.updated_at = func.clock_timestamp()
+    _commit_location(db)
 
 
 def list_locations(db: Session, has_coordinates: bool = False) -> list[LocationRead]:
