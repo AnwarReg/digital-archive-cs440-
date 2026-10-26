@@ -30,7 +30,7 @@ function usePhotoSources(sources) {
 export default function PlaceFlowHero({ places, onBrowse }) {
   const [paused, setPaused] = useState(false)
   const photos = places.filter(place => place.thumbnail?.startsWith('/api/')).slice(0, 8).map(place => ({
-    ...place, source: place.thumbnail.replace(/([?&])variant=thumbnail(?=&|$)/, '$1variant=full'),
+    ...place, source: place.thumbnail,
   }))
   const sources = usePhotoSources([...new Set(photos.map(photo => photo.source))])
   // A complete strip must be wider than the viewport, even with only one place.

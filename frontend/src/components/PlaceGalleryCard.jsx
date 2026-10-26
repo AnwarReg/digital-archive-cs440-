@@ -11,9 +11,8 @@ export default function PlaceGalleryCard({ place, featured = false }) {
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
   const onError = useCallback(() => setFailed(true), [])
-  // The list's thumbnail identifies the first ordered photo. Use its full web
-  // derivative for a large cover; originals and private storage keys stay private.
-  const cover = place.thumbnail?.replace(/([?&])variant=thumbnail(?=&|$)/, '$1variant=full')
+  // Cards use the API thumbnail; detail viewers request full web derivatives.
+  const cover = place.thumbnail
   useEffect(() => {
     if (visible || !cover) return
     const observer = new IntersectionObserver(entries => {

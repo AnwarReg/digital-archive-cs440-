@@ -33,7 +33,7 @@ export function buildHomeChapters(documents = [], places = [], limit = 8) {
       description: document.summary || 'Open this writing to read its scanned pages and available transcription.',
       facts: [['Dates', years(document)], ['Subjects', document.subjects?.join(' · ')], ['Places', document.locations?.join(' · ')]].filter(([, value]) => value),
       href: `#${new URLSearchParams({ view: 'document', id: document.id })}`,
-      covers: documentCoverCandidates(document, places),
+      covers: documentCoverCandidates(document, places, { fullSize: true }),
     })
     const linked = places.find(place => document.locations?.includes(place.name) && !seen.has(`place:${place.id}`))
     if (linked) addPlace(linked)

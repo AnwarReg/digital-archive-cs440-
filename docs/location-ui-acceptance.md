@@ -1,11 +1,12 @@
 # Location UI acceptance review
 
-PR #93 depends on API PR #82. Merge #82 first, then retarget #93 to `main`.
+API PR #82 has merged. PR #93 targets `main`.
 
 ## #67 — Edit and delete locations
 
 - The location page opens a form populated with name, kind, region, modern name, description, latitude and longitude. A successful save replaces the detail data immediately.
 - Duplicate-name (409) and invalid-input (422) responses display place-specific messages. The form keeps the draft on both failures, allowing correction and retry.
+- Deletion retains the database record, photos, and document associations through `deleted_at`, consistent with the master design. Deleted names remain reserved. The compatibility migration is a no-op and does not purge old records. Any database that applied the earlier destructive revision needs a backup to recover previously purged data.
 - Deletion opens a confirmation dialog. Cancel makes no deletion request; confirmation sends DELETE and returns to the places list.
 - API tests verify that deleted places disappear from location lists, coordinate-filtered lists, document details, document browsing, search and filter options. Direct detail and image requests return 404.
 - Limitation: the Map page remains a placeholder in this project. The coordinate-filtered API excludes deleted places, but there is no rendered map to exercise. This review does not claim completion of a map UI.
@@ -32,3 +33,7 @@ PR #93 depends on API PR #82. Merge #82 first, then retarget #93 to `main`.
 - `npm run lint` and `npm run build`: pass.
 - Backend location, photo and document-link suites: 114 passing tests using the isolated test database.
 - React DOM tests run in jsdom with mocked API responses and multipart transport. They complement the backend tests; they do not constitute a signed-in, real-browser end-to-end check.
+
+## Preview media
+
+Browse document cards, place cards, and the flowing photo strip use protected API thumbnails. The large homepage showcase and detail viewers request full web derivatives.

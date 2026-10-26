@@ -8,8 +8,8 @@ test('document cover prioritizes its scan before photographs of linked places', 
     { name: 'Unrelated', thumbnail: '/api/locations/5/images/6/file?variant=thumbnail' },
   ])
   assert.deepEqual(covers.map(cover => [cover.kind, cover.src]), [
-    ['scan', '/api/documents/1/images/2/file?variant=full'],
-    ['place', '/api/locations/3/images/4/file?variant=full'],
+    ['scan', '/api/documents/1/images/2/file?variant=thumbnail'],
+    ['place', '/api/locations/3/images/4/file?variant=thumbnail'],
   ])
 })
 
@@ -26,4 +26,12 @@ test('missing scans and missing or unrelated place photos produce no invented pr
   assert.deepEqual(documentCoverCandidates({ reference: 'T 70/32', locations: ['Missing photo'] }, [
     { name: 'Missing photo', thumbnail: null }, { name: 'Unrelated', thumbnail: '/api/locations/1/images/1/file?variant=thumbnail' },
   ]), [])
+})
+
+
+test('large homepage viewer explicitly requests full web images', () => {
+  const covers = documentCoverCandidates({ reference: 'T 70/30', thumbnail_url: '/scan?variant=thumbnail', locations: ['Coast'] }, [
+    { name: 'Coast', thumbnail: '/place?variant=thumbnail' },
+  ], { fullSize: true })
+  assert.deepEqual(covers.map(cover => cover.src), ['/scan?variant=full', '/place?variant=full'])
 })

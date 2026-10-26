@@ -3,7 +3,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Document, DocumentLocation, Location, LocationImage
-from app.services import media
 from app.schemas.location import LocationCreate, LocationDetail, LocationDocumentRead, LocationImageRead, LocationPatch, LocationRead
 
 
@@ -63,16 +62,9 @@ def update_location(db: Session, location_id: int, payload: LocationPatch) -> Lo
 
 def delete_location(db: Session, location_id: int) -> None:
     location = _lock_location(db, location_id)
-    images = list(db.scalars(select(LocationImage).where(LocationImage.location_id == location_id)))
-    keys = [key for image in images for key in (image.image_key, image.thumbnail_key)]
-    # Foreign-key cascades remove associations and photo rows, never documents.
-    db.delete(location)
+    location.deleted_at = func.clock_timestamp()
+    location.updated_at = func.clock_timestamp()
     _commit_location(db)
-    for key in keys:
-        try:
-            media.derivative_path(key).unlink(missing_ok=True)
-        except (media.MediaError, OSError):
-            pass  # File cleanup must not undo a committed deletion.
 
 
 def list_locations(db: Session, has_coordinates: bool = False) -> list[LocationRead]:
