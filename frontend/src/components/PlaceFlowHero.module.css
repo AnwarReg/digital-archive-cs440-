@@ -10,13 +10,15 @@
 .strip>li{flex:none;width:clamp(200px,22vw,290px)}
 .strip>li:nth-child(even){transform:translateY(10px)}
 .photo{margin:0;padding:7px;border:1px solid var(--stone);background:var(--white)}
+.placeLink{display:block;text-decoration:none}
+.placeLink:hover .photo,.placeLink:focus-visible .photo{border-color:var(--red)}
 .imageFrame{position:relative;height:clamp(160px,18vw,235px);background:var(--beige);overflow:hidden}
 .imageFrame img{position:relative;z-index:1;width:100%;height:100%;object-fit:cover}
 .imageFallback{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--serif);font-size:20px;color:var(--muted);text-align:center;padding:18px}
 .photo figcaption{height:64px;display:flex;justify-content:center;flex-direction:column;gap:4px;padding:10px 9px 4px;overflow:hidden}
 .photo figcaption>span{font-size:8px;font-weight:600;letter-spacing:1.3px;text-transform:uppercase;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .photo strong{font-family:var(--serif);font-size:23px;font-weight:500;color:var(--red);line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.viewport:hover .track,.viewport[data-paused=true] .track{animation-play-state:paused}
+.viewport:hover .track,.viewport:focus-within .track,.viewport[data-paused=true] .track{animation-play-state:paused}
 .actions{display:flex;align-items:center;justify-content:center;gap:18px}
 .primary{background:var(--red);color:var(--white);border-color:var(--red);padding:13px 24px;font-size:12px}.primary>span{margin-left:16px}
 .primary:hover:not(:disabled){background:var(--red-dark);border-color:var(--red-dark)}

@@ -45,6 +45,9 @@ export default function PlaceFlowHero({ places, onBrowse, onAdd }) {
       <div className={styles.track}>
         {[0, 1].map(copy => <ul className={styles.strip} key={copy} aria-hidden={copy === 1 ? true : undefined} aria-label={copy === 0 ? 'Photographs of archive places' : undefined}>
           {strip.map((place, index) => <li key={`${place.id}-${index}`} aria-hidden={index >= photos.length ? true : undefined}>
+            <a className={styles.placeLink} href={`#${new URLSearchParams({ view: 'location', id: place.id })}`}
+              tabIndex={copy === 0 && index < photos.length ? undefined : -1}
+              aria-label={`Explore ${place.name}`}>
             <figure className={styles.photo}>
               <div className={styles.imageFrame}>
                 {sources[place.source] ? <img src={sources[place.source]} alt={copy === 0 && index < photos.length ? `Photograph of ${place.name}` : ''} decoding="async" onError={event => { event.currentTarget.style.display = 'none' }} /> : null}
@@ -52,6 +55,7 @@ export default function PlaceFlowHero({ places, onBrowse, onAdd }) {
               </div>
               <figcaption><span>{place.region || 'Place in the archive'}</span><strong>{place.name}</strong></figcaption>
             </figure>
+            </a>
           </li>)}
         </ul>)}
       </div>
