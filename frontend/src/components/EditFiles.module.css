@@ -44,7 +44,8 @@
 .form>label{gap:8px;color:var(--ink)}
 .form>label:first-of-type{grid-column:1/-1}
 .form>label input,.pageInfo input{width:100%;height:44px;background:#fffdf7}
-.form>label input:focus,.pageInfo input:focus{border-color:var(--gold)}
+.form>label textarea{width:100%;padding:11px 15px;border:1px solid var(--stone);background:#fffdf7;color:var(--ink);font:inherit;font-size:14px;font-weight:400;resize:vertical}
+.form>label input:focus,.form>label textarea:focus,.pageInfo input:focus{border-color:var(--gold)}
 .form fieldset{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:18px;padding-top:2px}
 .form fieldset legend{margin-bottom:9px;color:var(--ink)}
 .save{grid-column:1/-1;justify-self:start;padding:12px 22px;font-size:11px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase}
@@ -55,12 +56,23 @@
 .pages .sectionHeading h2{font-size:28px}
 .pages li{padding:15px 0;border-bottom-color:rgba(207,195,168,.65)}
 .pageInfo{grid-template-columns:92px 62px minmax(160px,1fr) auto;align-items:center;gap:14px}
-.pageThumbnail{display:block;width:92px;height:72px;object-fit:contain;background:#28251f;border:1px solid var(--gold-soft)}
+/* The slot keeps its size while the thumbnail loads or if it fails, so the row's columns never shift. */
+.thumbSlot{display:grid;place-items:center;width:92px;height:72px;overflow:hidden;background:#28251f;border:1px solid var(--gold-soft)}
+.thumbSlot:empty::after{content:"No preview";font-size:10px;letter-spacing:.4px;color:#cdbf9f}
+.pageThumbnail{display:block;width:100%;height:100%;object-fit:contain}
 .pageNumber{display:grid;place-items:center;min-height:42px;padding:6px 8px;border:1px solid var(--gold-soft);background:rgba(231,221,196,.38);font-family:var(--serif);font-size:17px;color:var(--red)}
 .pageInfo label{font-size:11px;letter-spacing:.3px;color:var(--muted)}
 .pageInfo button{white-space:nowrap}
 .pages li>.danger{flex:none}
 .pages>button.save{margin-top:16px}
 .srOnly{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-@media(max-width:720px){.catalog,.form,.pages{padding:21px}.sectionHeading h2{font-size:26px}.editorHeading{align-items:flex-start}.form{grid-template-columns:1fr}.formIntro,.form>label:first-of-type,.form fieldset,.save,.error,.success{grid-column:1}.form fieldset{grid-template-columns:1fr 1fr}.pageInfo{grid-template-columns:80px 54px minmax(100px,1fr)}.pageThumbnail{width:80px;height:66px}.pageInfo button{grid-column:3}.pages li>.danger{align-self:flex-end}}
-@media(max-width:480px){.page{padding:32px 5% 56px}.catalog,.form,.pages{padding:17px}.sectionHeading{align-items:flex-start}.count{font-size:10px}.search button{min-width:auto;padding:10px}.list li{gap:10px}.list li>a{padding:7px}.fileMark{width:31px;height:38px}.fileSummary strong{font-size:17px}.editorHeading{padding:17px}.editorHeading h2{font-size:27px}.form fieldset{gap:10px}.pageInfo{grid-template-columns:64px 48px minmax(0,1fr)}.pageThumbnail{width:64px;height:58px}.pageInfo label{grid-column:3}.pageInfo button{grid-column:3}}
+@media(max-width:720px){.catalog,.form,.pages{padding:21px}.sectionHeading h2{font-size:26px}.editorHeading{align-items:flex-start}.form{grid-template-columns:1fr}.formIntro,.form>label:first-of-type,.form fieldset,.save,.error,.success{grid-column:1}.form fieldset{grid-template-columns:1fr 1fr}.pageInfo{grid-template-columns:80px 54px minmax(100px,1fr)}.thumbSlot{width:80px;height:66px}.pageInfo button{grid-column:3}.pages li>.danger{align-self:flex-end}}
+@media(max-width:480px){.page{padding:32px 5% 56px}.catalog,.form,.pages{padding:17px}.sectionHeading{align-items:flex-start}.count{font-size:10px}.search button{min-width:auto;padding:10px}.list li{gap:10px}.list li>a{padding:7px}.fileMark{width:31px;height:38px}.fileSummary strong{font-size:17px}.editorHeading{padding:17px}.editorHeading h2{font-size:27px}.form fieldset{gap:10px}.pageInfo{grid-template-columns:64px 48px minmax(0,1fr)}.thumbSlot{width:64px;height:58px}.pageInfo label{grid-column:3}.pageInfo button{grid-column:3}}
+
+/* Page rows: the label is visually hidden (placeholder instead), so number, input and both buttons
+   share one 44px line, centred on the thumbnail. */
+.pageInfo{align-items:center}
+.pageInfo .pageNumber,.pageInfo input,.pageInfo button,.pages li>.danger{box-sizing:border-box;height:44px;min-height:44px}
+.pageInfo button,.pages li>.danger{display:inline-flex;align-items:center;justify-content:center;padding:0 16px}
+.pageInfo input{font-size:14px;font-weight:400;letter-spacing:0}
+.pageInfo input::placeholder{color:#9c8f7a;font-style:italic}
