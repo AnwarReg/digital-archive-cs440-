@@ -22,7 +22,6 @@
 .actions{display:flex;align-items:center;justify-content:center;gap:18px}
 .primary{background:var(--red);color:var(--white);border-color:var(--red);padding:13px 24px;font-size:12px}.primary>span{margin-left:16px}
 .primary:hover:not(:disabled){background:var(--red-dark);border-color:var(--red-dark)}
-.add{background:transparent;border-color:transparent;color:var(--red);text-decoration:underline;text-underline-offset:4px;font-size:12px}
 .footer{display:flex;justify-content:space-between;align-items:center;gap:16px;color:var(--muted);margin-top:4px}
 .footer p{font-size:11px;margin:0}.footer p>span{margin-left:10px}
 .pause{display:inline-flex;align-items:center;gap:8px;background:transparent;border:1px solid var(--stone);padding:7px 10px;font-size:10px;color:var(--muted);white-space:nowrap}

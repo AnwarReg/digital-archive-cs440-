@@ -68,3 +68,7 @@
 
 .collectionStart{padding-top:44px;margin-top:26px;border-top:1px solid var(--gold-soft);scroll-margin-top:24px}
 .collectionStart:focus{outline:none}
+
+.actions .deletePlace{margin-left:auto;color:var(--red);border-color:var(--red);background:transparent}
+.actions .deletePlace:hover:not(:disabled){background:var(--red);color:var(--white)}
+@media(max-width:600px){.actions .deletePlace{margin-left:0}}

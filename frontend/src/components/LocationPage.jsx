@@ -62,7 +62,7 @@ export function LocationsList() {
   }, [creating])
   function cancelCreate() { restoreFocus.current = true; setCreating(false) }
   return <div className={styles.page}>
-    {showIntro && <PlaceFlowHero places={request.data} onBrowse={browsePlaces} onAdd={() => setCreating(true)} />}
+    {showIntro && <PlaceFlowHero places={request.data} onBrowse={browsePlaces} />}
     <header ref={collection} tabIndex={-1} className={`${styles.heading} ${showIntro ? styles.collectionStart : ''}`}>
       <div><p className={styles.eyebrow}>EXPLORE BY PLACE</p><CollectionHeading>Places in the archive</CollectionHeading>
         <p className={styles.introduction}>The towns, forts, and landscapes behind the records.</p></div>
@@ -86,7 +86,7 @@ export function LocationsList() {
 }
 
 // Label / description / validation hierarchy adapted from 21st.dev's coss.com Field reference.
-function LocationForm({ location, onSave, onCancel }) {
+function LocationForm({ location, onSave, onCancel, onDelete }) {
   const creating = !location
   const formId = useId()
   const [draft, setDraft] = useState(() => locationDraft(location ?? {}))
@@ -203,6 +203,7 @@ function LocationForm({ location, onSave, onCancel }) {
       <div className={styles.actions}>
         <button type="submit" className={styles.primary}>{busy ? (savedPlace ? 'Saving links and photos…' : creating ? 'Adding place…' : 'Saving…') : savedPlace ? 'Retry unfinished items' : creating ? 'Add place' : 'Save changes'}</button>
         {savedPlace ? <button type="button" onClick={viewSavedPlace}>View saved place</button> : <button type="button" onClick={onCancel}>{creating ? 'Cancel' : 'Cancel editing'}</button>}
+        {!creating && onDelete && <button type="button" className={styles.deletePlace} onClick={onDelete}>Delete place</button>}
       </div>
     </fieldset>
   </form>
@@ -232,7 +233,7 @@ function DeletePlace({ location, onCancel }) {
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby="delete-place-heading" aria-describedby="delete-place-description"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel() }}>
     <h2 id="delete-place-heading">Delete {location.name}?</h2>
-    <p id="delete-place-description">This place will disappear from the archive’s places, document links, and search filters. Its photos and stored associations will be retained.</p>
+    <p id="delete-place-description">This permanently deletes the place, its photographs, and its links to documents. The documents themselves will remain. This cannot be undone.</p>
     {error && <p role="alert" className={styles.error}>{error}</p>}
     <div className={styles.actions}><button type="button" disabled={busy} onClick={onCancel} autoFocus>Keep place</button><button type="button" disabled={busy} onClick={remove}>{busy ? 'Deleting…' : 'Confirm delete'}</button></div>
   </dialog>
@@ -252,7 +253,7 @@ export default function LocationPage({ id }) {
     {place && <>
       {editing ? <>
         <header className={styles.heading}><div><p className={styles.eyebrow}>PLACE IN THE ARCHIVE</p><h1>{place.name}</h1></div></header>
-        <LocationForm location={place} onCancel={() => setEditing(false)} onSave={updated => { request.setData(updated); setEditing(false); setNotice('Place details saved.'); page.current?.scrollIntoView({ block: 'start' }); }} />
+        <LocationForm location={place} onDelete={() => setDeleting(true)} onCancel={() => setEditing(false)} onSave={updated => { request.setData(updated); setEditing(false); setNotice('Place details saved.'); page.current?.scrollIntoView({ block: 'start' }); }} />
       </> : <PlaceDetail place={place} notice={notice} onEdit={editPlace} onDelete={() => setDeleting(true)} />}
       {deleting && <DeletePlace location={place} onCancel={() => setDeleting(false)} />}
     </>}

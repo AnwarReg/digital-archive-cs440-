@@ -3,6 +3,7 @@ import { useArchive } from '../hooks/useArchive'
 import { locationsApi } from '../services/locationsApi'
 import { buildHomeChapters, chapterIndexAtProgress } from '../services/homeChapters'
 import ProtectedImage from './ProtectedImage'
+import EditFileLink from './EditFileLink'
 import styles from './HomeShowcase.module.css'
 
 const manualQuery = '(prefers-reduced-motion: reduce), (max-height: 600px)'
@@ -112,22 +113,12 @@ export default function HomeShowcase({ initialQuery = '' }) {
                 {chapters.map((item, itemIndex) => Math.abs(itemIndex - index) <= 1 && <div key={item.id} className={`${styles.slide} ${itemIndex === index ? styles.activeSlide : ''}`} aria-hidden={itemIndex !== index}>
                   <ChapterImage chapter={item} />
                 </div>)}
-                <span className={styles.imageType}>{chapter.kind === 'document' ? 'FROM THE SCANNED COLLECTION' : 'A PLACE IN THE ARCHIVE'}</span>
-                <span className={styles.imageHint} aria-hidden="true">↗ {chapter.kind === 'document' ? 'Open writing' : 'Explore place'}</span>
               </a>
-              <figcaption>{chapter.kind === 'document' ? 'Read the record alongside its original scan.' : 'Follow this place to its photographs and connected writings.'}</figcaption>
+              {chapter.kind === 'document' && <EditFileLink id={new URLSearchParams(chapter.href.slice(1)).get('id')} reference={chapter.title} className={styles.editAction} />}
             </figure>
-            <article key={chapter.id} className={styles.story}>
-              <p className={styles.eyebrow}>{chapter.kind === 'document' ? 'THE WRITING' : 'THE PLACE'} <span>{String(index + 1).padStart(2, '0')}</span></p>
-              <h2>{chapter.title}</h2>
-              <p className={styles.subtitle}>{chapter.subtitle}</p>
-              <p className={styles.description}>{chapter.description}</p>
-              {chapter.facts.length > 0 && <dl>{chapter.facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
-              <a className={styles.openRecord} href={chapter.href}>{chapter.kind === 'document' ? 'Read this writing' : 'Explore this place'} <span aria-hidden="true">→</span></a>
-            </article>
           </div>
           <footer className={styles.footer}>
-            <p role="status" aria-live="polite" aria-atomic="true"><strong>{String(index + 1).padStart(2, '0')}</strong> / {String(chapters.length).padStart(2, '0')} <span>{chapter.title}</span></p>
+            <p role="status" aria-live="polite" aria-atomic="true"><strong>{String(index + 1).padStart(2, '0')}</strong> / {String(chapters.length).padStart(2, '0')}</p>
             <nav className={styles.controls} aria-label="Featured records">
               <button type="button" disabled={index === 0} onClick={() => show(index - 1)}>← Previous</button>
               <div className={styles.steps}>{chapters.map((item, step) => <button key={item.id} type="button" aria-label={`Show ${item.title}`} title={item.title} aria-current={step === index ? 'step' : undefined} onClick={() => show(step)}>{String(step + 1).padStart(2, '0')}</button>)}</div>

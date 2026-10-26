@@ -4,6 +4,7 @@ import ScanViewer from './components/ScanViewer'
 import ProtectedImage from './components/ProtectedImage'
 import UploadPages from './components/UploadPages'
 import EditFiles from './components/EditFiles'
+import EditFileLink from './components/EditFileLink'
 import HomeShowcase from './components/HomeShowcase'
 import FilterCombobox from './components/FilterCombobox'
 import DocumentCardPreview from './components/DocumentCardPreview'
@@ -57,6 +58,7 @@ function DocumentCard({ document, places, query = '', destination, heading = 'h3
         <span className={galleryStyles.explore} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></span>
       </div>
     </a>
+    <div className={cardStyles.editAction}><EditFileLink id={document.id} reference={document.reference} /></div>
   </article>
   return <article className={cardStyles.card}>
     <a className={cardStyles.link} href={destination || href({ view: 'document', id: document.id })} aria-label={`Read document ${document.reference}`}>
@@ -78,6 +80,7 @@ function DocumentCard({ document, places, query = '', destination, heading = 'h3
         {showRecognition && <span className={cardStyles.recognition} data-status={document.ocr_status || 'none'}>{recognitionLabels[document.ocr_status] || 'Text not processed'}</span>}
       </div>
     </a>
+    <div className={cardStyles.editAction}><EditFileLink id={document.id} reference={document.reference} /></div>
   </article>
 }
 function readRoute() { return Object.fromEntries(new URLSearchParams(window.location.hash.slice(1))) }
@@ -308,6 +311,7 @@ function Document({ route }) {
         {selected && <p className={styles.detailSubtitle}>{pageSubtitle(selected, record.reference)}</p>}
       </div>
       <div className={styles.detailActions}>
+        <EditFileLink id={record.id} reference={record.reference} />
         <a className={styles.outlineButton} href={backHref}>← Back to results</a>
         {/* Placeholder until the API serves the OCR worker's searchable PDF. */}
         <button type="button" className={styles.outlineButton} disabled aria-describedby="pdf-coming" title="Coming soon">↓ Download searchable PDF</button>
@@ -361,7 +365,7 @@ function Document({ route }) {
     </section>}
   </div>
 }
-const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archive'], ['locations', 'Places'], ['map', 'Map'], ['upload', 'Add documents'], ['edit', 'Edit files']]
+const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archive'], ['locations', 'Places'], ['map', 'Map'], ['upload', 'Add documents']]
 // One rule that travels between tabs, rather than a separate rule per tab.
 function Nav({ view }) {
   const ref = useRef(null)

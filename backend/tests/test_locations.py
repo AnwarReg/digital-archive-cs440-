@@ -60,13 +60,11 @@ def test_invalid_filter(client, value):
     assert client.get("/api/locations", params={"has_coordinates": value}).status_code == 422
 
 
-def test_database_duplicate_and_deleted_name_reserved(client, db_session):
+def test_database_duplicate_live_name_reserved(client, db_session):
     # Insert directly: conflict detection must rely on the database constraint.
-    db_session.add(Location(name="Reserved", deleted_at=datetime.now(timezone.utc), latitude=0, longitude=0))
+    db_session.add(Location(name="Reserved", latitude=0, longitude=0))
     db_session.commit()
     assert client.post("/api/locations", json={"name": " Reserved "}).status_code == 409
-    assert client.get("/api/locations").json() == []
-    assert client.get("/api/locations?has_coordinates=true").json() == []
     assert client.post("/api/locations", json={"name": "reserved"}).status_code == 201
     assert client.post("/api/locations", json={"name": "reserved"}).status_code == 409
 
@@ -206,9 +204,8 @@ def test_patch_coordinate_boundaries(client, latitude, longitude):
     assert response.json()["longitude"] == longitude
 
 
-@pytest.mark.parametrize("deleted", [False, True])
-def test_patch_duplicate_name_rolls_back_all_changes(client, db_session, deleted):
-    reserved = Location(name="Reserved", deleted_at=datetime.now(timezone.utc) if deleted else None)
+def test_patch_duplicate_name_rolls_back_all_changes(client, db_session):
+    reserved = Location(name="Reserved")
     db_session.add(reserved)
     db_session.commit()
     original = client.post("/api/locations", json={"name": "Original", "region": "Coast"}).json()
@@ -220,7 +217,7 @@ def test_patch_duplicate_name_rolls_back_all_changes(client, db_session, deleted
     assert client.patch(url, json={"name": "Original"}).status_code == 200
 
 
-def test_soft_delete_hides_location_and_preserves_links_photos_and_files(client, db_session, private_media_root):
+def test_delete_removes_place_and_dependents_and_releases_name(client, db_session, private_media_root):
     from app.models import Document, DocumentLocation
 
     location = Location(name="Disappear", latitude=0, longitude=0)
@@ -242,6 +239,7 @@ def test_soft_delete_hides_location_and_preserves_links_photos_and_files(client,
     assert len(client.get("/api/filters").json()["locations"]) == 2
     assert client.get("/api/documents", params={"location_id": location.id}).json()["total"] == 1
     assert client.get("/api/documents", params={"q": "Disappear"}).json()["total"] == 1
+    photo_id = photo.id
     response = client.delete(url)
     assert response.status_code == 204 and response.content == b""
     assert client.get(url).status_code == 404
@@ -255,13 +253,19 @@ def test_soft_delete_hides_location_and_preserves_links_photos_and_files(client,
     assert listed[0]["locations"] == ["Remain"]
     assert client.get("/api/documents", params={"location_id": location.id}).json()["total"] == 0
     assert client.get("/api/documents", params={"q": "Disappear"}).json()["total"] == 0
-    assert client.get(f"{url}/images/{photo.id}/file").status_code == 404
+    assert client.get(f"{url}/images/{photo_id}/file").status_code == 404
     db_session.expire_all()
-    assert db_session.get(Location, location.id).deleted_at is not None
-    assert db_session.get(DocumentLocation, (document.id, location.id)) is not None
-    assert db_session.get(LocationImage, photo.id) is not None
+    assert db_session.get(Location, location.id) is None
+    assert db_session.get(DocumentLocation, (document.id, location.id)) is None
+    assert db_session.get(LocationImage, photo_id) is None
+    assert db_session.get(Document, document.id) is not None
     for filename in ("full.jpg", "thumb.jpg"):
-        assert (private_media_root / filename).read_bytes() == b"synthetic photo"
+        assert not (private_media_root / filename).exists()
+    recreated = client.post("/api/locations", json={"name": "Disappear"})
+    assert recreated.status_code == 201
+    assert recreated.json()["id"] != location.id
+    new_place = client.get(f"/api/locations/{recreated.json()['id']}").json()
+    assert new_place["images"] == [] and new_place["documents"] == []
 
 
 @pytest.mark.parametrize("method", ["patch", "delete"])

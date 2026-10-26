@@ -1,3 +1,4 @@
+import EditFileLink from './EditFileLink'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ProtectedImage from './ProtectedImage'
 import styles from './PlaceDetail.module.css'
@@ -105,6 +106,7 @@ export default function PlaceDetail({ place, notice, onEdit, onDelete }) {
             <svg className={styles.documentIcon} viewBox="0 0 32 40" aria-hidden="true"><path d="M5 2h15l7 7v29H5V2Z" /><path d="M20 2v8h7M10 17h12M10 23h12M10 29h8" /></svg>
             <p>ARCHIVAL DOCUMENT</p><h3>{document.reference}</h3><span>Open writing <Arrow /></span>
           </a>
+          <div className={styles.editAction}><EditFileLink id={document.id} reference={document.reference} /></div>
         </li>)}</ul>
       </> : <div className={styles.emptyRecords}><h3>No writings linked yet</h3><p>Connect documents that mention this place to help researchers follow its history through the archive.</p></div>}
     </section>

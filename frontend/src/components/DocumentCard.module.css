@@ -41,3 +41,9 @@
 .immersive .placeholder{padding-bottom:130px}
 .bentoCard:hover .loaded,.bentoCard:focus-within .loaded{transform:scale(1.035)}
 @media(prefers-reduced-motion:reduce){.immersive .previewImage{transition:none}.bentoCard:hover .loaded,.bentoCard:focus-within .loaded{transform:none}}
+
+.card{display:flex;flex-direction:column}
+.card>.link{flex:1;height:auto}
+.editAction{display:flex;justify-content:flex-end;padding:0 16px 12px}
+.bentoCard{position:relative}
+.bentoCard>.editAction{position:absolute;top:12px;right:12px;padding:0;z-index:1}

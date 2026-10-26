@@ -27,7 +27,7 @@ function usePhotoSources(sources) {
   return state?.key === key ? state.photos : {}
 }
 
-export default function PlaceFlowHero({ places, onBrowse, onAdd }) {
+export default function PlaceFlowHero({ places, onBrowse }) {
   const [paused, setPaused] = useState(false)
   const photos = places.filter(place => place.thumbnail?.startsWith('/api/')).slice(0, 8).map(place => ({
     ...place, source: place.thumbnail.replace(/([?&])variant=thumbnail(?=&|$)/, '$1variant=full'),
@@ -62,10 +62,8 @@ export default function PlaceFlowHero({ places, onBrowse, onAdd }) {
     </div>
     <div className={styles.actions}>
       <button type="button" className={styles.primary} onClick={onBrowse}>Explore the places <span aria-hidden="true">↓</span></button>
-      <button type="button" className={styles.add} onClick={onAdd}>Add a place</button>
     </div>
     <div className={styles.footer}>
-      <p>Scroll down to follow a place into the archive <span aria-hidden="true">↓</span></p>
       <button type="button" className={styles.pause} onClick={() => setPaused(value => !value)} aria-label={paused ? 'Resume moving photographs' : 'Pause moving photographs'}>
         <span aria-hidden="true">{paused ? '▷' : 'Ⅱ'}</span> {paused ? 'Resume photos' : 'Pause photos'}
       </button>
