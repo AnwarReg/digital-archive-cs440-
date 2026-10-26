@@ -12,6 +12,7 @@ function explainCreateFailure(error) {
 }
 
 export const documentsApi = {
+  locations: (_params = {}, options = {}) => request('/locations', options),
   create: (payload, options = {}) => request('/documents', { ...options, method: 'POST', body: payload }).catch(explainCreateFailure),
   filters: (_params = {}, options = {}) => request('/filters', options),
   list: (params = {}, options = {}) => {
@@ -24,9 +25,15 @@ export const documentsApi = {
   get: (id, options = {}) => id == null || id === ''
     ? Promise.reject(noDocument())
     : request(documentPath(id), options),
+  update: (id, payload, options = {}) => request(documentPath(id), { ...options, method: 'PATCH', body: payload }),
+  linkLocation: (id, locationId, options = {}) => request(documentPath(id, '/locations'), { ...options, method: 'POST', body: { location_id: locationId } }),
+  unlinkLocation: (id, locationId, options = {}) => request(documentPath(id, `/locations/${encodeURIComponent(locationId)}`), { ...options, method: 'DELETE' }),
+  delete: (id, options = {}) => request(documentPath(id), { ...options, method: 'DELETE' }),
   images: (id, options = {}) => id == null || id === ''
     ? Promise.reject(noDocument())
     : request(documentPath(id, '/images'), options),
+  updateImage: (documentId, imageId, payload, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}`), { ...options, method: 'PATCH', body: payload }),
+  deleteImage: (documentId, imageId, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}`), { ...options, method: 'DELETE' }),
   // The document's latest OCR job, or null if it has never had one (the API answers 404).
   ocrJob: (id, options = {}) => request(`/ocr-jobs/${encodeURIComponent(id)}`, options)
     .catch(error => { if (error.status === 404) return null; throw error }),
