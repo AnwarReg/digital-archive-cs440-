@@ -3,6 +3,7 @@ import { useArchive } from './hooks/useArchive'
 import ScanViewer from './components/ScanViewer'
 import ProtectedImage from './components/ProtectedImage'
 import UploadPages from './components/UploadPages'
+import EditFiles from './components/EditFiles'
 import HomeShowcase from './components/HomeShowcase'
 import FilterCombobox from './components/FilterCombobox'
 import DocumentCardPreview from './components/DocumentCardPreview'
@@ -360,7 +361,7 @@ function Document({ route }) {
     </section>}
   </div>
 }
-const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archive'], ['locations', 'Places'], ['map', 'Map'], ['upload', 'Add documents']]
+const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archive'], ['locations', 'Places'], ['map', 'Map'], ['upload', 'Add documents'], ['edit', 'Edit files']]
 // One rule that travels between tabs, rather than a separate rule per tab.
 function Nav({ view }) {
   const ref = useRef(null)
@@ -414,7 +415,7 @@ export default function App() {
     window.addEventListener('hashchange', handle)
     return () => window.removeEventListener('hashchange', handle)
   }, [])
-  useEffect(() => { document.title = `${route.view === 'document' ? 'Document viewer · ' : route.view === 'browse' ? 'Browse archive · ' : route.view === 'location' || route.view === 'locations' ? 'Places · ' : route.view === 'map' ? 'Map · ' : route.view === 'upload' ? 'Add documents · ' : ''}Trans-Atlantic Slave Trade | A Digital Archive` }, [route.view])
+  useEffect(() => { document.title = `${route.view === 'document' ? 'Document viewer · ' : route.view === 'browse' ? 'Browse archive · ' : route.view === 'location' || route.view === 'locations' ? 'Places · ' : route.view === 'map' ? 'Map · ' : route.view === 'upload' ? 'Add documents · ' : route.view === 'edit' ? 'Edit files · ' : ''}Trans-Atlantic Slave Trade | A Digital Archive` }, [route.view])
   const view = route.view || 'home'
-  return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><header className={styles.header}><a className={styles.brand} href={href({ view: 'home' })}><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>A Digital Archive</small></span></a><span className={styles.headerNote}>A collection for research<br />and historical inquiry</span></header><Nav view={view === 'location' ? 'locations' : view} /><main id="main-content" tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} /> : view === 'locations' ? <LocationsList /> : view === 'map' ? <MapPlaceholder /> : view === 'upload' ? <UploadPages route={route} key={route.id} /> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><footer className={styles.footer}><strong>Trans-Atlantic Slave Trade</strong><p>CS 440 · Professor Traut & project team</p></footer></>
+  return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><header className={styles.header}><a className={styles.brand} href={href({ view: 'home' })}><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>A Digital Archive</small></span></a><span className={styles.headerNote}>A collection for research<br />and historical inquiry</span></header><Nav view={view === 'location' ? 'locations' : view} /><main id="main-content" tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} /> : view === 'locations' ? <LocationsList /> : view === 'map' ? <MapPlaceholder /> : view === 'upload' ? <UploadPages route={route} key={route.id} /> : view === 'edit' ? <EditFiles route={route} key={route.id || 'list'} /> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><footer className={styles.footer}><strong>Trans-Atlantic Slave Trade</strong><p>CS 440 · Professor Traut & project team</p></footer></>
 }
