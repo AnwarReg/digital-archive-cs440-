@@ -11,18 +11,14 @@ function explainCreateFailure(error) {
   throw error
 }
 
+function explainPlaceFailure(error) {
+  if (error.status === 404) error.message = 'This document or place no longer exists.'
+  if (error.status === 422) error.message = 'That place could not be linked.'
+  return error
+}
+
 export const documentsApi = {
-  locations: (_params = {}, options = {}) => request('/locations', options),
   create: (payload, options = {}) => request('/documents', { ...options, method: 'POST', body: payload }).catch(explainCreateFailure),
-  linkLocation: (id, locationId, options = {}) => request(documentPath(id, '/locations'), {
-    ...options, method: 'POST', body: { location_id: locationId },
-  }).catch(error => {
-    // A retry after a lost response is complete if the association already exists.
-    if (error.status === 409) return { document_id: Number(id), location_id: locationId }
-    if (error.status === 404) error.message = 'This document or place no longer exists.'
-    if (error.status === 422) error.message = 'The document could not be linked to this place. Please check the selection.'
-    throw error
-  }),
   filters: (_params = {}, options = {}) => request('/filters', options),
   list: (params = {}, options = {}) => {
     const keys = ['q', 'authors', 'subjects', 'year_from', 'year_to', 'location_id', 'sort', 'page', 'page_size']
@@ -35,7 +31,17 @@ export const documentsApi = {
     ? Promise.reject(noDocument())
     : request(documentPath(id), options),
   update: (id, payload, options = {}) => request(documentPath(id), { ...options, method: 'PATCH', body: payload }),
-  unlinkLocation: (id, locationId, options = {}) => request(documentPath(id, `/locations/${encodeURIComponent(locationId)}`), { ...options, method: 'DELETE' }),
+  // Attach a place to a document. Linking a place that is already linked (409) counts as done.
+  linkLocation: (id, locationId, options = {}) =>
+    request(documentPath(id, '/locations'), { ...options, method: 'POST', body: { location_id: Number(locationId) } })
+      .catch(error => {
+        if (error.status === 409) return { document_id: Number(id), location_id: Number(locationId) }
+        throw explainPlaceFailure(error)
+      }),
+  // Detach a place. The API answers 204 even if the place was not linked.
+  unlinkLocation: (id, locationId, options = {}) =>
+    request(documentPath(id, `/locations/${encodeURIComponent(locationId)}`), { ...options, method: 'DELETE' })
+      .catch(error => { throw explainPlaceFailure(error) }),
   delete: (id, options = {}) => request(documentPath(id), { ...options, method: 'DELETE' }),
   images: (id, options = {}) => id == null || id === ''
     ? Promise.reject(noDocument())
