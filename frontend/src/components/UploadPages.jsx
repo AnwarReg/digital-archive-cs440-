@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import { useEffect } from 'react'
 import { useArchive } from '../hooks/useArchive'
 import { useUploadQueue } from '../hooks/useUploadQueue'
 import { documentsApi } from '../services/documentsApi'
 import { describeActiveJob, isActiveJob } from '../services/uploadQueue'
 import NewDocumentForm from './NewDocumentForm'
 import PageTray from './PageTray'
+import DocumentLocations from './DocumentLocations'
 import styles from './UploadPages.module.css'
 
 const uploadHash = id => `#${new URLSearchParams({ view: 'upload', ...(id ? { id } : {}) })}`
@@ -69,6 +71,30 @@ function ExistingDocumentPicker() {
   </section>
 }
 
+function ExistingLocations({ document }) {
+  const [selectedIds, setSelectedIds] = useState([])
+  const [savedIds, setSavedIds] = useState([])
+  const [notice, setNotice] = useState('')
+  const [saving, setSaving] = useState(false)
+  useEffect(() => { const ids = (document.locations || []).map(location => location.id); setSelectedIds(ids); setSavedIds(ids) }, [document.id, document.locations])
+  async function save() {
+    setSaving(true); setNotice('')
+    try {
+      const current = new Set(savedIds)
+      const selected = new Set(selectedIds.map(Number))
+      for (const id of current) if (!selected.has(id)) await documentsApi.unlinkLocation(document.id, id)
+      for (const id of selected) if (!current.has(id)) await documentsApi.linkLocation(document.id, id)
+      setSavedIds([...selected])
+      setNotice('Locations saved.')
+    } catch (error) { setNotice(error.message) } finally { setSaving(false) }
+  }
+  return <div className={styles.locationManagement}>
+    <DocumentLocations selectedIds={selectedIds} onChange={setSelectedIds} />
+    <button type="button" className={styles.primary} disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save locations'}</button>
+    {notice && <p role="status" className={styles.muted}>{notice}</p>}
+  </div>
+}
+
 // One step: describe the document, arrange its images, create it, upload them in that order.
 function NewDocument({ onReset }) {
   const queue = useUploadQueue()
@@ -78,10 +104,16 @@ function NewDocument({ onReset }) {
   // With images chosen, creating the document is part of the upload run, so the tray is locked
   // from the click onwards and the images sent are exactly the ones shown at that moment.
   async function create(payload) {
-    if (!count) return setCreated(await documentsApi.create(payload))
-    await queue.upload(async () => {
-      const document = await documentsApi.create(payload)
+    const { location_ids: locationIds = [], ...documentPayload } = payload
+    const createAndLink = async () => {
+      const document = await documentsApi.create(documentPayload)
       setCreated(document)
+      for (const locationId of locationIds) await documentsApi.linkLocation(document.id, locationId)
+      return document
+    }
+    if (!count) { await createAndLink(); return }
+    await queue.upload(async () => {
+      const document = await createAndLink()
       return document.id
     })
   }
@@ -138,6 +170,7 @@ function ExistingDocument({ id }) {
       : pagesRequest.error ? 'Stored images could not be counted.' : 'Counting stored images…'}</p>
     <div className={styles.workspace}>
       <section aria-label="Upload">
+        <ExistingLocations document={record} />
         <dl className={styles.facts}>
           <div><dt>Authors</dt><dd>{record.authors.join(', ') || 'Not recorded'}</dd></div>
           <div><dt>Subjects</dt><dd>{record.subjects.join(', ') || 'Not recorded'}</dd></div>
