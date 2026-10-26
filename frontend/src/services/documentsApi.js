@@ -11,8 +11,13 @@ function explainCreateFailure(error) {
   throw error
 }
 
+function explainPlaceFailure(error) {
+  if (error.status === 404) error.message = 'This document or place no longer exists.'
+  if (error.status === 422) error.message = 'That place could not be linked.'
+  return error
+}
+
 export const documentsApi = {
-  locations: (_params = {}, options = {}) => request('/locations', options),
   create: (payload, options = {}) => request('/documents', { ...options, method: 'POST', body: payload }).catch(explainCreateFailure),
   filters: (_params = {}, options = {}) => request('/filters', options),
   list: (params = {}, options = {}) => {
@@ -26,8 +31,17 @@ export const documentsApi = {
     ? Promise.reject(noDocument())
     : request(documentPath(id), options),
   update: (id, payload, options = {}) => request(documentPath(id), { ...options, method: 'PATCH', body: payload }),
-  linkLocation: (id, locationId, options = {}) => request(documentPath(id, '/locations'), { ...options, method: 'POST', body: { location_id: locationId } }),
-  unlinkLocation: (id, locationId, options = {}) => request(documentPath(id, `/locations/${encodeURIComponent(locationId)}`), { ...options, method: 'DELETE' }),
+  // Attach a place to a document. Linking a place that is already linked (409) counts as done.
+  linkLocation: (id, locationId, options = {}) =>
+    request(documentPath(id, '/locations'), { ...options, method: 'POST', body: { location_id: Number(locationId) } })
+      .catch(error => {
+        if (error.status === 409) return { document_id: Number(id), location_id: Number(locationId) }
+        throw explainPlaceFailure(error)
+      }),
+  // Detach a place. The API answers 204 even if the place was not linked.
+  unlinkLocation: (id, locationId, options = {}) =>
+    request(documentPath(id, `/locations/${encodeURIComponent(locationId)}`), { ...options, method: 'DELETE' })
+      .catch(error => { throw explainPlaceFailure(error) }),
   delete: (id, options = {}) => request(documentPath(id), { ...options, method: 'DELETE' }),
   images: (id, options = {}) => id == null || id === ''
     ? Promise.reject(noDocument())
