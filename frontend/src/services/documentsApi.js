@@ -13,6 +13,15 @@ function explainCreateFailure(error) {
 
 export const documentsApi = {
   create: (payload, options = {}) => request('/documents', { ...options, method: 'POST', body: payload }).catch(explainCreateFailure),
+  linkLocation: (id, locationId, options = {}) => request(documentPath(id, '/locations'), {
+    ...options, method: 'POST', body: { location_id: locationId },
+  }).catch(error => {
+    // A retry after a lost response is complete if the association already exists.
+    if (error.status === 409) return { document_id: Number(id), location_id: locationId }
+    if (error.status === 404) error.message = 'This document or place no longer exists.'
+    if (error.status === 422) error.message = 'The document could not be linked to this place. Please check the selection.'
+    throw error
+  }),
   filters: (_params = {}, options = {}) => request('/filters', options),
   list: (params = {}, options = {}) => {
     const keys = ['q', 'authors', 'subjects', 'year_from', 'year_to', 'location_id', 'sort', 'page', 'page_size']

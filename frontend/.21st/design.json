@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "project": {
+    "name": "frontend",
+    "productType": "Historical digital archive",
+    "stack": [
+      "react",
+      "vite"
+    ]
+  },
+  "sources": {
+    "tokens": [
+      "src/index.css"
+    ],
+    "components": [],
+    "assets": [],
+    "instructions": []
+  },
+  "design": {
+    "colorMode": "light",
+    "colors": {
+      "--paper": {
+        "value": "#f2ead8",
+        "source": "src/index.css"
+      },
+      "--white": {
+        "value": "#fdfaf1",
+        "source": "src/index.css"
+      },
+      "--beige": {
+        "value": "#e7ddc4",
+        "source": "src/index.css"
+      },
+      "--stone": {
+        "value": "#cfc3a8",
+        "source": "src/index.css"
+      },
+      "--muted": {
+        "value": "#6d6151",
+        "source": "src/index.css"
+      },
+      "--ink": {
+        "value": "#3a2e22",
+        "source": "src/index.css"
+      },
+      "--red": {
+        "value": "#73282f",
+        "source": "src/index.css"
+      },
+      "--red-dark": {
+        "value": "#511b21",
+        "source": "src/index.css"
+      },
+      "--gold": {
+        "value": "#a9853c",
+        "source": "src/index.css"
+      },
+      "--gold-soft": {
+        "value": "#d6bb82",
+        "source": "src/index.css"
+      }
+    },
+    "typography": {
+      "--serif": "'EB Garamond',Georgia,'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua',serif",
+      "--sans": "'Avenir Next','Segoe UI',system-ui,-apple-system,Helvetica,Arial,sans-serif"
+    },
+    "spacing": {},
+    "radius": {},
+    "shadows": {},
+    "motion": {},
+    "density": "unknown"
+  },
+  "components": {
+    "installed": [],
+    "preferredPrimitives": [],
+    "patterns": [
+      "CSS modules",
+      "Native accessible form controls",
+      "Hash navigation",
+      "Authenticated API transport"
+    ]
+  },
+  "constraints": {
+    "must": [
+      "Preserve existing parchment, burgundy, gold, and serif design.",
+      "Use React components and existing CSS custom properties.",
+      "Support keyboard use and mobile screens."
+    ],
+    "avoid": [
+      "New UI frameworks or unnecessary dependencies",
+      "Decorative gradients, glass effects, and rounded app cards"
+    ]
+  },
+  "decisions": [
+    {
+      "decision": "Maintain the current archive colors and design while improving the Add place form.",
+      "source": "Explicit user instruction"
+    },
+    {
+      "decision": "Display Places as an asymmetric bento photo gallery with a larger featured tile, smaller companion tiles, paper caption overlays, gentle hover/focus motion, and direct place-detail links. Use existing React/CSS modules and archive colors; do not copy or install the supplied component stack.",
+      "source": "User-provided interactive bento reference and explicit instruction to use only the idea"
+    },
+    {
+      "decision": "Make the place detail page photo-led, with a selected photo viewer, thumbnail strip, enlarged modal view, compact historical context sidebar, and connected-writing cards. Preserve complete image framing and existing archive tokens.",
+      "source": "Explicit user request and 21st.dev thumbnail-image-viewer search reference (37501)"
+    },
+    {
+      "decision": "Use an isolated Browse layout with a stacked filter rail, aligned year inputs, and a responsive image-led document card grid shared with Home. Preserve sorting, search highlights, transcription status, and search context when opening documents. Collapse filters on mobile.",
+      "source": "Explicit user requests and 21st.dev content grid reference (28132)"
+    },
+    {
+      "decision": "Home document tiles share the Places bento grid and identical 112px paper caption overlays, with full-bleed scan or linked-place images, compact dates/title/author, and direct document navigation. Browse retains its separate searchable result cards.",
+      "source": "Explicit user request to apply the current Places design to homepage documents"
+    },
+    {
+      "decision": "Add a near-viewport opening section to Places with a seamlessly looping strip of real place photographs, parchment framing, an Explore action that scrolls to the existing bento collection, and pause/reduced-motion controls. Reuse fetched protected image blobs across loop copies; retain the existing React/CSS stack.",
+      "source": "User-provided image-auto-slider idea, adapted to this archive"
+    },
+    {
+      "decision": "Replace the homepage card collection with a native sticky scroll-driven showcase of one real writing or place at a time, interleaving genuine document/location links. Keep search and collection links in the sticky toolbar, offer Previous/Next and chapter controls, prefetch adjacent images, and use manual navigation with reduced motion or short viewports.",
+      "source": "Explicit user vision and retrieved 21st.dev Scroll Gallery reference (30118)"
+    }
+  ],
+  "evidence": [
+    {
+      "fact": "design.colorMode:light",
+      "source": "src/index.css"
+    },
+    {
+      "fact": "design.tokens",
+      "source": "src/index.css"
+    },
+    {
+      "fact": "project.stack:react",
+      "source": "package.json"
+    },
+    {
+      "fact": "project.stack:vite",
+      "source": "package.json"
+    }
+  ],
+  "generatedAt": "2026-10-25T22:38:37.030Z"
+}

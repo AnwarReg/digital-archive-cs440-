@@ -36,5 +36,6 @@ export async function request(path, { params = {}, signal, blob = false, method 
     error.status = response.status
     throw error
   }
+  if (response.status === 204) return null
   return blob ? response.blob() : response.json()
 }

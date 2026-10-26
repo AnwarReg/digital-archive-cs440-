@@ -78,6 +78,8 @@ section>.success+.success,section>.notice+.success{margin-top:22px}
 .tileError{color:var(--red);font-size:11px;line-height:1.4}
 .tileControls{display:flex;gap:4px}
 .tileControls button{flex:1;padding:4px 0;font-size:13px}
+.photoCaption{display:grid;gap:5px;font-size:11px;color:var(--muted)}
+.photoCaption input{width:100%;font-size:12px;padding:7px;letter-spacing:0}
 
 .thumb[role=button]{cursor:zoom-in}
 .thumb[role=button]:focus-visible{outline:3px solid var(--red);outline-offset:2px}

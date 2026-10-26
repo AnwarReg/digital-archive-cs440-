@@ -1,0 +1,260 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import PlaceDetail from './PlaceDetail'
+import PlaceFlowHero from './PlaceFlowHero'
+import PlaceGalleryCard from './PlaceGalleryCard'
+import PageTray from './PageTray'
+import LocationDocumentPicker from './LocationDocumentPicker'
+import { useLocationPhotoQueue } from '../hooks/useLocationPhotoQueue'
+import { locationsApi } from '../services/locationsApi'
+import { buildLocationPatch, buildLocationPayload, locationDraft } from '../services/locationForm'
+import { linkLocationDocuments } from '../services/locationDocuments'
+import styles from './LocationPage.module.css'
+import bentoStyles from './BentoGallery.module.css'
+
+const link = (view, id) => `#${new URLSearchParams({ view, ...(id != null ? { id } : {}) })}`
+
+function useLocations(id) {
+  const [attempt, setAttempt] = useState(0)
+  const requestKey = `${id ?? 'list'}:${attempt}`
+  const [state, setState] = useState(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    // Wrap the call so invalid route IDs become the same not-found state as a 404.
+    Promise.resolve().then(() => id === undefined
+      ? locationsApi.list({ signal: controller.signal })
+      : locationsApi.get(id, { signal: controller.signal }))
+      .then(data => { if (!controller.signal.aborted) setState({ data, requestKey }) })
+      .catch(error => { if (!controller.signal.aborted) setState({ error, requestKey }) })
+    return () => controller.abort()
+  }, [id, requestKey])
+  return { ...(state?.requestKey === requestKey ? state : { loading: true }), setData: data => setState({ data, requestKey }), retry: () => setAttempt(value => value + 1) }
+}
+
+function LoadState({ request }) {
+  if (request.loading) return <p role="status">Loading places…</p>
+  if (!request.error) return null
+  return <section role="alert">
+    <h1>{request.error.status === 404 ? 'Place not found' : 'Places could not be loaded'}</h1>
+    <p>{request.error.status === 404 ? 'This place does not exist or has been deleted.' : request.error.message}</p>
+    {request.error.status !== 404 && <button onClick={request.retry}>Try again</button>}
+    <p><a href={link('locations')}>All places</a></p>
+  </section>
+}
+
+export function LocationsList() {
+  const request = useLocations()
+  const [creating, setCreating] = useState(false)
+  const addButton = useRef(null)
+  const collection = useRef(null)
+  const showIntro = !creating && Boolean(request.data?.some(place => place.thumbnail?.startsWith('/api/')))
+  const CollectionHeading = showIntro ? 'h2' : 'h1'
+  function browsePlaces() {
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    collection.current?.scrollIntoView({ block: 'start', behavior: reduced ? 'instant' : 'smooth' })
+    collection.current?.focus({ preventScroll: true })
+  }
+  const restoreFocus = useRef(false)
+  useEffect(() => {
+    if (!creating && restoreFocus.current) {
+      addButton.current?.focus()
+      restoreFocus.current = false
+    }
+  }, [creating])
+  function cancelCreate() { restoreFocus.current = true; setCreating(false) }
+  return <div className={styles.page}>
+    {showIntro && <PlaceFlowHero places={request.data} onBrowse={browsePlaces} onAdd={() => setCreating(true)} />}
+    <header ref={collection} tabIndex={-1} className={`${styles.heading} ${showIntro ? styles.collectionStart : ''}`}>
+      <div><p className={styles.eyebrow}>EXPLORE BY PLACE</p><CollectionHeading>Places in the archive</CollectionHeading>
+        <p className={styles.introduction}>The towns, forts, and landscapes behind the records.</p></div>
+      <button ref={addButton} type="button" className={styles.primary} onClick={() => setCreating(true)} disabled={creating}>
+        <span aria-hidden="true">＋</span> Add place
+      </button>
+    </header>
+    {creating ? <LocationForm onCancel={cancelCreate} onSave={place => { window.location.hash = link('location', place.id) }} /> : <>
+    <LoadState request={request} />
+    {request.data && (request.data.length ? <>
+      <div className={styles.galleryHeading}><p>{request.data.length} {request.data.length === 1 ? 'place' : 'places'} in the collection</p><span>Select a place to explore its photographs and records.</span></div>
+      <ul className={bentoStyles.grid} aria-label="Places in the archive">{request.data.map((place, index) => <li key={place.id}><PlaceGalleryCard place={place} featured={index % 6 === 0} /></li>)}</ul>
+    </> : <section className={styles.emptyPlaces}>
+      <svg viewBox="0 0 32 40" aria-hidden="true"><path d="M16 2C8.3 2 2 8.3 2 16c0 10 14 22 14 22s14-12 14-22C30 8.3 23.7 2 16 2Z" /><circle cx="16" cy="15" r="5" /></svg>
+      <p className={styles.eyebrow}>EVERY RECORD HAS A SETTING</p><h2>Add the first place</h2>
+      <p>Start with a historical name. You can add context and coordinates now, or return to them later.</p>
+      <button type="button" className={styles.primary} onClick={() => setCreating(true)}>Add a place</button>
+    </section>)}
+    </>}
+  </div>
+}
+
+// Label / description / validation hierarchy adapted from 21st.dev's coss.com Field reference.
+function LocationForm({ location, onSave, onCancel }) {
+  const creating = !location
+  const formId = useId()
+  const [draft, setDraft] = useState(() => locationDraft(location ?? {}))
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [savedPlace, setSavedPlace] = useState(null)
+  const [documents, setDocuments] = useState(() => (location?.documents || []).map(document => ({ ...document, status: 'linked', error: null })))
+  const photos = useLocationPhotoQueue({ locked: busy || Boolean(savedPlace) })
+  const pending = useRef(null)
+  const errorMessage = useRef(null)
+  useEffect(() => () => pending.current?.abort(), [])
+  useEffect(() => { if (error) errorMessage.current?.focus() }, [error])
+  async function save(event) {
+    event.preventDefault()
+    if (pending.current) return
+    const result = creating ? buildLocationPayload(draft) : buildLocationPatch(location, draft)
+    if (result.error) { setError(result.error); return }
+    setError(null)
+    setBusy(true)
+    const controller = new AbortController()
+    pending.current = controller
+    let committed = savedPlace
+    try {
+      const options = { signal: controller.signal }
+      if (!committed) {
+        committed = creating
+          ? await locationsApi.create(result.payload, options)
+          : await locationsApi.update(location.id, result.payload, options)
+        if (controller.signal.aborted) return
+        setSavedPlace(committed)
+      }
+      const linked = await linkLocationDocuments(committed.id, documents, {
+        ...options,
+        onItem: (id, patch) => setDocuments(items => items.map(document => document.id === id ? { ...document, ...patch } : document)),
+      })
+      if (controller.signal.aborted) return
+      const uploaded = await photos.upload(committed.id, options)
+      if (controller.signal.aborted) return
+      if (linked.failed || uploaded.failed) {
+        const failures = [linked.failed && `${linked.failed} document ${linked.failed === 1 ? 'link' : 'links'}`, uploaded.failed && `${uploaded.failed} ${uploaded.failed === 1 ? 'photo' : 'photos'}`].filter(Boolean).join(' and ')
+        setError(`Place saved, but ${failures} need attention. Retry unfinished items, or view the saved place. Successful links and photos are retained.`)
+        return
+      }
+      const updated = photos.items.length || documents.length ? await locationsApi.get(committed.id, options) : committed
+      if (!controller.signal.aborted) onSave(updated)
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(`${committed ? 'Place saved. ' : ''}${failure.message}`)
+    } finally {
+      pending.current = null
+      if (!controller.signal.aborted) setBusy(false)
+    }
+  }
+  function viewSavedPlace() {
+    const images = new Map((savedPlace.images || []).map(image => [image.id, image]))
+    photos.items.forEach(item => { if (item.image) images.set(item.image.id, item.image) })
+    const linked = new Map((savedPlace.documents || []).map(document => [document.id, document]))
+    documents.filter(document => document.status === 'linked').forEach(({ id, reference }) => linked.set(id, { id, reference }))
+    onSave({ ...savedPlace, images: [...images.values()], documents: [...linked.values()] })
+  }
+  function field(name, label, { hint, placeholder, coordinates = false, multiline = false } = {}) {
+    const id = `${formId}-${name}`
+    const attributes = {
+      id, name, value: draft[name], placeholder,
+      'aria-describedby': hint ? `${id}-hint` : undefined,
+      onChange: event => setDraft(current => ({ ...current, [name]: event.target.value })),
+    }
+    return <div className={multiline ? styles.wideField : styles.field}>
+      <label htmlFor={id}>{label}{name === 'name' && <span className={styles.required}>Required</span>}</label>
+      {multiline ? <textarea {...attributes} rows={4} /> : <input {...attributes}
+        required={name === 'name'} autoFocus={name === 'name'} type={coordinates ? 'number' : 'text'}
+        step={coordinates ? 'any' : undefined}
+        min={coordinates ? (name === 'latitude' ? -90 : -180) : undefined}
+        max={coordinates ? (name === 'latitude' ? 90 : 180) : undefined} />}
+      {hint && <p id={`${id}-hint`} className={styles.fieldHint}>{hint}</p>}
+    </div>
+  }
+  return <form className={styles.editor} onSubmit={save} aria-labelledby={`${formId}-heading`} aria-busy={busy}>
+    <header className={styles.formHeader}>
+      <p className={styles.eyebrow}>{creating ? 'GIVE THE RECORDS A PLACE' : 'CARE FOR THE RECORD'}</p>
+      <h2 id={`${formId}-heading`}>{creating ? 'Add a place' : 'Edit place'}</h2>
+      <p>{creating ? 'Record a place as it appears in the archive. Only its name is required.' : 'Update this place’s details. Leave optional fields blank to clear them.'}</p>
+    </header>
+    <fieldset disabled={busy || Boolean(savedPlace)} className={styles.formSection}>
+      <legend>Place details</legend>
+      <div className={styles.fields}>
+        {field('name', 'Historical name', { placeholder: 'e.g. Annamaboe', hint: 'Use the name as written in the records.' })}
+        {field('modern_name', 'Modern name', { placeholder: 'e.g. Anomabu, Ghana', hint: 'The name a researcher would use today.' })}
+        {field('kind', 'Kind of place', { placeholder: 'e.g. Fort, town, region' })}
+        {field('region', 'Region', { placeholder: 'e.g. Gold Coast' })}
+        {field('description', 'Description', { multiline: true, placeholder: 'Add historical context or a note to help researchers identify this place.' })}
+      </div>
+    </fieldset>
+    <fieldset disabled={busy || Boolean(savedPlace)} className={styles.formSection} aria-describedby={`${formId}-coordinates-hint`}>
+      <legend>Coordinates <span className={styles.optional}>Optional</span></legend>
+      <p id={`${formId}-coordinates-hint`} className={styles.sectionHint}>Enter decimal degrees for a map position. Supply both coordinates, or leave both blank.</p>
+      <div className={styles.fields}>
+        {field('latitude', 'Latitude', { coordinates: true, placeholder: 'e.g. 5.175', hint: 'Between −90 and 90.' })}
+        {field('longitude', 'Longitude', { coordinates: true, placeholder: 'e.g. −1.126', hint: 'Between −180 and 180.' })}
+      </div>
+    </fieldset>
+    <fieldset disabled={busy} className={styles.formSection} aria-describedby={`${formId}-documents-hint`}>
+      <legend>Linked documents <span className={styles.optional}>Optional</span></legend>
+      <p id={`${formId}-documents-hint`} className={styles.sectionHint}>Choose the archival documents associated with this place. You can select multiple records across searches and pages.</p>
+      <LocationDocumentPicker selected={documents} onChange={setDocuments} disabled={busy} />
+    </fieldset>
+    <fieldset disabled={busy} className={styles.formSection} aria-describedby={`${formId}-photos-hint`}>
+      <legend>Photographs <span className={styles.optional}>Optional</span></legend>
+      <p id={`${formId}-photos-hint`} className={styles.sectionHint}>Choose multiple JPEG or PNG photos, up to 20 MB each. Add captions and arrange them before saving. New photos follow any already saved for this place.</p>
+      <div className={styles.photoUpload}><PageTray queue={photos} heading="Selected photos" captions /></div>
+      {savedPlace && <p role="status" className={styles.sectionHint}>Place details are saved. {photos.counts.uploaded || 0} of {photos.items.length} selected photos uploaded.</p>}
+    </fieldset>
+    <fieldset disabled={busy} className={styles.formFooter}>
+      {error && <p ref={errorMessage} tabIndex={-1} role="alert" className={styles.error}>{error}</p>}
+      <div className={styles.actions}>
+        <button type="submit" className={styles.primary}>{busy ? (savedPlace ? 'Saving links and photos…' : creating ? 'Adding place…' : 'Saving…') : savedPlace ? 'Retry unfinished items' : creating ? 'Add place' : 'Save changes'}</button>
+        {savedPlace ? <button type="button" onClick={viewSavedPlace}>View saved place</button> : <button type="button" onClick={onCancel}>{creating ? 'Cancel' : 'Cancel editing'}</button>}
+      </div>
+    </fieldset>
+  </form>
+}
+
+function DeletePlace({ location, onCancel }) {
+  const dialog = useRef(null)
+  const pending = useRef(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  useEffect(() => {
+    dialog.current.showModal()
+    return () => pending.current?.abort()
+  }, [])
+  async function remove() {
+    setBusy(true)
+    setError(null)
+    const controller = new AbortController()
+    pending.current = controller
+    try {
+      await locationsApi.remove(location.id, { signal: controller.signal })
+      if (!controller.signal.aborted) window.location.hash = link('locations')
+    } catch (failure) {
+      if (!controller.signal.aborted) { setError(failure.message); setBusy(false) }
+    }
+  }
+  return <dialog ref={dialog} className={styles.dialog} aria-labelledby="delete-place-heading" aria-describedby="delete-place-description"
+    onCancel={event => { event.preventDefault(); if (!busy) onCancel() }}>
+    <h2 id="delete-place-heading">Delete {location.name}?</h2>
+    <p id="delete-place-description">This place will disappear from the archive’s places, document links, and search filters. Its photos and stored associations will be retained.</p>
+    {error && <p role="alert" className={styles.error}>{error}</p>}
+    <div className={styles.actions}><button type="button" disabled={busy} onClick={onCancel} autoFocus>Keep place</button><button type="button" disabled={busy} onClick={remove}>{busy ? 'Deleting…' : 'Confirm delete'}</button></div>
+  </dialog>
+}
+
+export default function LocationPage({ id }) {
+  const request = useLocations(id ?? '')
+  const [editing, setEditing] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [notice, setNotice] = useState('')
+  const place = request.data
+  const page = useRef(null)
+  function editPlace() { setEditing(true); setNotice(''); page.current?.scrollIntoView({ block: 'start' }) }
+  return <div ref={page} className={styles.page}>
+    <nav aria-label="Breadcrumb"><a href={link('locations')}>← All places</a></nav>
+    <LoadState request={request} />
+    {place && <>
+      {editing ? <>
+        <header className={styles.heading}><div><p className={styles.eyebrow}>PLACE IN THE ARCHIVE</p><h1>{place.name}</h1></div></header>
+        <LocationForm location={place} onCancel={() => setEditing(false)} onSave={updated => { request.setData(updated); setEditing(false); setNotice('Place details saved.'); page.current?.scrollIntoView({ block: 'start' }); }} />
+      </> : <PlaceDetail place={place} notice={notice} onEdit={editPlace} onDelete={() => setDeleting(true)} />}
+      {deleting && <DeletePlace location={place} onCancel={() => setDeleting(false)} />}
+    </>}
+  </div>
+}
