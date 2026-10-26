@@ -50,7 +50,7 @@ function PlacePhotographs({ place, photos, onEdit }) {
     <button type="button" onClick={onEdit}>Add photographs</button>
   </section>
   return <section className={styles.photoCollection} aria-labelledby="place-photos-heading">
-    <div className={styles.photoToolbar}><h2 id="place-photos-heading">Photographs <span>{photos.length}</span></h2><span>{index + 1} / {photos.length}</span></div>
+    <div className={styles.photoToolbar}><h2 id="place-photos-heading">Photographs <span>{photos.length}</span></h2><span>{index + 1} / {photos.length}</span><button type="button" onClick={onEdit}>Add photographs</button></div>
     <figure className={styles.featurePhoto}>
       <button type="button" className={styles.photoStage} onClick={() => setExpanded(true)} aria-label={`Enlarge photograph ${index + 1} of ${place.name}`}>
         <GalleryImage src={photo.image_url} alt={photo.caption || `Photograph ${index + 1} of ${place.name}`} />
