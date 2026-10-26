@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 
 
 from app.routers import archive, document_images, documents, filters, health, locations, location_images, ocr_jobs
-from app.services.locations import DuplicateLocationName
+from app.services.locations import DuplicateLocationName, LocationNotFound
 from app.services.media import MediaError
 
 from app.services.document_locations import AssociationParentNotFound, DuplicateDocumentLocation
@@ -38,6 +38,11 @@ async def archive_not_implemented(request, exc):
 @app.exception_handler(DuplicateLocationName)
 async def duplicate_location_name(request, exc):
     return JSONResponse(status_code=409, content={"detail": "Location name already exists"})
+
+
+@app.exception_handler(LocationNotFound)
+async def location_not_found(request, exc):
+    return JSONResponse(status_code=404, content={"detail": "Location not found"})
 
 
 @app.exception_handler(MediaError)

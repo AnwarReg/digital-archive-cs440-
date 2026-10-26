@@ -267,8 +267,8 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 - `POST /api/locations` — implemented: create a location; `latitude`/`longitude` must be a pair or both omitted
 - `GET /api/locations` — implemented authenticated location list with original and modern names and their IDs; `has_coordinates=true` filters to map-ready records
 - `GET /api/locations/{id}` — full detail with nested `images[]` and linked `documents[]`
-- `PATCH /api/locations/{id}` — partial update
-- `DELETE /api/locations/{id}` — soft-delete; preserves `document_locations` rows
+- `PATCH /api/locations/{id}` — implemented: partial metadata update; coordinates must be sent together (both null clears them); returns updated location detail
+- `DELETE /api/locations/{id}` — implemented: soft-delete; preserves `document_locations` rows, photos, and stored files
 - `POST /api/locations/{id}/images` — upload a location photograph
 - `POST /api/documents/{id}/locations` — implemented: link a location to a document
 - `DELETE /api/documents/{id}/locations/{location_id}` — implemented: remove the association
@@ -293,6 +293,22 @@ Configure `STORAGE_PATH` to a private media directory. See the
 [photo storage contract](docs/location-photo-storage.md) for examples, exact
 limits/status codes, persistent deployment storage, cleanup and recovery, and
 outstanding team ownership agreements.
+
+### Editing and deleting locations (#66)
+
+Approved users may PATCH any of `name`, `kind`, `region`, `modern_name`,
+`description`, `latitude`, and `longitude`. Omitted fields are preserved;
+optional fields accept `null`. Names are trimmed and cannot be blank or null.
+Coordinates must be sent together, within their geographic bounds, or both
+`null` to remove the map position. Unknown fields and invalid input return 422;
+names reserved by another location (including a deleted one) return 409.
+
+DELETE returns an empty 204 and soft-deletes the place. It disappears from
+location lists, document places, search, and filters; its document links,
+photo rows, and files remain stored. Missing and already deleted locations
+return 404 for both write endpoints. Writes lock only the location row through
+commit, coordinating with association writes without acquiring document locks
+in reverse order. No migration is needed.
 
 
 ### Document/location association contract (L3, #35)

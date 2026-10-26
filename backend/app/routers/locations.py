@@ -1,10 +1,10 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.schemas.location import LocationCreate, LocationDetail, LocationRead
+from app.schemas.location import LocationCreate, LocationDetail, LocationPatch, LocationRead
 from app.services import locations
 
 router = APIRouter(prefix="/locations", tags=["locations"])
@@ -32,3 +32,18 @@ def get_location(location_id: Annotated[int, Path(gt=0)], db: DbSession):
     if location is None:
         raise HTTPException(status_code=404, detail="Location not found")
     return location
+
+
+@router.patch("/{location_id}", response_model=LocationDetail, responses={
+    404: {"description": "Location not found"},
+    409: {"description": "Location name already exists"},
+})
+def update_location(location_id: Annotated[int, Path(gt=0)], payload: LocationPatch, db: DbSession):
+    return locations.update_location(db, location_id, payload)
+
+
+@router.delete("/{location_id}", status_code=204, response_class=Response,
+               responses={404: {"description": "Location not found"}})
+def delete_location(location_id: Annotated[int, Path(gt=0)], db: DbSession):
+    locations.delete_location(db, location_id)
+    return Response(status_code=204)
