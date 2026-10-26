@@ -27,6 +27,25 @@ class LocationCreate(BaseModel):
         return self
 
 
+class LocationPatch(LocationCreate):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def trim_name(cls, value: str | None) -> str:
+        if value is None:
+            raise ValueError("name cannot be null")
+        return super().trim_name(value)
+
+    @model_validator(mode="after")
+    def require_coordinate_pair(self) -> "LocationPatch":
+        if ("latitude" in self.model_fields_set) != ("longitude" in self.model_fields_set):
+            raise ValueError("latitude and longitude must be sent together")
+        return self
+
+
 class LocationRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

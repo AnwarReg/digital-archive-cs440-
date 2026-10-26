@@ -11,6 +11,12 @@ function explainCreateFailure(error) {
   throw error
 }
 
+function explainPlaceFailure(error) {
+  if (error.status === 404) error.message = 'This document or place no longer exists.'
+  if (error.status === 422) error.message = 'That place could not be linked.'
+  return error
+}
+
 export const documentsApi = {
   create: (payload, options = {}) => request('/documents', { ...options, method: 'POST', body: payload }).catch(explainCreateFailure),
   filters: (_params = {}, options = {}) => request('/filters', options),
@@ -24,11 +30,27 @@ export const documentsApi = {
   get: (id, options = {}) => id == null || id === ''
     ? Promise.reject(noDocument())
     : request(documentPath(id), options),
+  update: (id, payload, options = {}) => request(documentPath(id), { ...options, method: 'PATCH', body: payload }),
+  // Attach a place to a document. Linking a place that is already linked (409) counts as done.
+  linkLocation: (id, locationId, options = {}) =>
+    request(documentPath(id, '/locations'), { ...options, method: 'POST', body: { location_id: Number(locationId) } })
+      .catch(error => {
+        if (error.status === 409) return { document_id: Number(id), location_id: Number(locationId) }
+        throw explainPlaceFailure(error)
+      }),
+  // Detach a place. The API answers 204 even if the place was not linked.
+  unlinkLocation: (id, locationId, options = {}) =>
+    request(documentPath(id, `/locations/${encodeURIComponent(locationId)}`), { ...options, method: 'DELETE' })
+      .catch(error => { throw explainPlaceFailure(error) }),
+  delete: (id, options = {}) => request(documentPath(id), { ...options, method: 'DELETE' }),
   images: (id, options = {}) => id == null || id === ''
     ? Promise.reject(noDocument())
     : request(documentPath(id, '/images'), options),
   // Fetch protected PDF bytes with Clerk's token instead of exposing the filesystem key.
   searchablePdf: (id, options = {}) => request(documentPath(id, '/searchable-pdf'), { ...options, blob: true }),
+  // Page edits use the same document-scoped route as the existing image list.
+  updateImage: (documentId, imageId, payload, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}`), { ...options, method: 'PATCH', body: payload }),
+  deleteImage: (documentId, imageId, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}`), { ...options, method: 'DELETE' }),
   // The document's latest OCR job, or null if it has never had one (the API answers 404).
   ocrJob: (id, options = {}) => request(`/ocr-jobs/${encodeURIComponent(id)}`, options)
     .catch(error => { if (error.status === 404) return null; throw error }),

@@ -149,3 +149,123 @@ def test_detail_missing(client):
 @pytest.mark.parametrize("location_id", ["0", "-1", "abc", "1.5"])
 def test_detail_invalid_id(client, location_id):
     assert client.get(f"/api/locations/{location_id}").status_code == 422
+
+
+def test_patch_preserves_omitted_fields_and_clears_optional_fields(client, db_session):
+    original = client.post("/api/locations", json=dict(
+        name="Original", kind="town", region="Coast", modern_name="Modern",
+        description="Description", latitude=5, longitude=-1,
+    )).json()
+    url = f"/api/locations/{original['id']}"
+    response = client.patch(url, json={"name": "  Renamed  ", "description": None})
+    assert response.status_code == 200
+    updated = response.json()
+    assert updated["name"] == "Renamed"
+    assert updated["description"] is None
+    for field in ("id", "kind", "region", "modern_name", "latitude", "longitude", "created_at"):
+        assert updated[field] == original[field]
+    assert updated["updated_at"] > original["updated_at"]
+    assert updated == client.get(url).json()
+    assert "deleted_at" not in updated and "_key" not in response.text
+    assert client.patch(url, json={}).json() == updated
+    cleared = client.patch(url, json=dict(
+        kind=None, region=None, modern_name=None, latitude=None, longitude=None,
+    ))
+    assert cleared.status_code == 200
+    assert all(cleared.json()[field] is None for field in
+               ("kind", "region", "modern_name", "latitude", "longitude"))
+    assert client.get("/api/locations?has_coordinates=true").json() == []
+    db_session.expire_all()
+    assert db_session.get(Location, original["id"]).name == "Renamed"
+
+
+@pytest.mark.parametrize("payload", [
+    {"name": None}, {"name": ""}, {"name": " \t "},
+    {"latitude": 0}, {"longitude": 0}, {"latitude": None}, {"longitude": None},
+    {"latitude": 0, "longitude": None}, {"latitude": None, "longitude": 0},
+    *[{"latitude": lat, "longitude": lon} for lat, lon in
+      [(91, 0), (-91, 0), (0, 181), (0, -181), ("NaN", 0), (0, "Infinity")]],
+    {"deleted_at": "2026-01-01T00:00:00Z"}, {"id": 500}, {"unknown": "value"},
+])
+def test_invalid_patch_does_not_change_location(client, payload):
+    original = client.post("/api/locations", json={"name": "Unchanged"}).json()
+    url = f"/api/locations/{original['id']}"
+    before = client.get(url).json()
+    assert client.patch(url, json=payload).status_code == 422
+    assert client.get(url).json() == before
+
+
+@pytest.mark.parametrize("latitude,longitude", [(-90, -180), (90, 180), (0, 0)])
+def test_patch_coordinate_boundaries(client, latitude, longitude):
+    location = client.post("/api/locations", json={"name": "Boundary"}).json()
+    response = client.patch(f"/api/locations/{location['id']}", json={
+        "latitude": latitude, "longitude": longitude,
+    })
+    assert response.status_code == 200
+    assert response.json()["latitude"] == latitude
+    assert response.json()["longitude"] == longitude
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+def test_patch_duplicate_name_rolls_back_all_changes(client, db_session, deleted):
+    reserved = Location(name="Reserved", deleted_at=datetime.now(timezone.utc) if deleted else None)
+    db_session.add(reserved)
+    db_session.commit()
+    original = client.post("/api/locations", json={"name": "Original", "region": "Coast"}).json()
+    url = f"/api/locations/{original['id']}"
+    before = client.get(url).json()
+    response = client.patch(url, json={"name": " Reserved ", "region": "Changed"})
+    assert response.status_code == 409
+    assert client.get(url).json() == before
+    assert client.patch(url, json={"name": "Original"}).status_code == 200
+
+
+def test_soft_delete_hides_location_and_preserves_links_photos_and_files(client, db_session, private_media_root):
+    from app.models import Document, DocumentLocation
+
+    location = Location(name="Disappear", latitude=0, longitude=0)
+    survivor = Location(name="Remain")
+    document = Document(reference="TEST/66")
+    db_session.add_all([location, survivor, document])
+    db_session.flush()
+    photo = LocationImage(location_id=location.id, position=1,
+                          image_key="full.jpg", thumbnail_key="thumb.jpg")
+    db_session.add(photo)
+    db_session.add_all(DocumentLocation(document_id=document.id, location_id=place.id)
+                       for place in (location, survivor))
+    db_session.commit()
+    for filename in ("full.jpg", "thumb.jpg"):
+        (private_media_root / filename).write_bytes(b"synthetic photo")
+    url = f"/api/locations/{location.id}"
+    document_url = f"/api/documents/{document.id}"
+    assert len(client.get(document_url).json()["locations"]) == 2
+    assert len(client.get("/api/filters").json()["locations"]) == 2
+    assert client.get("/api/documents", params={"location_id": location.id}).json()["total"] == 1
+    assert client.get("/api/documents", params={"q": "Disappear"}).json()["total"] == 1
+    response = client.delete(url)
+    assert response.status_code == 204 and response.content == b""
+    assert client.get(url).status_code == 404
+    assert client.delete(url).status_code == 404
+    assert client.patch(url, json={"name": "Revived"}).status_code == 404
+    assert [row["id"] for row in client.get("/api/locations").json()] == [survivor.id]
+    assert client.get("/api/locations?has_coordinates=true").json() == []
+    assert client.get(document_url).json()["locations"] == [{"id": survivor.id, "name": "Remain"}]
+    assert client.get("/api/filters").json()["locations"] == [{"id": survivor.id, "name": "Remain"}]
+    listed = client.get("/api/documents").json()["items"]
+    assert listed[0]["locations"] == ["Remain"]
+    assert client.get("/api/documents", params={"location_id": location.id}).json()["total"] == 0
+    assert client.get("/api/documents", params={"q": "Disappear"}).json()["total"] == 0
+    assert client.get(f"{url}/images/{photo.id}/file").status_code == 404
+    db_session.expire_all()
+    assert db_session.get(Location, location.id).deleted_at is not None
+    assert db_session.get(DocumentLocation, (document.id, location.id)) is not None
+    assert db_session.get(LocationImage, photo.id) is not None
+    for filename in ("full.jpg", "thumb.jpg"):
+        assert (private_media_root / filename).read_bytes() == b"synthetic photo"
+
+
+@pytest.mark.parametrize("method", ["patch", "delete"])
+@pytest.mark.parametrize("location_id,expected", [(2147483647, 404), (0, 422), (-1, 422), ("abc", 422)])
+def test_location_writes_missing_or_invalid_id(client, method, location_id, expected):
+    kwargs = {"json": {"name": "Test"}} if method == "patch" else {}
+    assert client.request(method, f"/api/locations/{location_id}", **kwargs).status_code == expected

@@ -3,7 +3,9 @@ import { useArchive } from '../hooks/useArchive'
 import { useUploadQueue } from '../hooks/useUploadQueue'
 import { documentsApi } from '../services/documentsApi'
 import { describeActiveJob, isActiveJob } from '../services/uploadQueue'
+import DocumentPlaces from './DocumentPlaces'
 import NewDocumentForm from './NewDocumentForm'
+import { linkPlaces, sortPlaces } from '../services/places'
 import PageTray from './PageTray'
 import styles from './UploadPages.module.css'
 
@@ -73,15 +75,31 @@ function ExistingDocumentPicker() {
 function NewDocument({ onReset }) {
   const queue = useUploadQueue()
   const [created, setCreated] = useState(null)
+  const [places, setPlaces] = useState([])
+  const [placeResult, setPlaceResult] = useState(null)
   const count = queue.items.length
+
+  // Places can only be linked once the document exists; a failure never undoes the document.
+  async function linkChosen(document) {
+    if (places.length) setPlaceResult(await linkPlaces(document.id, places))
+  }
+  async function retryPlaces() {
+    const retried = await linkPlaces(created.id, placeResult.failed.map(failure => failure.place))
+    setPlaceResult({ linked: sortPlaces([...placeResult.linked, ...retried.linked]), failed: retried.failed })
+  }
 
   // With images chosen, creating the document is part of the upload run, so the tray is locked
   // from the click onwards and the images sent are exactly the ones shown at that moment.
   async function create(payload) {
-    if (!count) return setCreated(await documentsApi.create(payload))
+    if (!count) {
+      const document = await documentsApi.create(payload)
+      setCreated(document)
+      return linkChosen(document)
+    }
     await queue.upload(async () => {
       const document = await documentsApi.create(payload)
       setCreated(document)
+      await linkChosen(document)
       return document.id
     })
   }
@@ -94,6 +112,7 @@ function NewDocument({ onReset }) {
       <section aria-label="Document details">
         {created ? <div className={styles.success} role="status">
           <p><strong>Document created:</strong> {created.reference}</p>
+          {placeResult?.linked.length > 0 && <p>Places: {placeResult.linked.map(place => place.name).join(', ')}</p>}
           {!count && <>
             <p>It has no images yet.</p>
             <p className={styles.nextSteps}>
@@ -103,7 +122,14 @@ function NewDocument({ onReset }) {
             </p>
           </>}
         </div> : <NewDocumentForm onSubmit={create}
+          places={places}
+          onAddPlace={place => setPlaces(current => sortPlaces([...current, place]))}
+          onRemovePlace={place => setPlaces(current => current.filter(chosen => chosen.id !== place.id))}
           submitLabel={count ? `Create document and upload ${plural(count, 'image')}` : 'Create document'} />}
+        {placeResult?.failed.length > 0 && <div className={styles.notice} role="alert">
+          <p>{plural(placeResult.failed.length, 'place')} could not be linked: {placeResult.failed.map(failure => failure.place.name).join(', ')}. {placeResult.failed[0].message}</p>
+          <button onClick={retryPlaces}>Retry linking</button>
+        </div>}
         {created && <UploadOutcome queue={queue} documentId={created.id} retryReady>
           <p className={styles.nextSteps}>
             <a className={styles.primaryLink} href={documentHash(created.id)}>View document →</a>
@@ -143,6 +169,7 @@ function ExistingDocument({ id }) {
           <div><dt>Subjects</dt><dd>{record.subjects.join(', ') || 'Not recorded'}</dd></div>
           <div><dt>Years</dt><dd>{[record.year_from, record.year_to].filter(year => year != null).join(' – ') || 'Not recorded'}</dd></div>
         </dl>
+        <DocumentPlaces documentId={id} initial={record.locations ?? []} />
         {activeJob && !queue.busy && queue.completion.state === 'idle' && <div className={styles.notice} role="status">
           <p>{describeActiveJob(jobRequest.data)}</p>
           <button onClick={jobRequest.retry}>Check again</button>
