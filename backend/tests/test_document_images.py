@@ -194,6 +194,22 @@ def test_invalid_nef_does_not_write_an_original(client, document, private_media_
     assert not (private_media_root / "documents" / str(document.id)).exists()
 
 
+@pytest.mark.parametrize("filename,content_type,expected_status", [
+    ("broken.jpg", "image/jpeg", 422),
+    ("broken.png", "image/png", 422),
+    ("broken.txt", "text/plain", 415),
+])
+def test_invalid_page_upload_leaves_no_files(client, document, private_media_root, filename, content_type, expected_status):
+    # Validation must reject corrupt or unsupported files before saving an original.
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": (filename, b"not an image", content_type)},
+        data={"position": "1"},
+    )
+    assert response.status_code == expected_status
+    assert not (private_media_root / "documents" / str(document.id)).exists()
+
+
 def test_duplicate_position_returns_409(client, document, fake_image):
     client.post(
         f"/api/documents/{document.id}/images",
@@ -408,6 +424,15 @@ def test_delete_page_requeues_remaining_pages_and_removes_pdf(client, document, 
     assert len(jobs) == 1
     assert jobs[0].status == "pending"
     assert jobs[0].pages_total == 1
+
+
+def test_delete_during_assembly_does_not_start_ocr(client, document, fake_image, db_session):
+    # Before complete-upload, editors can replace a page without locking uploads behind OCR.
+    first_id = _upload(client, document, fake_image, position=1)
+    _upload(client, document, fake_image, position=2)
+    assert client.delete(f"/api/documents/{document.id}/images/{first_id}").status_code == 204
+    assert db_session.query(OcrJob).filter_by(document_id=document.id).count() == 0
+    _upload(client, document, fake_image, position=3)
 
 
 def test_delete_last_page_does_not_queue_ocr(client, document, fake_image, db_session):

@@ -274,6 +274,7 @@ function Document({ route }) {
   const id = /^[1-9]\d*$/.test(route.id ?? '') ? route.id : null
   const documentRequest = useArchive('get', id)
   const pagesRequest = useArchive('images', id)
+  const pdfJobRequest = useArchive('ocrJob', id)
   const [pdfLoading, setPdfLoading] = useState(false)
   const [pdfError, setPdfError] = useState('')
   // Choosing a page from the grid below brings the viewer back into view.
@@ -294,6 +295,9 @@ function Document({ route }) {
   const index = !pages ? -1 : chosen >= 0 ? chosen : Math.max(0, firstMatchingPage(pages, route.q))
   const selected = pages?.[index]
   const locations = record.locations ?? []
+  // The job status gives an early availability hint; the download endpoint still
+  // handles 404 if another edit invalidates the PDF before the user clicks.
+  const pdfReady = pdfJobRequest.data?.status === 'done'
   function showPage(page) { if (page) window.location.hash = href({ ...route, image: page.id }) }
   async function downloadPdf() {
     setPdfLoading(true)
@@ -336,9 +340,12 @@ function Document({ route }) {
       </div>
       <div className={styles.detailActions}>
         <a className={styles.outlineButton} href={backHref}>← Back to results</a>
-        <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading}>
+        <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading || !pdfReady}>
           {pdfLoading ? 'Preparing PDF…' : '↓ Download searchable PDF'}
         </button>
+        {!pdfReady && <p role="status">{pdfJobRequest.loading ? 'Checking PDF availability…' : pdfJobRequest.error ? 'PDF availability could not be checked.' : 'Searchable PDF not ready yet.'}
+          {!pdfJobRequest.loading && <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
+        </p>}
         {pdfError && <p role="alert">{pdfError}</p>}
       </div>
     </header>

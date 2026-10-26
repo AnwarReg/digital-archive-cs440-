@@ -217,6 +217,8 @@ erDiagram
 - Deleting a **location** soft-deletes it; existing `document_locations` rows are preserved but the location is excluded from map and filter results.
 - Image and PDF bytes are **never** stored in the database — only their relative storage keys. Keys are never sent to browsers; images and searchable PDFs are delivered through authenticated API endpoints (SRS 5.1).
 
+Document uploads accept JPEG and PNG files up to 20 MiB, or Nikon NEF files up to 64 MiB. Decoded images must be no larger than 40 million pixels or 12,000 pixels on either side; this excludes some 45 MP cameras unless their scans are resized first. The API prepares at most two uploads at once per backend process to limit memory use during RAW conversion.
+
 **Later, when the features that need them are built:** word-level bounding boxes from OCR (SRS 5.2.3), related documents (SRS 3.5), and user/allowlist table to replace the env-var allowlist.
 
 ## Changing the database schema

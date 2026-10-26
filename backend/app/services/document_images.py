@@ -1,10 +1,11 @@
 import logging
 from io import BytesIO
 from pathlib import Path
+from threading import BoundedSemaphore
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile, status
-from PIL import Image, ImageOps
+from PIL import Image
 import rawpy
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -15,6 +16,7 @@ from app.models import Document, DocumentImage, OcrJob
 from app.schemas.document_images import DocumentImageUpdate
 
 MAX_NEF_BYTES = 64 * 1024 * 1024
+IMAGE_PREPARATION_SLOTS = BoundedSemaphore(2)
 LOG = logging.getLogger(__name__)
 
 
@@ -51,39 +53,40 @@ def _process_and_save(file: UploadFile, document_id: int, stem: str) -> tuple[st
     storage_root = media.storage_root()
     base = storage_root / "documents" / str(document_id)
 
-    # Keep the established JPEG/PNG path unchanged; only NEF needs RAW decoding.
+    # Bound both file size and concurrent decodes before creating any media files.
     suffix = Path(file.filename or "upload").suffix or ".jpg"
     is_nef = suffix.lower() == ".nef"
-    raw = file.file.read(MAX_NEF_BYTES + 1 if is_nef else -1)
-    if is_nef and len(raw) > MAX_NEF_BYTES:
-        raise media.MediaError(413, "NEF image exceeds the 64 MiB upload limit")
-    image = _decode_nef(raw) if is_nef else None
+    if not is_nef and suffix.lower() not in (".jpg", ".jpeg", ".png"):
+        raise media.MediaError(415, "Only JPEG, PNG, and NEF pages are supported")
+    # A process can hold at most two large uploads in memory at once without
+    # keeping the document locked while other requests wait their turn.
+    with IMAGE_PREPARATION_SLOTS:
+        limit = MAX_NEF_BYTES if is_nef else media.MAX_UPLOAD_BYTES
+        raw = file.file.read(limit + 1)
+        if len(raw) > limit:
+            raise media.MediaError(413, "NEF image exceeds the 64 MiB upload limit" if is_nef else "Image exceeds the 20 MiB upload limit")
+        if is_nef:
+            img = _decode_nef(raw)
+        else:
+            img = media.decode_photo(BytesIO(raw), file.content_type)
 
-    # Keep RAW decoding separate; ordinary photos need their EXIF rotation baked
-    # into the pixels before the new JPEG loses the camera's orientation tag.
-    if image is not None:
-        img = image
-    else:
-        with Image.open(BytesIO(raw)) as source:
-            img = ImageOps.exif_transpose(source).convert("RGB")
-
-    # Unique storage names let concurrent uploads prepare files without overwriting each other.
-    storage_name = f"{stem}-{uuid4().hex}"
-    orig_path = base / "originals" / f"{storage_name}{suffix}"
-    img_path = base / "images" / f"{storage_name}.jpg"
-    thumb_path = base / "thumbnails" / f"{storage_name}.jpg"
-    paths = (orig_path, img_path, thumb_path)
-    try:
-        for directory in {path.parent for path in paths}:
-            directory.mkdir(parents=True, exist_ok=True)
-        orig_path.write_bytes(raw)
-        media.save_derivatives(img, img_path, thumb_path)
-    except Exception:
-        # A failed conversion must not leave a partial original or derivative behind.
-        _remove_upload_files(document_id, tuple(path.relative_to(storage_root).as_posix() for path in paths))
-        raise
-    finally:
-        img.close()
+        # Unique storage names keep concurrent uploads from overwriting each other.
+        storage_name = f"{stem}-{uuid4().hex}"
+        orig_path = base / "originals" / f"{storage_name}{suffix}"
+        img_path = base / "images" / f"{storage_name}.jpg"
+        thumb_path = base / "thumbnails" / f"{storage_name}.jpg"
+        paths = (orig_path, img_path, thumb_path)
+        try:
+            for directory in {path.parent for path in paths}:
+                directory.mkdir(parents=True, exist_ok=True)
+            orig_path.write_bytes(raw)
+            media.save_derivatives(img, img_path, thumb_path)
+        except Exception:
+            # A failed conversion must not leave partial files behind.
+            _remove_upload_files(document_id, tuple(path.relative_to(storage_root).as_posix() for path in paths))
+            raise
+        finally:
+            img.close()
 
     def rel(p: Path) -> str:
         # Database keys use Linux-style separators even when uploads run on Windows.
@@ -288,7 +291,9 @@ def delete_image(db: Session, document_id: int, image_id: int) -> None:
     pages_remaining = db.scalar(
         select(func.count()).select_from(DocumentImage).where(DocumentImage.document_id == document_id)
     )
-    if pages_remaining:
+    # Assembly-time deletions need no OCR job. Rebuild only an already-published
+    # PDF or replace the pending job that was cancelled above.
+    if pages_remaining and (old_pdf_key or job_rows):
         ocr_jobs.queue_job(db, document_id, pages_remaining)
     db.commit()
 
