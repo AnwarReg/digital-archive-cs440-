@@ -1,5 +1,7 @@
+import logging
 from io import BytesIO
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile, status
 from PIL import Image, ImageOps
@@ -13,6 +15,7 @@ from app.models import Document, DocumentImage, OcrJob
 from app.schemas.document_images import DocumentImageUpdate
 
 MAX_NEF_BYTES = 64 * 1024 * 1024
+LOG = logging.getLogger(__name__)
 
 
 def _decode_nef(raw: bytes) -> Image.Image:
@@ -30,6 +33,19 @@ def _decode_nef(raw: bytes) -> Image.Image:
         raise media.MediaError(422, "Invalid or unsupported NEF image data") from exc
 
 
+def _remove_upload_files(document_id: int, keys: tuple[str, str, str]) -> None:
+    # Only remove files staged for this document; a failed upload must not touch other media.
+    root = media.storage_root()
+    document_root = (root / "documents" / str(document_id)).resolve()
+    for key in keys:
+        path = (root / key).resolve()
+        if path.is_relative_to(document_root):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                LOG.warning("Could not remove rejected upload file %s", path, exc_info=True)
+
+
 def _process_and_save(file: UploadFile, document_id: int, stem: str) -> tuple[str, str, str]:
     """Save original, web JPEG, and thumbnail. Returns (original_key, image_key, thumbnail_key)."""
     storage_root = media.storage_root()
@@ -43,16 +59,6 @@ def _process_and_save(file: UploadFile, document_id: int, stem: str) -> tuple[st
         raise media.MediaError(413, "NEF image exceeds the 64 MiB upload limit")
     image = _decode_nef(raw) if is_nef else None
 
-    orig_dir = base / "originals"
-    img_dir = base / "images"
-    thumb_dir = base / "thumbnails"
-    for d in (orig_dir, img_dir, thumb_dir):
-        d.mkdir(parents=True, exist_ok=True)
-
-    # Save original as-is
-    orig_path = orig_dir / f"{stem}{suffix}"
-    orig_path.write_bytes(raw)
-
     # Keep RAW decoding separate; ordinary photos need their EXIF rotation baked
     # into the pixels before the new JPEG loses the camera's orientation tag.
     if image is not None:
@@ -61,10 +67,21 @@ def _process_and_save(file: UploadFile, document_id: int, stem: str) -> tuple[st
         with Image.open(BytesIO(raw)) as source:
             img = ImageOps.exif_transpose(source).convert("RGB")
 
-    img_path = img_dir / f"{stem}.jpg"
-    thumb_path = thumb_dir / f"{stem}.jpg"
+    # Unique storage names let concurrent uploads prepare files without overwriting each other.
+    storage_name = f"{stem}-{uuid4().hex}"
+    orig_path = base / "originals" / f"{storage_name}{suffix}"
+    img_path = base / "images" / f"{storage_name}.jpg"
+    thumb_path = base / "thumbnails" / f"{storage_name}.jpg"
+    paths = (orig_path, img_path, thumb_path)
     try:
+        for directory in {path.parent for path in paths}:
+            directory.mkdir(parents=True, exist_ok=True)
+        orig_path.write_bytes(raw)
         media.save_derivatives(img, img_path, thumb_path)
+    except Exception:
+        # A failed conversion must not leave a partial original or derivative behind.
+        _remove_upload_files(document_id, tuple(path.relative_to(storage_root).as_posix() for path in paths))
+        raise
     finally:
         img.close()
 
@@ -82,50 +99,55 @@ def upload_image(
     position: int,
     page_label: str | None,
 ) -> DocumentImage:
-    # Serialize page changes with OCR publication so an older worker cannot
-    # publish a PDF after this upload invalidates it.
-    document = db.scalar(
-        select(Document)
-        .where(Document.id == document_id, Document.deleted_at.is_(None))
-        .with_for_update()
-    )
-    if document is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
-    active_job = db.scalar(
-        select(OcrJob.id).where(
-            OcrJob.document_id == document_id,
-            OcrJob.status.in_(ocr_jobs.ACTIVE_STATUSES),
-        ).limit(1)
-    )
-    if active_job is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="OCR is active for this document. Add pages after it finishes.")
-
     stem = Path(file.filename or "upload").stem
-
+    # Decode and write before locking so large uploads do not serialize needlessly.
     original_key, image_key, thumbnail_key = _process_and_save(file, document_id, stem)
+    keys = (original_key, image_key, thumbnail_key)
 
-    image = DocumentImage(
-        document_id=document_id,
-        filename=stem,
-        position=position,
-        page_label=page_label,
-        original_key=original_key,
-        image_key=image_key,
-        thumbnail_key=thumbnail_key,
-    )
-    db.add(image)
-    old_pdf_key = document.ocr_pdf_key
-    document.ocr_pdf_key = None
+    # Hold the document lock only while checking OCR and committing the new page.
     try:
+        document = db.scalar(
+            select(Document)
+            .where(Document.id == document_id, Document.deleted_at.is_(None))
+            .with_for_update()
+        )
+        if document is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        active_job = db.scalar(
+            select(OcrJob.id).where(
+                OcrJob.document_id == document_id,
+                OcrJob.status.in_(ocr_jobs.ACTIVE_STATUSES),
+            ).limit(1)
+        )
+        if active_job is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="OCR is active for this document. Add pages after it finishes.")
+
+        image = DocumentImage(
+            document_id=document_id,
+            filename=stem,
+            position=position,
+            page_label=page_label,
+            original_key=original_key,
+            image_key=image_key,
+            thumbnail_key=thumbnail_key,
+        )
+        db.add(image)
+        old_pdf_key = document.ocr_pdf_key
+        document.ocr_pdf_key = None
         db.commit()
     except IntegrityError as e:
         db.rollback()
+        _remove_upload_files(document_id, keys)
         detail = str(e.orig)
         if "uq_document_images_document_position" in detail:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Position {position} is already taken for this document")
         if "uq_document_images_document_filename" in detail:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"A page with filename '{stem}' already exists for this document")
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Conflict inserting image")
+    except Exception:
+        db.rollback()
+        _remove_upload_files(document_id, keys)
+        raise
     # Remove the superseded file only after a successful commit; a failed upload
     # must leave the old PDF available.
     media.remove_searchable_pdf(old_pdf_key, document_id)
