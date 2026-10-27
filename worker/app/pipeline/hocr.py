@@ -16,6 +16,38 @@ class Line:
     words: list[Word] = field(default_factory=list)
 
 
+def lines_to_json(lines: list[Line]) -> list[dict]:
+    # JSON arrays preserve the OCR reading order and every box needed for PDF
+    # reconstruction. An empty list is a valid page with no recognized words.
+    return [
+        {
+            "bbox": list(line.bbox),
+            "words": [
+                {"text": word.text, "bbox": list(word.bbox), "space_before": word.space_before}
+                for word in line.words
+            ],
+        }
+        for line in lines
+    ]
+
+
+def lines_from_json(data: list[dict]) -> list[Line]:
+    return [
+        Line(
+            bbox=tuple(line["bbox"]),
+            words=[
+                Word(
+                    text=word["text"],
+                    bbox=tuple(word["bbox"]),
+                    space_before=word["space_before"],
+                )
+                for word in line["words"]
+            ],
+        )
+        for line in data
+    ]
+
+
 def _parse_bbox(title: str) -> tuple[int, int, int, int]:
     for part in title.split(';'):
         part = part.strip()

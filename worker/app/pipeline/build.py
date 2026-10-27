@@ -48,6 +48,75 @@ def _lines_to_text(lines: list[Line]) -> str:
     return '\n'.join(parts)
 
 
+def _append_searchable_page(
+    writer: PdfWriter, base_bytes: bytes, width_pt: float, height_pt: float,
+    lines: list[Line], render_dpi: int, font_path: str, visible: bool,
+) -> None:
+    overlay_bytes = build_overlay(
+        lines=lines,
+        page_width_pt=width_pt,
+        page_height_pt=height_pt,
+        render_dpi=render_dpi,
+        font_path=font_path,
+        visible=visible,
+    )
+    # Merge after attaching the base page; newer pypdf requires ownership.
+    base_page = PdfReader(io.BytesIO(base_bytes)).pages[0]
+    overlay_page = PdfReader(io.BytesIO(overlay_bytes)).pages[0]
+    writer.add_page(base_page).merge_page(overlay_page)
+
+
+def rebuild_pdf(
+    image_paths: list[Path], line_sets: list[list[Line]], output_pdf: Path,
+    render_dpi: int, font_path: str, visible: bool = False,
+    on_page_complete: Callable[[int], None] | None = None,
+) -> None:
+    """Recreate the PDF in current page order using saved text positions."""
+    if len(image_paths) != len(line_sets):
+        raise ValueError("Saved OCR line count does not match document pages")
+    writer = PdfWriter()
+    for page_num, (image_path, lines) in enumerate(zip(image_paths, line_sets, strict=True), start=1):
+        base_bytes, width_pt, height_pt = image_to_pdf_bytes(image_path, render_dpi)
+        _append_searchable_page(
+            writer, base_bytes, width_pt, height_pt,
+            lines, render_dpi, font_path, visible,
+        )
+        if on_page_complete is not None:
+            on_page_complete(page_num)
+    output_pdf.parent.mkdir(parents=True, exist_ok=True)
+    with output_pdf.open('wb') as stream:
+        writer.write(stream)
+
+
+def recognize_image(
+    image_path: Path, engine: OcrEngine,
+    before_ocr: Callable[[], None] | None = None,
+) -> tuple[str, list[Line]]:
+    """Recognize one upright page, preserving lines for a later PDF rebuild."""
+    # The source may carry an EXIF rotation; the OCR engine sees the same
+    # upright pixels that the PDF renderer uses.
+    with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as stream:
+        corrected_path = Path(stream.name)
+    try:
+        with Image.open(image_path) as raw:
+            with ImageOps.exif_transpose(raw) as upright:
+                upright.save(corrected_path, format='PNG')
+        if before_ocr is not None:
+            before_ocr()
+        lines = engine.recognize(corrected_path)
+        if before_ocr is not None:
+            before_ocr()
+    finally:
+        corrected_path.unlink(missing_ok=True)
+
+    # Store normalized words with their coordinates so unchanged pages never
+    # require a second OCR request merely to rebuild the searchable PDF.
+    for line in lines:
+        for word in line.words:
+            word.text = normalize(word.text)
+    return _lines_to_text(lines), lines
+
+
 def process_images(
     image_paths: list[Path],
     output_pdf: Path,
@@ -56,7 +125,7 @@ def process_images(
     render_dpi: int,
     font_path: str,
     visible: bool = False,
-    on_page_complete: Callable[[int, str], None] | None = None,
+    on_page_complete: Callable[[int, str, list[Line]], None] | None = None,
     before_ocr: Callable[[], None] | None = None,
 ) -> None:
     """Process a list of images into a searchable multi-page PDF and text file.
@@ -83,46 +152,19 @@ def process_images(
         print(f'        {w_pt:.0f}x{h_pt:.0f} pt at {render_dpi} dpi')
 
         print(f'  [2/5] Running OCR recognition...')
-        with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as f:
-            corrected_path = Path(f.name)
-        try:
-            with Image.open(image_path) as raw:
-                img = ImageOps.exif_transpose(raw)
-                img.save(corrected_path, format='PNG')
-            if before_ocr is not None:
-                before_ocr()
-            lines = engine.recognize(corrected_path)
-            if before_ocr is not None:
-                before_ocr()
-        finally:
-            corrected_path.unlink(missing_ok=True)
+        page_text, lines = recognize_image(image_path, engine, before_ocr)
         print(f'        {len(lines)} line(s) recognized')
 
         print(f'  [3/5] Normalizing text...')
-        for line in lines:
-            for word in line.words:
-                word.text = normalize(word.text)
-
         print(f'  [4/5] Building text overlay...')
-        overlay_bytes = build_overlay(
-            lines=lines,
-            page_width_pt=w_pt,
-            page_height_pt=h_pt,
-            render_dpi=render_dpi,
-            font_path=font_path,
-            visible=visible,
-        )
-
         print(f'  [5/5] Merging overlay onto page...')
-        # Merge only after attaching the base page; newer pypdf requires ownership.
-        base_page = PdfReader(io.BytesIO(base_bytes)).pages[0]
-        overlay_page = PdfReader(io.BytesIO(overlay_bytes)).pages[0]
-        writer.add_page(base_page).merge_page(overlay_page)
-        page_text = _lines_to_text(lines)
+        _append_searchable_page(
+            writer, base_bytes, w_pt, h_pt, lines, render_dpi, font_path, visible,
+        )
         txt_pages.append(page_text)
         # Persist text and progress per page so a long OCR run is observable.
         if on_page_complete is not None:
-            on_page_complete(page_num, page_text)
+            on_page_complete(page_num, page_text, lines)
         print(f'        Page {page_num} done.')
 
     print(f'Writing PDF → {output_pdf}')

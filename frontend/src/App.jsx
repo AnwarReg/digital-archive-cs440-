@@ -10,7 +10,7 @@ import LocationPage, { LocationsList } from './components/LocationPage'
 import { locationsApi } from './services/locationsApi'
 import { locationFilterOptions } from './services/browseFilters'
 import { documentsApi } from './services/documentsApi'
-import { firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './services/documentPages'
+import { exactSearchPhrase, findQuotedPhraseMatch, firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './services/documentPages'
 import styles from './App.module.css'
 import browseStyles from './components/BrowsePage.module.css'
 import cardStyles from './components/DocumentCard.module.css'
@@ -84,9 +84,13 @@ function readRoute() { return Object.fromEntries(new URLSearchParams(window.loca
 function href(params) { return `#${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== '' && value != null))}` }
 function Highlight({ text, query }) {
   if (!query?.trim()) return text
-  const term = query.trim(); const index = text.toLowerCase().indexOf(term.toLowerCase())
+  const quoted = exactSearchPhrase(query)
+  const term = quoted || query.trim()
+  const match = quoted ? findQuotedPhraseMatch(text, quoted) : null
+  const index = quoted ? (match?.index ?? -1) : text.toLowerCase().indexOf(term.toLowerCase())
   if (index < 0) return text
-  return <>{text.slice(0, index)}<mark>{text.slice(index, index + term.length)}</mark><Highlight text={text.slice(index + term.length)} query={term} /></>
+  const length = match ? match.length : term.length
+  return <>{text.slice(0, index)}<mark>{text.slice(index, index + length)}</mark><Highlight text={text.slice(index + length)} query={query} /></>
 }
 function Search({ route, large = false }) {
   return <form className={`${styles.search} ${large ? styles.largeSearch : ''}`} onSubmit={event => { event.preventDefault(); window.location.hash = href({ view: 'browse', q: new FormData(event.currentTarget).get('q').trim() }) }}>
@@ -209,6 +213,7 @@ function Browse({ route }) {
               {route.q && <option value="relevance">Best match</option>}
               <option value="reference">Archive reference</option>
               <option value="year_from">Year: oldest first</option>
+              <option value="year_newest">Year: newest first</option>
               <option value="created_at">Recently added</option>
             </select></label>
           </div>
@@ -346,14 +351,16 @@ function Document({ route }) {
         {selected && <p className={styles.detailSubtitle}>{pageSubtitle(selected, record.reference)}</p>}
       </div>
       <div className={styles.detailActions}>
-        <a className={styles.outlineButton} href={backHref}>← Back to results</a>
-        <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading || !pdfReady}>
-          {pdfLoading ? 'Preparing PDF…' : '↓ Download searchable PDF'}
-        </button>
-        {!pdfReady && <p role="status">{pdfJobRequest.loading ? 'Checking PDF availability…' : pdfJobRequest.error ? 'PDF availability could not be checked.' : 'Searchable PDF not ready yet.'}
-          {!pdfJobRequest.loading && <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
-        </p>}
-        {pdfError && <p role="alert">{pdfError}</p>}
+        <a className={`${styles.outlineButton} ${styles.compactOutlineButton}`} href={backHref}><span aria-hidden="true">← </span><span>Back to<br />results</span></a>
+        <div className={styles.pdfDownloadGroup}>
+          <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading || !pdfReady}>
+            {pdfLoading ? 'Preparing PDF…' : '↓ Download searchable PDF'}
+          </button>
+          {!pdfReady && <p className={styles.pdfStatus} role="status">{pdfJobRequest.loading ? 'Checking PDF availability…' : pdfJobRequest.error ? 'PDF availability could not be checked.' : 'Searchable PDF not ready yet.'}
+            {!pdfJobRequest.loading && <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
+          </p>}
+          {pdfError && <p className={styles.pdfStatus} role="alert">{pdfError}</p>}
+        </div>
       </div>
     </header>
 

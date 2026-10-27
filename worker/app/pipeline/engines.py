@@ -199,6 +199,9 @@ class GeminiEngine:
         print('  [Kraken] running segmentation...')
         lines = _filter_small_lines([Line(bbox=box) for box in _segment_image(image_path)])
         print(f'  [Kraken] {len(lines)} line(s) after filtering')
+        if not lines:
+            print('  [Kraken] no lines detected — page recorded as blank')
+            return []
 
         print('  [annotate] drawing numbered bboxes...')
         annotated = _annotate_lines(img, lines)
