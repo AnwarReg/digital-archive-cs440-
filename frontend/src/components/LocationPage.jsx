@@ -3,6 +3,7 @@ import PlaceDetail from './PlaceDetail'
 import PlaceFlowHero from './PlaceFlowHero'
 import PlaceGalleryCard from './PlaceGalleryCard'
 import PageTray from './PageTray'
+import ProtectedImage from './ProtectedImage'
 import LocationDocumentPicker from './LocationDocumentPicker'
 import { useLocationPhotoQueue } from '../hooks/useLocationPhotoQueue'
 import { locationsApi } from '../services/locationsApi'
@@ -86,19 +87,74 @@ export function LocationsList() {
 }
 
 // Label / description / validation hierarchy adapted from 21st.dev's coss.com Field reference.
-function LocationForm({ location, onSave, onCancel, onDelete }) {
+function LocationForm({ location, onSave, onCancel, onDelete, onPlaceChange }) {
   const creating = !location
   const formId = useId()
   const [draft, setDraft] = useState(() => locationDraft(location ?? {}))
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const [savedPlace, setSavedPlace] = useState(null)
+  const [existingPhotos, setExistingPhotos] = useState(() => [...(location?.images ?? [])].sort((a, b) => a.position - b.position || a.id - b.id))
+  const [photoCaptions, setPhotoCaptions] = useState(() => Object.fromEntries((location?.images ?? []).map(image => [image.id, image.caption ?? ''])))
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const [photoNotice, setPhotoNotice] = useState(null)
   const [documents, setDocuments] = useState(() => (location?.documents || []).map(document => ({ ...document, status: 'linked', error: null })))
   const photos = useLocationPhotoQueue({ locked: busy || Boolean(savedPlace) })
   const pending = useRef(null)
   const errorMessage = useRef(null)
   useEffect(() => () => pending.current?.abort(), [])
   useEffect(() => { if (error) errorMessage.current?.focus() }, [error])
+  async function refreshPlacePhotos() {
+    const updated = await locationsApi.get(location.id)
+    const ordered = [...updated.images].sort((a, b) => a.position - b.position || a.id - b.id)
+    setExistingPhotos(ordered)
+    setPhotoCaptions(Object.fromEntries(ordered.map(image => [image.id, image.caption ?? ''])))
+    onPlaceChange?.(updated)
+  }
+  async function savePhotoCaption(image) {
+    const caption = photoCaptions[image.id] ?? ''
+    if (caption === (image.caption ?? '')) return
+    setPhotoBusy(true)
+    setPhotoNotice(null)
+    try {
+      await locationsApi.updateImage(location.id, image.id, { caption: caption.trim() || null })
+      await refreshPlacePhotos()
+      setPhotoNotice({ kind: 'success', text: 'Photo caption saved.' })
+    } catch (failure) {
+      setPhotoNotice({ kind: 'error', text: failure.message })
+    } finally { setPhotoBusy(false) }
+  }
+  async function movePhoto(image, direction) {
+    const index = existingPhotos.findIndex(item => item.id === image.id)
+    const neighbor = existingPhotos[index + direction]
+    if (!neighbor) return
+    setPhotoBusy(true)
+    setPhotoNotice(null)
+    try {
+      // Positions are unique, so move through a free position to swap adjacent photos.
+      const temporary = Math.max(0, ...existingPhotos.map(item => item.position)) + 1
+      await locationsApi.updateImage(location.id, image.id, { position: temporary })
+      await locationsApi.updateImage(location.id, neighbor.id, { position: image.position })
+      await locationsApi.updateImage(location.id, image.id, { position: neighbor.position })
+      await refreshPlacePhotos()
+      setPhotoNotice({ kind: 'success', text: 'Photo order saved.' })
+    } catch (failure) {
+      try { await refreshPlacePhotos() } catch { /* Keep the operation error visible. */ }
+      setPhotoNotice({ kind: 'error', text: failure.message })
+    } finally { setPhotoBusy(false) }
+  }
+  async function removePhoto(image) {
+    if (!window.confirm(`Delete this photo from “${location.name}”? This cannot be undone.`)) return
+    setPhotoBusy(true)
+    setPhotoNotice(null)
+    try {
+      await locationsApi.deleteImage(location.id, image.id)
+      await refreshPlacePhotos()
+      setPhotoNotice({ kind: 'success', text: 'Photo deleted.' })
+    } catch (failure) {
+      setPhotoNotice({ kind: 'error', text: failure.message })
+    } finally { setPhotoBusy(false) }
+  }
   async function save(event) {
     event.preventDefault()
     if (pending.current) return
@@ -194,7 +250,29 @@ function LocationForm({ location, onSave, onCancel, onDelete }) {
     </fieldset>
     <fieldset disabled={busy} className={styles.formSection} aria-describedby={`${formId}-photos-hint`}>
       <legend>Photographs <span className={styles.optional}>Optional</span></legend>
-      <p id={`${formId}-photos-hint`} className={styles.sectionHint}>Choose multiple JPEG or PNG photos, up to 20 MB each. Add captions and arrange them before saving. New photos follow any already saved for this place.</p>
+      <p id={`${formId}-photos-hint`} className={styles.sectionHint}>Choose JPEG or PNG photographs, up to 20 MB each. New photos follow the saved photographs below.</p>
+      {!creating && <div className={styles.savedPhotoEditor}>
+        <h3>Saved photographs <span>{existingPhotos.length}</span></h3>
+        {photoNotice && <p className={photoNotice.kind === 'error' ? styles.photoError : styles.photoSuccess} role={photoNotice.kind === 'error' ? 'alert' : 'status'}>{photoNotice.text}</p>}
+        {existingPhotos.length === 0 ? <p className={styles.sectionHint}>No photographs have been added to this place yet.</p> : <ol className={styles.savedPhotos} aria-label={`Saved photographs of ${location.name}`}>
+          {existingPhotos.map((image, index) => <li key={image.id}>
+            <ProtectedImage className={styles.savedPhotoThumbnail} src={image.thumbnail_url} alt={`Photograph ${index + 1} of ${location.name}`} loading="lazy" />
+            <div className={styles.savedPhotoFields}>
+              <label htmlFor={`${formId}-photo-caption-${image.id}`}>Caption for photo {index + 1}</label>
+              <input id={`${formId}-photo-caption-${image.id}`} value={photoCaptions[image.id] ?? ''}
+                onChange={event => setPhotoCaptions(current => ({ ...current, [image.id]: event.target.value }))}
+                onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }}
+                disabled={photoBusy} placeholder="Add a caption" />
+              <div className={styles.photoActions}>
+                <button type="button" disabled={photoBusy || (photoCaptions[image.id] ?? '') === (image.caption ?? '')} onClick={() => savePhotoCaption(image)}>Save caption</button>
+                <button type="button" aria-label={`Move photo ${index + 1} up`} disabled={photoBusy || index === 0} onClick={() => movePhoto(image, -1)}>↑ Move up</button>
+                <button type="button" aria-label={`Move photo ${index + 1} down`} disabled={photoBusy || index === existingPhotos.length - 1} onClick={() => movePhoto(image, 1)}>↓ Move down</button>
+                <button type="button" className={styles.removePhoto} disabled={photoBusy} onClick={() => removePhoto(image)}>Delete photo</button>
+              </div>
+            </div>
+          </li>)}
+        </ol>}
+      </div>}
       <div className={styles.photoUpload}><PageTray queue={photos} heading="Selected photos" captions /></div>
       {savedPlace && <p role="status" className={styles.sectionHint}>Place details are saved. {photos.counts.uploaded || 0} of {photos.items.length} selected photos uploaded.</p>}
     </fieldset>
@@ -253,7 +331,7 @@ export default function LocationPage({ id }) {
     {place && <>
       {editing ? <>
         <header className={styles.heading}><div><p className={styles.eyebrow}>PLACE IN THE ARCHIVE</p><h1>{place.name}</h1></div></header>
-        <LocationForm location={place} onDelete={() => setDeleting(true)} onCancel={() => setEditing(false)} onSave={updated => { request.setData(updated); setEditing(false); setNotice('Place details saved.'); page.current?.scrollIntoView({ block: 'start' }); }} />
+        <LocationForm location={place} onDelete={() => setDeleting(true)} onCancel={() => setEditing(false)} onPlaceChange={request.setData} onSave={updated => { request.setData(updated); setEditing(false); setNotice('Place details saved.'); page.current?.scrollIntoView({ block: 'start' }); }} />
       </> : <PlaceDetail place={place} notice={notice} onEdit={editPlace} onDelete={() => setDeleting(true)} />}
       {deleting && <DeletePlace location={place} onCancel={() => setDeleting(false)} />}
     </>}

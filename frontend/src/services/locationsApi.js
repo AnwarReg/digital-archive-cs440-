@@ -6,6 +6,17 @@ export const locationsApi = {
   create: (payload, options = {}) => writeLocation(null, 'POST', payload, options),
   update: (id, payload, options = {}) => writeLocation(id, 'PATCH', payload, options),
   remove: (id, options = {}) => writeLocation(id, 'DELETE', undefined, options),
+  updateImage: (placeId, imageId, payload, options = {}) => request(
+    `/locations/${locationId(placeId)}/images/${encodeURIComponent(imageId)}`,
+    { ...options, method: 'PATCH', body: payload },
+  ).catch(error => {
+    if (error.status === 409) error.message = 'That photo position is already in use.'
+    throw error
+  }),
+  deleteImage: (placeId, imageId, options = {}) => request(
+    `/locations/${locationId(placeId)}/images/${encodeURIComponent(imageId)}`,
+    { ...options, method: 'DELETE' },
+  ),
 }
 
 function locationId(id) {
