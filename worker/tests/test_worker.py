@@ -246,6 +246,31 @@ def test_failure_retries_only_twice(attempts, expected):
     assert params[0] == expected
 
 
+def test_process_job_records_blank_page(tmp_path, monkeypatch):
+    # A page with no detected lines is stored as blank (empty text) and doesn't fail the job.
+    media = tmp_path / "media"
+    image_path = media / "documents" / "7" / "page.png"
+    image_path.parent.mkdir(parents=True)
+    Image.new("RGB", (800, 1200), "white").save(image_path)
+    connection = _Connection("documents/7/page.png")
+
+    class _BlankEngine:
+        def recognize(self, _image_path):
+            return []
+
+    monkeypatch.setattr(worker, "GeminiEngine", lambda _api_key: _BlankEngine())
+
+    worker._process_job(
+        connection,
+        {"id": 9, "document_id": 7, "engine": "gemini", "pages_total": 1},
+        media,
+    )
+
+    assert (media / "ocr" / "7" / "searchable-9.pdf").is_file()
+    assert any("UPDATE document_images" in sql and params[0] == "" for sql, params in connection.writes)
+    assert any("status = 'done'" in sql for sql, _ in connection.writes)
+
+
 def test_sqlalchemy_database_url_is_accepted(monkeypatch):
     monkeypatch.setattr(worker.settings, "DATABASE_URL", "postgresql+psycopg://archive:pw@db:5432/archive")
     assert worker._database_url() == "postgresql://archive:pw@db:5432/archive"
