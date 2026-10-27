@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the digital archive database and media off-server
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=BACKUP_ENV_FILE=/etc/digital-archive/backup.env
+ExecStart=/opt/digital-archive/backup.sh
+TimeoutStartSec=0

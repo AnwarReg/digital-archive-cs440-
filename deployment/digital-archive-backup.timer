@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly digital archive backup
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+RandomizedDelaySec=30m
+Unit=digital-archive-backup.service
+
+[Install]
+WantedBy=timers.target
