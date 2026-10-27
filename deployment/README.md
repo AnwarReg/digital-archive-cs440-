@@ -198,3 +198,96 @@ deployment. Migrations or partial container replacement can leave a failed
 release needing intervention; there is no automatic rollback. Image rollback
 does not undo a database migration. Use compatible migrations, backups and a
 tested recovery procedure before production activation.
+
+## 5. Back up and restore the database and media
+
+Do this **before storing real archive scans**. A backup is one encrypted restic
+snapshot containing a PostgreSQL dump and the private media directory. The
+snapshot goes to an off-server repository. The backup briefly stops the API and
+OCR worker while it reads both, then starts exactly the containers that were
+running before. Users may see a short outage during this step. PostgreSQL stays
+up. The dump is removed from the server after upload. The default retention is
+the most recent seven archive snapshots; adjust `BACKUP_KEEP_LAST` to keep more.
+The disk space and recovery time depend on the archive size and remote speed.
+
+Install `restic`, Docker Compose, and `flock` on the Linux host. Create a remote
+bucket or other off-server restic destination with its own credentials. Use a
+separate repository for production. Do not use a path on this server as the
+production destination. Copy `backup.env.example` to
+`/etc/digital-archive/backup.env`, set the remote URL and its credentials, and
+create a strong random restic password in a separate private file:
+
+```bash
+sudo install -d -m 700 /etc/digital-archive
+sudo install -m 600 deployment/backup.env.example /etc/digital-archive/backup.env
+sudo sh -c 'umask 077; openssl rand -base64 48 > /etc/digital-archive/restic-password'
+sudoedit /etc/digital-archive/backup.env
+sudo restic --repository 'YOUR_OFF_SERVER_REPOSITORY' --password-file /etc/digital-archive/restic-password init
+sudo install -m 700 deployment/backup.sh deployment/restore-staging.sh /opt/digital-archive/
+sudo install -m 644 deployment/digital-archive-backup.service deployment/digital-archive-backup.timer /etc/systemd/system/
+```
+
+For the `restic init` command, use the same provider credentials as in
+`backup.env`; alternatively load that file into the root shell first. The
+password file and remote credentials must be recoverable separately from the
+server, or the backup cannot be restored after server loss. Limit access to
+both and do not commit them. `ARCHIVE_MEDIA_HOST_PATH` in `backup.env` must
+equal the path in the deployment `.env`.
+
+Run one manual backup and inspect it before enabling the timer:
+
+```bash
+sudo BACKUP_ENV_FILE=/etc/digital-archive/backup.env /opt/digital-archive/backup.sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now digital-archive-backup.timer
+systemctl list-timers digital-archive-backup.timer
+journalctl -u digital-archive-backup.service -n 100 --no-pager
+```
+
+The script checks the repository after uploading. A failed backup exits with
+an error, so also monitor the systemd unit and the remote storage account.
+To inspect saved copies, load the private settings and run:
+
+```bash
+sudo -s
+set -a; source /etc/digital-archive/backup.env; set +a
+restic snapshots --tag digital-archive
+restic check
+exit
+```
+
+### Test a restore on staging
+
+First create a staging archive with **synthetic data** and run a backup. Record
+its snapshot ID from `restic snapshots --tag digital-archive`. The restore
+command requires a new, unused directory; it does not replace the live media
+or database. It restores the files, checks the database dump, and loads it into
+a temporary PostgreSQL 17 container without a network or published ports.
+The temporary database is removed when the check completes; the restored files
+remain for inspection.
+
+On a Linux development machine with Docker, restic, and `jq`, run
+`bash deployment/test-restore.sh` first. It creates its own disposable database,
+media file, and local test repository under `/tmp`, then checks that the backup
+stops/restarts the test writers, removes its unencrypted dump, and restores the
+database table and media file. It never uses production credentials or data.
+
+```bash
+sudo BACKUP_ENV_FILE=/etc/digital-archive/backup.env \
+  /opt/digital-archive/restore-staging.sh SNAPSHOT_ID /var/tmp/archive-restore-test-001
+```
+
+Check that the printed media directory contains the expected synthetic scans,
+and that the restored table count is nonzero. Compare a known synthetic
+document and page count with the staging source before declaring the recovery
+test complete. Remove the test directory only after checking its resolved path
+and confirming it contains no needed files.
+
+For a real recovery, provision a **new** server and a new empty media directory.
+Restore a selected snapshot there, then restore `database.dump` into a new
+PostgreSQL database with `pg_restore --no-owner --no-privileges`. Set the new
+deployment `.env` to the restored database and media path, run migrations only
+after verifying the schema version, and test document reads and file downloads
+before directing users to the new server. Keep the original server untouched
+until the recovery is verified. The staging restore command is a verification
+tool; it deliberately never writes into the running database or media mount.
