@@ -33,6 +33,15 @@ test('document browsing uses the documents endpoint', async () => {
   } finally { globalThis.fetch = original }
 })
 
+test('newest-year sort is sent to the documents endpoint', async () => {
+  const original = globalThis.fetch
+  globalThis.fetch = async url => {
+    assert.equal(url, '/api/documents?sort=year_newest')
+    return { ok: true, json: async () => ({ items: [], total: 0, page: 1, page_size: 6 }) }
+  }
+  try { await documentsApi.list({ sort: 'year_newest' }) } finally { globalThis.fetch = original }
+})
+
 test('unavailable, invalid, missing and network responses reject without preview fallback', async () => {
   const original = globalThis.fetch
   try {

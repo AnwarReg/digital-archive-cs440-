@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './documentPages.js'
+import { exactSearchPhrase, firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './documentPages.js'
 
 test('pages are shown in reading order regardless of response order', () => {
   const pages = [{ id: 9, position: 3 }, { id: 4, position: 1 }, { id: 7, position: 2 }, { id: 2, position: 2 }]
@@ -40,4 +40,15 @@ test('arriving from a search opens the first page whose text matches it', () => 
   assert.equal(firstMatchingPage(pages, 'elephant'), -1)
   assert.equal(firstMatchingPage(pages, ''), -1)
   assert.equal(firstMatchingPage(pages, undefined), -1)
+})
+
+test('quoted searches navigate only to a page with the exact phrase', () => {
+  const pages = [
+    { ocr_text: 'Cape records from the Gold Coast' },
+    { ocr_text: 'The ship reached Cape Coast' },
+  ]
+  assert.equal(exactSearchPhrase(' "Cape Coast" '), 'Cape Coast')
+  assert.equal(exactSearchPhrase('Cape Coast'), null)
+  assert.equal(firstMatchingPage(pages, '"Cape Coast"'), 1)
+  assert.equal(firstMatchingPage([pages[0]], '"Cape Coast"'), -1)
 })

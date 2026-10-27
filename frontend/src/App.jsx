@@ -12,7 +12,7 @@ import LocationPage, { LocationsList } from './components/LocationPage'
 import { locationsApi } from './services/locationsApi'
 import { locationFilterOptions } from './services/browseFilters'
 import { documentsApi } from './services/documentsApi'
-import { firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './services/documentPages'
+import { exactSearchPhrase, firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './services/documentPages'
 import styles from './App.module.css'
 import browseStyles from './components/BrowsePage.module.css'
 import cardStyles from './components/DocumentCard.module.css'
@@ -88,7 +88,7 @@ function readRoute() { return Object.fromEntries(new URLSearchParams(window.loca
 function href(params) { return `#${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== '' && value != null))}` }
 function Highlight({ text, query }) {
   if (!query?.trim()) return text
-  const term = query.trim(); const index = text.toLowerCase().indexOf(term.toLowerCase())
+  const term = exactSearchPhrase(query) || query.trim(); const index = text.toLowerCase().indexOf(term.toLowerCase())
   if (index < 0) return text
   return <>{text.slice(0, index)}<mark>{text.slice(index, index + term.length)}</mark><Highlight text={text.slice(index + term.length)} query={term} /></>
 }
@@ -213,6 +213,7 @@ function Browse({ route }) {
               {route.q && <option value="relevance">Best match</option>}
               <option value="reference">Archive reference</option>
               <option value="year_from">Year: oldest first</option>
+              <option value="year_newest">Year: newest first</option>
               <option value="created_at">Recently added</option>
             </select></label>
           </div>

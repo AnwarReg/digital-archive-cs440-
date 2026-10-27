@@ -16,14 +16,21 @@ export function pageSubtitle(page, reference) {
   return `${label.includes('–') ? 'Pages' : 'Page'} ${label} of ${reference}`
 }
 
-// The first page whose extracted text contains the search: the whole phrase, otherwise every word,
-// otherwise any word, matched case-insensitively like the highlighter. -1 if no page matches.
+// A quoted search opens only a page containing that phrase. Unquoted searches
+// prefer the whole text, then every word, then any word. -1 means no page match.
+export const exactSearchPhrase = query => /^"([^"]+)"$/.exec(query?.trim() || '')?.[1] || null
+
 export function firstMatchingPage(pages, query) {
-  const phrase = query?.trim().toLowerCase()
+  const quoted = exactSearchPhrase(query)
+  const phrase = (quoted || query?.trim())?.toLowerCase()
   if (!phrase) return -1
   const words = [...new Set(phrase.split(/\s+/))]
   const texts = pages.map(page => (page.ocr_text || '').toLowerCase())
-  const tests = [text => text.includes(phrase), text => words.every(word => text.includes(word)), text => words.some(word => text.includes(word))]
+  // A quoted phrase must stay together on a page; fallback matches are only
+  // useful for ordinary unquoted searches.
+  const tests = quoted
+    ? [text => text.includes(phrase)]
+    : [text => text.includes(phrase), text => words.every(word => text.includes(word)), text => words.some(word => text.includes(word))]
   for (const test of tests) {
     const index = texts.findIndex(test)
     if (index >= 0) return index
