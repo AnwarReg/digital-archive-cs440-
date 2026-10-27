@@ -205,9 +205,15 @@ Do this **before storing real archive scans**. A backup is one encrypted restic
 snapshot containing a PostgreSQL dump and the private media directory. The
 snapshot goes to an off-server repository. The backup briefly stops the API and
 OCR worker while it reads both, then starts exactly the containers that were
-running before. Users may see a short outage during this step. PostgreSQL stays
-up. The dump is removed from the server after upload. The default retention is
-the most recent seven archive snapshots; adjust `BACKUP_KEEP_LAST` to keep more.
+running before. It waits for an active OCR job to finish before stopping the
+worker; if that wait exceeds `BACKUP_WORKER_WAIT_SECONDS` (30 minutes by
+default), the backup aborts and the API resumes. Users may see an outage while
+the backup waits and uploads its first full copy. Schedule the first backup at
+a quiet time, especially if the archive already contains many scans.
+PostgreSQL stays up. The dump is removed from the server after upload. The
+default retention keeps seven daily, four weekly, and six monthly snapshots;
+adjust `BACKUP_KEEP_DAILY`, `BACKUP_KEEP_WEEKLY`, and `BACKUP_KEEP_MONTHLY` in
+the private settings if needed.
 The disk space and recovery time depend on the archive size and remote speed.
 
 Install `restic`, Docker Compose, and `flock` on the Linux host. Create a remote
@@ -277,10 +283,10 @@ sudo BACKUP_ENV_FILE=/etc/digital-archive/backup.env \
   /opt/digital-archive/restore-staging.sh SNAPSHOT_ID /var/tmp/archive-restore-test-001
 ```
 
-Check that the printed media directory contains the expected synthetic scans,
-and that the restored table count is nonzero. Compare a known synthetic
-document and page count with the staging source before declaring the recovery
-test complete. Remove the test directory only after checking its resolved path
+Check that the printed media directory contains the expected synthetic scans.
+The restore prints public table, document, and page counts; compare those with
+the staging source before declaring the recovery test complete. Remove the
+test directory only after checking its resolved path
 and confirming it contains no needed files.
 
 For a real recovery, provision a **new** server and a new empty media directory.

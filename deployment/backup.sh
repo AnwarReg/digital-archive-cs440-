@@ -20,12 +20,17 @@ set +a
 : "${ARCHIVE_MEDIA_HOST_PATH:?Set ARCHIVE_MEDIA_HOST_PATH}"
 BACKUP_COMPOSE_DIR=${BACKUP_COMPOSE_DIR:-/opt/digital-archive}
 BACKUP_STAGING_DIR=${BACKUP_STAGING_DIR:-/var/tmp/digital-archive-backup}
-BACKUP_KEEP_LAST=${BACKUP_KEEP_LAST:-7}
+BACKUP_KEEP_DAILY=${BACKUP_KEEP_DAILY:-7}
+BACKUP_KEEP_WEEKLY=${BACKUP_KEEP_WEEKLY:-4}
+BACKUP_KEEP_MONTHLY=${BACKUP_KEEP_MONTHLY:-6}
+BACKUP_WORKER_WAIT_SECONDS=${BACKUP_WORKER_WAIT_SECONDS:-1800}
 
-if [[ ! "$BACKUP_KEEP_LAST" =~ ^[1-9][0-9]*$ ]]; then
-  echo "BACKUP_KEEP_LAST must be a positive integer" >&2
-  exit 1
-fi
+for setting in BACKUP_KEEP_DAILY BACKUP_KEEP_WEEKLY BACKUP_KEEP_MONTHLY BACKUP_WORKER_WAIT_SECONDS; do
+  if [[ ! "${!setting}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "$setting must be a positive integer" >&2
+    exit 1
+  fi
+done
 case "$RESTIC_REPOSITORY" in
   s3:*|sftp:*|b2:*|azure:*|gs:*|rest:*|rclone:*|swift:*) ;;
   *)
@@ -71,8 +76,13 @@ if ! flock -n 9; then
   exit 1
 fi
 writers=()
+worker_paused=0
 cleanup() {
   local result=$?
+  # A failed status probe must not leave the OCR worker frozen.
+  if ((worker_paused)); then
+    docker compose unpause worker || result=1
+  fi
   if ((${#writers[@]})); then
     if ! docker compose start "${writers[@]}"; then
       echo "WARNING: API/worker restart failed; check the deployment now" >&2
@@ -92,7 +102,35 @@ for service in api worker; do
     if [[ "$active" == "$service" ]]; then writers+=("$service"); break; fi
   done
 done
-if ((${#writers[@]})); then docker compose stop --timeout 120 "${writers[@]}"; fi
+# Stop the API first so it cannot queue another job during the worker check.
+if [[ " ${writers[*]} " == *" api "* ]]; then
+  docker compose stop --timeout 120 api
+fi
+if [[ " ${writers[*]} " == *" worker "* ]]; then
+  deadline=$((SECONDS + BACKUP_WORKER_WAIT_SECONDS))
+  while true; do
+    # Pause before inspecting the database: the worker cannot claim a new job
+    # between a zero count and its stop. A claim not yet committed rolls back.
+    docker compose pause worker
+    worker_paused=1
+    processing=$(printf "SELECT count(*) FROM ocr_jobs WHERE status = 'processing';\n" |
+      docker compose exec -T db sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At')
+    if [[ "$processing" == 0 ]]; then
+      # A zero-timeout stop records the container as intentionally stopped, so
+      # its restart policy cannot bring it back during the database dump.
+      docker compose stop --timeout 0 worker
+      worker_paused=0
+      break
+    fi
+    docker compose unpause worker
+    worker_paused=0
+    if ((SECONDS >= deadline)); then
+      echo "OCR job remained active; backup aborted without interrupting it" >&2
+      exit 1
+    fi
+    sleep 5
+  done
+fi
 
 # pg_dump's custom format supports an isolated pg_restore verification later.
 docker compose exec -T db sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' >"$dump"
@@ -109,5 +147,7 @@ if ((${#writers[@]})); then
 fi
 rm -f -- "$dump"
 restic check
-restic forget --tag digital-archive --group-by tags --keep-last "$BACKUP_KEEP_LAST" --prune
+restic forget --tag digital-archive --group-by tags \
+  --keep-daily "$BACKUP_KEEP_DAILY" --keep-weekly "$BACKUP_KEEP_WEEKLY" \
+  --keep-monthly "$BACKUP_KEEP_MONTHLY" --prune
 restic snapshots --tag digital-archive

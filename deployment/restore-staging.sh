@@ -33,6 +33,7 @@ fi
 parent=$(realpath -e -- "$(dirname -- "$target")")
 target="$parent/$(basename -- "$target")"
 media=$(realpath -e -- "$ARCHIVE_MEDIA_HOST_PATH")
+stage=$(realpath -m -- "$BACKUP_STAGING_DIR")
 compose=$(realpath -e -- "${BACKUP_COMPOSE_DIR:-/opt/digital-archive}")
 if [[ "$target" == "$media" || "$target" == "$media/"* || "$target" == "$compose" || "$target" == "$compose/"* || "$target" == / || "$target" == /etc/* ]]; then
   echo "Restore target overlaps the live deployment" >&2
@@ -41,8 +42,8 @@ fi
 install -d -m 700 -- "$target"
 restic restore "$snapshot" --target "$target"
 
-dump="$target/${BACKUP_STAGING_DIR#/}/database.dump"
-restored_media="$target/${ARCHIVE_MEDIA_HOST_PATH#/}"
+dump="$target/${stage#/}/database.dump"
+restored_media="$target/${media#/}"
 if [[ ! -s "$dump" || ! -d "$restored_media" ]]; then
   echo "Snapshot lacks the database dump or media directory" >&2
   exit 1
@@ -63,4 +64,11 @@ docker exec "$container" pg_isready -U postgres >/dev/null
 docker exec "$container" createdb -U postgres archive_restore
 docker exec -i "$container" pg_restore -U postgres -d archive_restore --no-owner --no-privileges --exit-on-error <"$dump"
 docker exec "$container" psql -U postgres -d archive_restore -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'" | awk '{print "Restored public tables: " $0}'
+for table in documents document_images; do
+  exists=$(docker exec "$container" psql -U postgres -d archive_restore -Atc "SELECT to_regclass('public.$table') IS NOT NULL")
+  if [[ "$exists" == t ]]; then
+    count=$(docker exec "$container" psql -U postgres -d archive_restore -Atc "SELECT count(*) FROM $table")
+    echo "Restored $table: $count"
+  fi
+done
 echo "Staging restore passed. Media copy: $restored_media"
