@@ -3,9 +3,11 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+import pdfplumber
 
 from app import worker
 from app.pipeline.engines import FakeEngine
+from app.pipeline.hocr import Line, Word, lines_to_json
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sample.hocr"
 
@@ -22,9 +24,10 @@ class _Result:
 
 
 class _Connection:
-    def __init__(self, image_key, document_deleted=False):
+    def __init__(self, image_key, document_deleted=False, rows=None):
         self.image_key = image_key
         self.document_deleted = document_deleted
+        self.rows = rows
         self.writes = []
 
     def transaction(self):
@@ -32,7 +35,7 @@ class _Connection:
 
     def execute(self, sql, params=None):
         if sql.lstrip().startswith("SELECT id, image_key"):
-            return _Result([{"id": 11, "image_key": self.image_key}])
+            return _Result(self.rows if self.rows is not None else [{"id": 11, "image_key": self.image_key, "ocr_lines": None}])
         if sql.lstrip().startswith("SELECT deleted_at FROM documents"):
             deleted_at = object() if self.document_deleted else None
             return _Result([{"deleted_at": deleted_at}])
@@ -71,7 +74,47 @@ def test_process_job_stores_text_and_finished_pdf(tmp_path, monkeypatch):
 
     assert (media / "ocr" / "7" / "searchable-9.pdf").is_file()
     assert any("UPDATE document_images" in sql and "quick" in params[0] for sql, params in connection.writes)
+    saved_lines = next(params[1].obj for sql, params in connection.writes if "UPDATE document_images" in sql)
+    assert any(
+        word["text"] == "quick" and len(word["bbox"]) == 4
+        for line in saved_lines for word in line["words"]
+    )
     assert any("UPDATE documents" in sql and params[0] == "ocr/7/searchable-9.pdf" for sql, params in connection.writes)
+    assert any("status = 'done'" in sql for sql, _ in connection.writes)
+
+
+def test_pdf_rebuild_uses_saved_lines_in_current_page_order_without_ocr(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    pages = media / "documents" / "7"
+    pages.mkdir(parents=True)
+    for name in ("first.png", "second.png"):
+        Image.new("RGB", (800, 1200), "white").save(pages / name)
+
+    def saved(word):
+        return lines_to_json([
+            Line(bbox=(20, 20, 160, 55), words=[Word(word, (25, 25, 145, 50))])
+        ])
+
+    # The database already returned the new position order after a page edit.
+    rows = [
+        {"id": 12, "image_key": "documents/7/second.png", "ocr_lines": saved("Second")},
+        {"id": 11, "image_key": "documents/7/first.png", "ocr_lines": saved("First")},
+    ]
+    connection = _Connection("unused", rows=rows)
+    monkeypatch.setattr(
+        worker, "GeminiEngine",
+        lambda _key: (_ for _ in ()).throw(AssertionError("OCR must not run")),
+    )
+
+    worker._process_job(
+        connection, {"id": 9, "document_id": 7, "engine": "pdf_rebuild", "pages_total": 2}, media,
+    )
+
+    with pdfplumber.open(media / "ocr" / "7" / "searchable-9.pdf") as pdf:
+        assert len(pdf.pages) == 2
+        assert "Second" in pdf.pages[0].extract_text()
+        assert "First" in pdf.pages[1].extract_text()
+    assert not any("UPDATE document_images" in sql for sql, _ in connection.writes)
     assert any("status = 'done'" in sql for sql, _ in connection.writes)
 
 

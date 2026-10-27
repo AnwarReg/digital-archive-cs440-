@@ -7,12 +7,12 @@ from app.models import Document, DocumentImage, OcrJob
 ACTIVE_STATUSES = ("pending", "processing")
 
 
-def queue_job(db: Session, document_id: int, pages_total: int) -> OcrJob:
+def queue_job(db: Session, document_id: int, pages_total: int, engine: str = "gemini") -> OcrJob:
     # Keep the new job and its notification in the caller's transaction so the
     # worker only wakes after the page change is durable.
     job = OcrJob(
         document_id=document_id,
-        engine="gemini",
+        engine=engine,
         status="pending",
         pages_total=pages_total,
         pages_done=0,
@@ -21,6 +21,21 @@ def queue_job(db: Session, document_id: int, pages_total: int) -> OcrJob:
     db.flush()
     db.execute(text("SELECT pg_notify('ocr_jobs', :payload)"), {"payload": str(job.id)})
     return job
+
+
+def queue_pdf_refresh(db: Session, document_id: int, pages_total: int) -> OcrJob:
+    # Older OCR pages have text but no positioned lines. Rebuild only when
+    # every remaining page has the data needed for its PDF text layer.
+    missing_lines = db.scalar(
+        select(func.count()).select_from(DocumentImage).where(
+            DocumentImage.document_id == document_id,
+            DocumentImage.ocr_lines.is_(None),
+        )
+    )
+    return queue_job(
+        db, document_id, pages_total,
+        engine="pdf_rebuild" if not missing_lines else "gemini",
+    )
 
 
 def complete_upload(db: Session, document_id: int) -> tuple[OcrJob, bool]:

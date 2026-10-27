@@ -8,10 +8,12 @@ from tempfile import TemporaryDirectory
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from app.config import settings
-from app.pipeline.build import process_images
+from app.pipeline.build import process_images, rebuild_pdf
 from app.pipeline.engines import GeminiEngine
+from app.pipeline.hocr import Line, lines_from_json, lines_to_json
 
 LOG = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
@@ -86,13 +88,25 @@ def _record_cancelled(conn: psycopg.Connection, job: dict) -> None:
         )
 
 
-def _record_page(conn: psycopg.Connection, job_id: int, image_id: int, page_num: int, text: str) -> None:
-    # Commit each completed page so progress and search text survive a retry.
+def _record_page(
+    conn: psycopg.Connection, job_id: int, image_id: int,
+    page_num: int, text: str, lines: list[Line],
+) -> None:
+    # Commit text and its positions together so a later rebuild never mixes
+    # a new transcript with an old PDF text layer.
     with conn.transaction():
         conn.execute(
-            "UPDATE document_images SET ocr_text = %s, updated_at = now() WHERE id = %s",
-            (text, image_id),
+            "UPDATE document_images SET ocr_text = %s, ocr_lines = %s, updated_at = now() WHERE id = %s",
+            (text, Jsonb(lines_to_json(lines)), image_id),
         )
+        conn.execute(
+            "UPDATE ocr_jobs SET pages_done = %s WHERE id = %s",
+            (page_num, job_id),
+        )
+
+
+def _record_rebuild_page(conn: psycopg.Connection, job_id: int, page_num: int) -> None:
+    with conn.transaction():
         conn.execute(
             "UPDATE ocr_jobs SET pages_done = %s WHERE id = %s",
             (page_num, job_id),
@@ -102,16 +116,15 @@ def _record_page(conn: psycopg.Connection, job_id: int, image_id: int, page_num:
 def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
     # Job rows determine order and paths; no client-supplied filesystem path is used.
     _ensure_document_active(conn, job["document_id"])
-    if job["engine"].lower() != "gemini":
+    if job["engine"].lower() not in ("gemini", "pdf_rebuild"):
         raise ValueError(f"Unsupported OCR engine: {job['engine']}")
     rows = conn.execute(
-        "SELECT id, image_key FROM document_images WHERE document_id = %s ORDER BY position, id",
+        "SELECT id, image_key, ocr_lines FROM document_images WHERE document_id = %s ORDER BY position, id",
         (job["document_id"],),
     ).fetchall()
     if not rows or len(rows) != job["pages_total"]:
         raise ValueError("OCR job page count does not match uploaded images")
     paths = [_media_file(media_root, row["image_key"]) for row in rows]
-    engine = GeminiEngine(settings.OPENROUTER_KEY)
 
     # Build on the same mount; publish only the complete searchable PDF.
     pdf_key = f"ocr/{job['document_id']}/searchable-{job['id']}.pdf"
@@ -122,21 +135,40 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
     with TemporaryDirectory(prefix=".ocr-", dir=pdf_path.parent) as temp_dir:
         temp = Path(temp_dir)
 
-        def save_page(page_num: int, text: str) -> None:
-            _ensure_document_active(conn, job["document_id"])
-            _record_page(conn, job["id"], rows[page_num - 1]["id"], page_num, text)
+        if job["engine"].lower() == "pdf_rebuild":
+            if any(row["ocr_lines"] is None for row in rows):
+                raise ValueError("Page has no saved OCR lines; a full OCR job is required")
+            def rebuilt(page_num: int) -> None:
+                _ensure_document_active(conn, job["document_id"])
+                _record_rebuild_page(conn, job["id"], page_num)
 
-        process_images(
-            image_paths=paths,
-            output_pdf=temp / "searchable.pdf",
-            output_txt=temp / "transcription.txt",
-            engine=engine,
-            render_dpi=settings.RENDER_DPI,
-            font_path=settings.FONT_PATH,
-            visible=settings.TEXT_LAYER_VISIBLE,
-            on_page_complete=save_page,
-            before_ocr=lambda: _ensure_document_active(conn, job["document_id"]),
-        )
+            rebuild_pdf(
+                image_paths=paths,
+                line_sets=[lines_from_json(row["ocr_lines"]) for row in rows],
+                output_pdf=temp / "searchable.pdf",
+                render_dpi=settings.RENDER_DPI,
+                font_path=settings.FONT_PATH,
+                visible=settings.TEXT_LAYER_VISIBLE,
+                on_page_complete=rebuilt,
+            )
+        else:
+            engine = GeminiEngine(settings.OPENROUTER_KEY)
+
+            def save_page(page_num: int, text: str, lines: list[Line]) -> None:
+                _ensure_document_active(conn, job["document_id"])
+                _record_page(conn, job["id"], rows[page_num - 1]["id"], page_num, text, lines)
+
+            process_images(
+                image_paths=paths,
+                output_pdf=temp / "searchable.pdf",
+                output_txt=temp / "transcription.txt",
+                engine=engine,
+                render_dpi=settings.RENDER_DPI,
+                font_path=settings.FONT_PATH,
+                visible=settings.TEXT_LAYER_VISIBLE,
+                on_page_complete=save_page,
+                before_ocr=lambda: _ensure_document_active(conn, job["document_id"]),
+            )
         _ensure_document_active(conn, job["document_id"])
         os.replace(temp / "searchable.pdf", pdf_path)
 
