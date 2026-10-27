@@ -88,6 +88,35 @@ def rebuild_pdf(
         writer.write(stream)
 
 
+def recognize_image(
+    image_path: Path, engine: OcrEngine,
+    before_ocr: Callable[[], None] | None = None,
+) -> tuple[str, list[Line]]:
+    """Recognize one upright page, preserving lines for a later PDF rebuild."""
+    # The source may carry an EXIF rotation; the OCR engine sees the same
+    # upright pixels that the PDF renderer uses.
+    with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as stream:
+        corrected_path = Path(stream.name)
+    try:
+        with Image.open(image_path) as raw:
+            with ImageOps.exif_transpose(raw) as upright:
+                upright.save(corrected_path, format='PNG')
+        if before_ocr is not None:
+            before_ocr()
+        lines = engine.recognize(corrected_path)
+        if before_ocr is not None:
+            before_ocr()
+    finally:
+        corrected_path.unlink(missing_ok=True)
+
+    # Store normalized words with their coordinates so unchanged pages never
+    # require a second OCR request merely to rebuild the searchable PDF.
+    for line in lines:
+        for word in line.words:
+            word.text = normalize(word.text)
+    return _lines_to_text(lines), lines
+
+
 def process_images(
     image_paths: list[Path],
     output_pdf: Path,
@@ -123,32 +152,15 @@ def process_images(
         print(f'        {w_pt:.0f}x{h_pt:.0f} pt at {render_dpi} dpi')
 
         print(f'  [2/5] Running OCR recognition...')
-        with tempfile.NamedTemporaryFile(suffix='.png', delete=False) as f:
-            corrected_path = Path(f.name)
-        try:
-            with Image.open(image_path) as raw:
-                img = ImageOps.exif_transpose(raw)
-                img.save(corrected_path, format='PNG')
-            if before_ocr is not None:
-                before_ocr()
-            lines = engine.recognize(corrected_path)
-            if before_ocr is not None:
-                before_ocr()
-        finally:
-            corrected_path.unlink(missing_ok=True)
+        page_text, lines = recognize_image(image_path, engine, before_ocr)
         print(f'        {len(lines)} line(s) recognized')
 
         print(f'  [3/5] Normalizing text...')
-        for line in lines:
-            for word in line.words:
-                word.text = normalize(word.text)
-
         print(f'  [4/5] Building text overlay...')
         print(f'  [5/5] Merging overlay onto page...')
         _append_searchable_page(
             writer, base_bytes, w_pt, h_pt, lines, render_dpi, font_path, visible,
         )
-        page_text = _lines_to_text(lines)
         txt_pages.append(page_text)
         # Persist text and progress per page so a long OCR run is observable.
         if on_page_complete is not None:

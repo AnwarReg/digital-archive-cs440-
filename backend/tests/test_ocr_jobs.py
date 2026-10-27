@@ -36,6 +36,32 @@ def test_complete_upload_creates_pending_job(client, db_session):
     assert db_session.get(OcrJob, body["id"]) is not None
 
 
+def test_complete_upload_only_ocr_pages_without_saved_lines(client, db_session):
+    document = _document_with_pages(db_session)
+    first = db_session.query(DocumentImage).filter_by(document_id=document.id, position=1).one()
+    first.ocr_lines = []  # A blank recognized page still has a saved OCR result.
+    first.ocr_text = ""
+    db_session.commit()
+
+    response = client.post(f"/api/documents/{document.id}/complete-upload")
+
+    assert response.status_code == 201
+    assert response.json()["engine"] == "incremental"
+    assert response.json()["pages_total"] == 2
+
+
+def test_complete_upload_with_all_saved_lines_only_rebuilds_pdf(client, db_session):
+    document = _document_with_pages(db_session)
+    for page in db_session.query(DocumentImage).filter_by(document_id=document.id):
+        page.ocr_lines = []
+    db_session.commit()
+
+    response = client.post(f"/api/documents/{document.id}/complete-upload")
+
+    assert response.status_code == 201
+    assert response.json()["engine"] == "pdf_rebuild"
+
+
 def test_complete_upload_reuses_pending_or_processing_job(client, db_session):
     document = _document_with_pages(db_session)
     first = client.post(f"/api/documents/{document.id}/complete-upload")

@@ -118,6 +118,66 @@ def test_pdf_rebuild_uses_saved_lines_in_current_page_order_without_ocr(tmp_path
     assert any("status = 'done'" in sql for sql, _ in connection.writes)
 
 
+def test_incremental_job_only_recognizes_new_page_then_rebuilds_all_pages(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    pages = media / "documents" / "7"
+    pages.mkdir(parents=True)
+    for name in ("first.png", "new.png", "last.png"):
+        Image.new("RGB", (800, 1200), "white").save(pages / name)
+
+    def saved(word):
+        return lines_to_json([Line(bbox=(20, 20, 180, 55), words=[Word(word, (25, 25, 170, 50))])])
+
+    rows = [
+        {"id": 11, "image_key": "documents/7/first.png", "ocr_lines": saved("First")},
+        {"id": 12, "image_key": "documents/7/new.png", "ocr_lines": None},
+        {"id": 13, "image_key": "documents/7/last.png", "ocr_lines": saved("Last")},
+    ]
+    calls = []
+
+    class CountingEngine:
+        def __init__(self, _key):
+            pass
+
+        def recognize(self, _path):
+            calls.append("recognized")
+            return [Line(bbox=(20, 20, 180, 55), words=[Word("New", (25, 25, 170, 50))])]
+
+    monkeypatch.setattr(worker, "GeminiEngine", CountingEngine)
+    connection = _Connection("unused", rows=rows)
+    worker._process_job(
+        connection, {"id": 9, "document_id": 7, "engine": "incremental", "pages_total": 3}, media,
+    )
+
+    assert calls == ["recognized"]
+    saved_pages = [(params[2], params[0]) for sql, params in connection.writes if "UPDATE document_images" in sql]
+    assert saved_pages == [(12, "New")]
+    progress = [params[0] for sql, params in connection.writes if "UPDATE ocr_jobs SET pages_done" in sql]
+    assert progress == [2, 3]
+    with pdfplumber.open(media / "ocr" / "7" / "searchable-9.pdf") as pdf:
+        assert [page.extract_text().strip() for page in pdf.pages] == ["First", "New", "Last"]
+
+
+def test_incremental_retry_with_all_saved_lines_does_not_call_ocr(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    image_path = media / "documents" / "7" / "page.png"
+    image_path.parent.mkdir(parents=True)
+    Image.new("RGB", (800, 1200), "white").save(image_path)
+    rows = [{"id": 11, "image_key": "documents/7/page.png", "ocr_lines": []}]
+    monkeypatch.setattr(
+        worker, "GeminiEngine",
+        lambda _key: (_ for _ in ()).throw(AssertionError("Saved page must not be OCR'd again")),
+    )
+
+    connection = _Connection("unused", rows=rows)
+    worker._process_job(
+        connection, {"id": 10, "document_id": 7, "engine": "incremental", "pages_total": 1}, media,
+    )
+
+    assert (media / "ocr" / "7" / "searchable-10.pdf").is_file()
+    assert not any("UPDATE document_images" in sql for sql, _ in connection.writes)
+
+
 def test_process_job_rejects_missing_page(tmp_path):
     media = tmp_path / "media"
     media.mkdir()

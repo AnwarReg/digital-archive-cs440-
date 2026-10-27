@@ -26,8 +26,12 @@ When an existing PDF must be refreshed after a page is moved or deleted, the
 API queues `engine='pdf_rebuild'` if every remaining page has saved OCR lines.
 This job reads the current page order
 and saved word positions and makes a new searchable PDF without calling Gemini.
-For pages processed before the OCR-lines migration, the API queues normal OCR
-because plain text alone cannot reproduce the positioned PDF layer.
+After new pages are added, `engine='incremental'` sends only pages without
+saved OCR lines to Gemini, then rebuilds the complete PDF in reading order.
+Retries also skip any pages whose lines were saved on an earlier attempt. If
+no page has saved lines, including documents processed before the OCR-lines
+migration, the API queues normal OCR because plain text alone cannot
+reproduce the positioned PDF layer.
 Crashed `processing` jobs currently require manual recovery; do not use real
 archive files before this and backup/restore procedures are settled. The worker
 starts with the normal deployment Compose stack; test with synthetic images first.

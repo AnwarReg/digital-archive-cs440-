@@ -24,18 +24,21 @@ def queue_job(db: Session, document_id: int, pages_total: int, engine: str = "ge
 
 
 def queue_pdf_refresh(db: Session, document_id: int, pages_total: int) -> OcrJob:
-    # Older OCR pages have text but no positioned lines. Rebuild only when
-    # every remaining page has the data needed for its PDF text layer.
+    # Saved positions let the worker skip completed pages. Legacy pages with
+    # no positions still need OCR before the PDF can be rebuilt.
     missing_lines = db.scalar(
         select(func.count()).select_from(DocumentImage).where(
             DocumentImage.document_id == document_id,
             DocumentImage.ocr_lines.is_(None),
         )
     )
-    return queue_job(
-        db, document_id, pages_total,
-        engine="pdf_rebuild" if not missing_lines else "gemini",
-    )
+    if not missing_lines:
+        engine = "pdf_rebuild"
+    elif missing_lines < pages_total:
+        engine = "incremental"
+    else:
+        engine = "gemini"
+    return queue_job(db, document_id, pages_total, engine=engine)
 
 
 def complete_upload(db: Session, document_id: int) -> tuple[OcrJob, bool]:
@@ -74,7 +77,7 @@ def complete_upload(db: Session, document_id: int) -> tuple[OcrJob, bool]:
             detail="Upload at least one image before completing the document",
         )
 
-    job = queue_job(db, document_id, pages_total)
+    job = queue_pdf_refresh(db, document_id, pages_total)
     db.commit()
     db.refresh(job)
     return job, True

@@ -345,6 +345,21 @@ def _upload(client, document, fake_image, position=1, page_label=None):
     return res.json()["id"]
 
 
+def test_new_page_after_saved_ocr_queues_only_missing_page(client, document, fake_image, db_session):
+    first_id = _upload(client, document, fake_image, position=1)
+    first = db_session.get(DocumentImage, first_id)
+    first.ocr_lines = []  # Existing blank pages are still completed OCR work.
+    first.ocr_text = ""
+    db_session.commit()
+
+    _upload(client, document, fake_image, position=2)
+    response = client.post(f"/api/documents/{document.id}/complete-upload")
+
+    assert response.status_code == 201
+    assert response.json()["engine"] == "incremental"
+    assert response.json()["pages_total"] == 2
+
+
 def test_patch_updates_position(client, document, fake_image):
     image_id = _upload(client, document, fake_image, position=1)
     res = client.patch(f"/api/documents/{document.id}/images/{image_id}", json={"position": 7})
