@@ -339,15 +339,17 @@ function Document({ route }) {
         {selected && <p className={styles.detailSubtitle}>{pageSubtitle(selected, record.reference)}</p>}
       </div>
       <div className={styles.detailActions}>
-        <EditFileLink id={record.id} reference={record.reference} />
-        <a className={styles.outlineButton} href={backHref}>← Back to results</a>
-        <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading || !pdfReady}>
-          {pdfLoading ? 'Preparing PDF…' : '↓ Download searchable PDF'}
-        </button>
-        {!pdfReady && <p role="status">{pdfJobRequest.loading ? 'Checking PDF availability…' : pdfJobRequest.error ? 'PDF availability could not be checked.' : 'Searchable PDF not ready yet.'}
-          {!pdfJobRequest.loading && <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
-        </p>}
-        {pdfError && <p role="alert">{pdfError}</p>}
+        <a className={`${styles.outlineButton} ${styles.compactOutlineButton}`} href={backHref}><span aria-hidden="true">← </span><span>Back to<br />results</span></a>
+        <EditFileLink id={record.id} reference={record.reference} variant="detail" />
+        <div className={styles.pdfDownloadGroup}>
+          <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading || !pdfReady}>
+            {pdfLoading ? 'Preparing PDF…' : '↓ Download searchable PDF'}
+          </button>
+          {!pdfReady && <p className={styles.pdfStatus} role="status">{pdfJobRequest.loading ? 'Checking PDF availability…' : pdfJobRequest.error ? 'PDF availability could not be checked.' : 'Searchable PDF not ready yet.'}
+            {!pdfJobRequest.loading && <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
+          </p>}
+          {pdfError && <p className={styles.pdfStatus} role="alert">{pdfError}</p>}
+        </div>
       </div>
     </header>
 
