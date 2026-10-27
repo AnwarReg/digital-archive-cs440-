@@ -230,7 +230,7 @@ def update_image(
 
     try:
         if queue_replacement:
-            ocr_jobs.queue_job(db, document_id, db.scalar(
+            ocr_jobs.queue_pdf_refresh(db, document_id, db.scalar(
                 select(func.count()).select_from(DocumentImage).where(DocumentImage.document_id == document_id)
             ))
         db.commit()
@@ -294,7 +294,7 @@ def delete_image(db: Session, document_id: int, image_id: int) -> None:
     # Assembly-time deletions need no OCR job. Rebuild only an already-published
     # PDF or replace the pending job that was cancelled above.
     if pages_remaining and (old_pdf_key or job_rows):
-        ocr_jobs.queue_job(db, document_id, pages_remaining)
+        ocr_jobs.queue_pdf_refresh(db, document_id, pages_remaining)
     db.commit()
 
     media.remove_searchable_pdf(old_pdf_key, document_id)
