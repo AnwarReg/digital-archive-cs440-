@@ -46,12 +46,15 @@ function PlacePhotographs({ place, photos, onEdit }) {
   function show(next) { if (next >= 0 && next < photos.length) setActiveId(photos[next].id) }
   if (!photo) return <section className={styles.noPhotos} aria-labelledby="place-photos-heading">
     <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 16h14l5-6h10l5 6h14v38H8V16Z" /><circle cx="32" cy="34" r="12" /><path d="M46 24h4" /></svg>
-    <p className={styles.eyebrow}>A VISUAL RECORD</p><h2 id="place-photos-heading">Bring this place into view</h2>
-    <p>No photographs have been added yet. Add views of the place to give these records more context.</p>
-    <button type="button" onClick={onEdit}>Add photographs</button>
+    <p className={styles.eyebrow}>A VISUAL RECORD</p>
+    {onEdit ? <>
+      <h2 id="place-photos-heading">Bring this place into view</h2>
+      <p>No photographs have been added yet. Add views of the place to give these records more context.</p>
+      <button type="button" onClick={onEdit}>Add photographs</button>
+    </> : <><h2 id="place-photos-heading">Photographs</h2><p>No photographs of this place have been added yet.</p></>}
   </section>
   return <section className={styles.photoCollection} aria-labelledby="place-photos-heading">
-    <div className={styles.photoToolbar}><h2 id="place-photos-heading">Photographs <span>{photos.length}</span></h2><span>{index + 1} / {photos.length}</span><button type="button" onClick={onEdit}>Add photographs</button></div>
+    <div className={styles.photoToolbar}><h2 id="place-photos-heading">Photographs <span>{photos.length}</span></h2><span>{index + 1} / {photos.length}</span>{onEdit && <button type="button" onClick={onEdit}>Add photographs</button>}</div>
     <figure className={styles.featurePhoto}>
       <button type="button" className={styles.photoStage} onClick={() => setExpanded(true)} aria-label={`Enlarge photograph ${index + 1} of ${place.name}`}>
         <GalleryImage src={photo.image_url} alt={photo.caption || `Photograph ${index + 1} of ${place.name}`} />
@@ -76,6 +79,8 @@ function PlacePhotographs({ place, photos, onEdit }) {
   </section>
 }
 
+// Without onEdit (the public reader) the page has no editing controls. Document links
+// always open the public reader, which is also where the editor area sends them.
 export default function PlaceDetail({ place, notice, onEdit, onDelete }) {
   const photos = [...place.images].sort((a, b) => a.position - b.position || a.id - b.id)
   const facts = [['Kind', place.kind], ['Region', place.region], ['Modern name', place.modern_name]]
@@ -86,7 +91,7 @@ export default function PlaceDetail({ place, notice, onEdit, onDelete }) {
         {place.modern_name && <p className={styles.today}>Today: {place.modern_name}</p>}
         <p className={styles.recordCount}>{photos.length} {photos.length === 1 ? 'photograph' : 'photographs'}<span aria-hidden="true"> · </span>{place.documents.length} connected {place.documents.length === 1 ? 'writing' : 'writings'}</p>
       </div>
-      <div className={styles.actions}><button type="button" onClick={onEdit}>Edit place</button><button type="button" className={styles.delete} onClick={onDelete}>Delete place</button></div>
+      {onEdit && <div className={styles.actions}><button type="button" onClick={onEdit}>Edit place</button><button type="button" className={styles.delete} onClick={onDelete}>Delete place</button></div>}
     </header>
     {notice && <p role="status" className={styles.notice}>{notice}</p>}
     <div className={styles.workspace}>
@@ -98,17 +103,17 @@ export default function PlaceDetail({ place, notice, onEdit, onDelete }) {
       </aside>
     </div>
     <section className={styles.writings} aria-labelledby="place-documents-heading">
-      <div className={styles.sectionHeader}><div><p className={styles.eyebrow}>FOLLOW THE RECORDS</p><h2 id="place-documents-heading">Writings connected to this place <span>{place.documents.length}</span></h2></div><button type="button" onClick={onEdit}>Link documents</button></div>
+      <div className={styles.sectionHeader}><div><p className={styles.eyebrow}>FOLLOW THE RECORDS</p><h2 id="place-documents-heading">Writings connected to this place <span>{place.documents.length}</span></h2></div>{onEdit && <button type="button" onClick={onEdit}>Link documents</button>}</div>
       {place.documents.length ? <>
         <p className={styles.sectionIntroduction}>Open a writing to read its pages and explore the archival record.</p>
         <ul className={styles.recordGrid}>{place.documents.map(document => <li key={document.id}>
-          <a href={`#${new URLSearchParams({ view: 'document', id: document.id })}`} aria-label={`Read document ${document.reference}`}>
+          <a href={`/#${new URLSearchParams({ view: 'document', id: document.id })}`} aria-label={`Read document ${document.reference}`}>
             <svg className={styles.documentIcon} viewBox="0 0 32 40" aria-hidden="true"><path d="M5 2h15l7 7v29H5V2Z" /><path d="M20 2v8h7M10 17h12M10 23h12M10 29h8" /></svg>
             <p>ARCHIVAL DOCUMENT</p><h3>{document.reference}</h3><span>Open writing <Arrow /></span>
           </a>
-          <div className={styles.editAction}><EditFileLink id={document.id} reference={document.reference} /></div>
+          {onEdit && <div className={styles.editAction}><EditFileLink id={document.id} reference={document.reference} /></div>}
         </li>)}</ul>
-      </> : <div className={styles.emptyRecords}><h3>No writings linked yet</h3><p>Connect documents that mention this place to help researchers follow its history through the archive.</p></div>}
+      </> : <div className={styles.emptyRecords}><h3>No writings linked yet</h3>{onEdit && <p>Connect documents that mention this place to help researchers follow its history through the archive.</p>}</div>}
     </section>
   </>
 }

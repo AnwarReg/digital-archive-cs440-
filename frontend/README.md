@@ -10,7 +10,11 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173. Vite forwards `/api` requests to FastAPI on port 5001.
+Open http://localhost:5173 for the public archive and http://localhost:5173/admin/
+for the editor area (adding documents, editing files and places; approved editors only).
+The public site has no editing controls. It asks `GET /api/site` whether readers must
+sign in: only `{ "public_read": true }` opens it without sign-in; otherwise it requires
+sign-in as before. Vite forwards `/api` requests to FastAPI on port 5001.
 See the root README for backend setup. The archive endpoints currently return
 501 until their service logic is implemented; the UI displays an unavailable
 message with retry controls.
@@ -33,6 +37,7 @@ backend; the frontend displays returned snippets and highlights the query.
 ## Structure
 
 - `src/App.jsx`: home, search results, file cards, viewer, and research guide.
+- `src/AdminApp.jsx` and `admin/index.html`: the editor area at `/admin/`.
 - `src/App.module.css`: responsive component styles.
 - `src/index.css`: shared styles.
 - `src/components/ScanViewer.jsx`: image loading/error states, zoom, and pan.

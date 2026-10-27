@@ -1,17 +1,19 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import App from './App.jsx'
-import { ClerkProvider } from '@clerk/react'
-import AuthGate from './components/AuthGate.jsx'
+import PublicSite from './PublicSite.jsx'
+import { editorAreaUrl } from './services/site'
 
-// A missing public key must never silently bypass authentication.
-const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
+// Forward old editor links before the public site loads, and if one is opened later.
+function forwardEditorLink() {
+  const target = editorAreaUrl(window.location.hash)
+  if (target) window.location.replace(target)
+  return Boolean(target)
+}
+window.addEventListener('hashchange', forwardEditorLink)
 
-createRoot(document.getElementById('root')).render(
+if (!forwardEditorLink()) createRoot(document.getElementById('root')).render(
   <StrictMode>
-    {publishableKey ? <ClerkProvider publishableKey={publishableKey}>
-      <AuthGate><App /></AuthGate>
-    </ClerkProvider> : <main><h1>Authentication setup required</h1><p>Set VITE_CLERK_PUBLISHABLE_KEY in frontend/.env and restart Vite.</p></main>}
+    <PublicSite />
   </StrictMode>,
 )

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ACCEPT_ATTRIBUTE, acceptFiles, canPreview, createRunLock, describeActiveJob, describeUploadFailure, isActiveJob, moveItem, pageStem, planUploads, runPool, sortByName } from './uploadQueue.js'
+import { ACCEPT_ATTRIBUTE, acceptFiles, canPreview, createRunLock, describeActiveJob, describeUploadFailure, hasUnsavedUploads, isActiveJob, moveItem, pageStem, planUploads, runPool, sortByName } from './uploadQueue.js'
 
 const files = (...names) => names.map(name => ({ name, size: 10, type: '' }))
 const names = list => list.map(file => file.name)
@@ -154,4 +154,12 @@ test('only one upload run can hold the lock until it is released', () => {
   assert.equal(lock.held, true)
   lock.release()
   assert.equal(lock.acquire(), true, 'a retry after the run finishes is allowed')
+})
+
+test('leaving the page warns while chosen images are not all saved', () => {
+  const tray = (...statuses) => statuses.map(status => ({ status }))
+  assert.equal(hasUnsavedUploads([]), false)
+  assert.equal(hasUnsavedUploads(tray('uploaded', 'existing')), false)
+  for (const status of ['ready', 'queued', 'uploading', 'failed']) assert.equal(hasUnsavedUploads(tray('uploaded', status)), true, status)
+  assert.equal(hasUnsavedUploads(tray('uploaded'), true), true, 'A run in progress')
 })

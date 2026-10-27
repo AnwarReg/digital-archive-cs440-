@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useArchive } from './hooks/useArchive'
 import ScanViewer from './components/ScanViewer'
 import ProtectedImage from './components/ProtectedImage'
-import UploadPages from './components/UploadPages'
-import EditFiles from './components/EditFiles'
-import EditFileLink from './components/EditFileLink'
+import SiteNav from './components/SiteNav'
 import HomeShowcase from './components/HomeShowcase'
 import FilterCombobox from './components/FilterCombobox'
 import DocumentCardPreview from './components/DocumentCardPreview'
@@ -59,7 +57,6 @@ function DocumentCard({ document, places, query = '', destination, heading = 'h3
         <span className={galleryStyles.explore} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></span>
       </div>
     </a>
-    <div className={cardStyles.editAction}><EditFileLink id={document.id} reference={document.reference} /></div>
   </article>
   return <article className={cardStyles.card}>
     <a className={cardStyles.link} href={destination || href({ view: 'document', id: document.id })} aria-label={`Read document ${document.reference}`}>
@@ -81,7 +78,6 @@ function DocumentCard({ document, places, query = '', destination, heading = 'h3
         {showRecognition && <span className={cardStyles.recognition} data-status={document.ocr_status || 'none'}>{recognitionLabels[document.ocr_status] || 'Text not processed'}</span>}
       </div>
     </a>
-    <div className={cardStyles.editAction}><EditFileLink id={document.id} reference={document.reference} /></div>
   </article>
 }
 function readRoute() { return Object.fromEntries(new URLSearchParams(window.location.hash.slice(1))) }
@@ -356,7 +352,6 @@ function Document({ route }) {
       </div>
       <div className={styles.detailActions}>
         <a className={`${styles.outlineButton} ${styles.compactOutlineButton}`} href={backHref}><span aria-hidden="true">← </span><span>Back to<br />results</span></a>
-        <EditFileLink id={record.id} reference={record.reference} variant="detail" />
         <div className={styles.pdfDownloadGroup}>
           <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading || !pdfReady}>
             {pdfLoading ? 'Preparing PDF…' : '↓ Download searchable PDF'}
@@ -415,38 +410,8 @@ function Document({ route }) {
     </section>}
   </div>
 }
-const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archive'], ['locations', 'Places'], ['map', 'Map'], ['upload', 'Add documents']]
-// One rule that travels between tabs, rather than a separate rule per tab.
-function Nav({ view }) {
-  const ref = useRef(null)
-  // The rule follows the pointer, and returns to the current tab when it leaves.
-  const place = useCallback(target => {
-    const nav = ref.current
-    if (!nav) return
-    const item = target || nav.querySelector('[aria-current]')
-    if (!item) return nav.style.setProperty('--ind-opacity', '0')
-    const { paddingLeft, paddingRight } = getComputedStyle(item)
-    nav.style.setProperty('--ind-left', `${item.offsetLeft + parseFloat(paddingLeft)}px`)
-    nav.style.setProperty('--ind-width', `${item.offsetWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)}px`)
-    nav.style.setProperty('--ind-opacity', '1')
-  }, [])
-  useLayoutEffect(() => {
-    const reset = () => place()
-    reset()
-    // Webfonts land after first paint and change label widths.
-    document.fonts?.ready.then(reset).catch(() => {})
-    window.addEventListener('resize', reset)
-    return () => window.removeEventListener('resize', reset)
-  }, [view, place])
-  return <nav ref={ref} className={styles.nav} aria-label="Main navigation" onMouseLeave={() => place()}>
-    {NAV_ITEMS.map(([key, label]) => <a key={key} href={href({ view: key })}
-      onMouseEnter={event => place(event.currentTarget)}
-      onFocus={event => place(event.currentTarget)}
-      onBlur={() => place()}
-      aria-current={key === view ? 'page' : undefined}>{label}</a>)}
-    <span className={styles.navIndicator} aria-hidden="true" />
-  </nav>
-}
+// The public reader has no editor tabs; editing lives in the separate /admin/ area (#87).
+const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archive'], ['locations', 'Places'], ['map', 'Map']]
 // The map view itself is a separate ticket; it needs the locations API (L1/L2).
 function MapPlaceholder() {
   return <section className={styles.pageHeading}>
@@ -469,7 +434,7 @@ export default function App() {
     window.addEventListener('hashchange', handle)
     return () => window.removeEventListener('hashchange', handle)
   }, [])
-  useEffect(() => { document.title = `${route.view === 'document' ? 'Document viewer · ' : route.view === 'browse' ? 'Browse archive · ' : route.view === 'location' || route.view === 'locations' ? 'Places · ' : route.view === 'map' ? 'Map · ' : route.view === 'upload' ? 'Add documents · ' : route.view === 'edit' ? 'Edit files · ' : ''}Trans-Atlantic Slave Trade | A Digital Archive` }, [route.view])
+  useEffect(() => { document.title = `${route.view === 'document' ? 'Document viewer · ' : route.view === 'browse' ? 'Browse archive · ' : route.view === 'location' || route.view === 'locations' ? 'Places · ' : route.view === 'map' ? 'Map · ' : ''}Trans-Atlantic Slave Trade | A Digital Archive` }, [route.view])
   const view = route.view || 'home'
-  return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><header className={styles.header}><a className={styles.brand} href={href({ view: 'home' })}><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>A Digital Archive</small></span></a><span className={styles.headerNote}>A collection for research<br />and historical inquiry</span></header><Nav view={view === 'location' ? 'locations' : view} /><main id="main-content" tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} /> : view === 'locations' ? <LocationsList /> : view === 'map' ? <MapPlaceholder /> : view === 'upload' ? <UploadPages route={route} key={route.id} /> : view === 'edit' ? <EditFiles route={route} key={route.id || 'list'} /> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><footer className={styles.footer}><strong>Trans-Atlantic Slave Trade</strong><p>CS 440 · Professor Traut & project team</p></footer></>
+  return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><header className={styles.header}><a className={styles.brand} href={href({ view: 'home' })}><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>A Digital Archive</small></span></a><span className={styles.headerNote}>A collection for research<br />and historical inquiry</span></header><SiteNav items={NAV_ITEMS} view={view === 'location' ? 'locations' : view} /><main id="main-content" tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} /> : view === 'locations' ? <LocationsList /> : view === 'map' ? <MapPlaceholder /> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><footer className={styles.footer}><strong>Trans-Atlantic Slave Trade</strong><p>CS 440 · Professor Traut & project team</p></footer></>
 }
