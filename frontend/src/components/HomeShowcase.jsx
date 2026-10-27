@@ -3,7 +3,6 @@ import { useArchive } from '../hooks/useArchive'
 import { locationsApi } from '../services/locationsApi'
 import { buildHomeChapters, chapterIndexAtProgress } from '../services/homeChapters'
 import ProtectedImage from './ProtectedImage'
-import EditFileLink from './EditFileLink'
 import styles from './HomeShowcase.module.css'
 
 const manualQuery = '(prefers-reduced-motion: reduce), (max-height: 600px)'
@@ -114,7 +113,6 @@ export default function HomeShowcase({ initialQuery = '' }) {
                   <ChapterImage chapter={item} />
                 </div>)}
               </a>
-              {chapter.kind === 'document' && <EditFileLink id={new URLSearchParams(chapter.href.slice(1)).get('id')} reference={chapter.title} className={styles.editAction} />}
             </figure>
           </div>
           <footer className={styles.footer}>

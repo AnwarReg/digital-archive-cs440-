@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { locationsApi } from '../services/locationsApi'
 import { acceptLocationPhotos, planLocationPhotos, sendLocationPhotos } from '../services/locationPhotos'
-import { createRunLock, moveItem } from '../services/uploadQueue'
+import { createRunLock, hasUnsavedUploads, moveItem } from '../services/uploadQueue'
+import { useLeaveWarning } from './useLeaveWarning'
 
 export function useLocationPhotoQueue({ locked = false } = {}) {
   const [items, setItems] = useState([])
@@ -58,6 +59,7 @@ export function useLocationPhotoQueue({ locked = false } = {}) {
       if (!abort.signal.aborted) setBusy(false)
     }
   }
+  useLeaveWarning(hasUnsavedUploads(items, busy))
   return {
     items, skipped, busy, editable, upload,
     counts: items.reduce((counts, item) => ({ ...counts, [item.status]: (counts[item.status] || 0) + 1 }), {}),

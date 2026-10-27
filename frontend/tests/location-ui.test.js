@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 
-let server, React, createRoot, act, LocationPage, root, host, dom
+let server, React, createRoot, act, LocationPage, LocationsList, root, host, dom
 const originalFetch = globalThis.fetch
 const place = {
   id: 7, name: 'Historical town', modern_name: 'Modern town', kind: 'Town', region: 'Coast',
@@ -18,11 +18,12 @@ const response = (body, status = 200) => ({ ok: status < 400, status, json: asyn
 const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
 const button = text => [...host.querySelectorAll('button')].find(node => node.textContent.trim() === text)
 async function click(node) { assert.ok(node, 'Expected control exists'); await act(async () => node.click()); await settle() }
-async function mount(fetcher, id = 7) {
+// Editing tests mount the editor-area version; the public reader passes no `editable`.
+async function mount(fetcher, { id = 7, editable = true, Component = LocationPage } = {}) {
   globalThis.fetch = fetcher
   host = document.createElement('div'); document.body.append(host)
   root = createRoot(host)
-  await act(async () => root.render(React.createElement(LocationPage, { id })))
+  await act(async () => root.render(React.createElement(Component, { id, editable })))
   await settle()
 }
 async function cleanup() { await act(async () => root.unmount()); host.remove() }
@@ -47,7 +48,7 @@ before(async () => {
   // Import React DOM after setting up the document so its input events use the DOM path.
   React = await import('react'); ({ act } = React); ({ createRoot } = await import('react-dom/client'))
   server = await createServer({ configFile: false, plugins: [react()], server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
-  ;({ default: LocationPage } = await server.ssrLoadModule('/src/components/LocationPage.jsx'))
+  ;({ default: LocationPage, LocationsList } = await server.ssrLoadModule('/src/components/LocationPage.jsx'))
 })
 after(async () => { globalThis.fetch = originalFetch; await server?.close(); dom?.window.close() })
 
@@ -56,7 +57,7 @@ test('detail shows all metadata, ordered captioned photos, document links and a 
   try {
     for (const value of [place.name, place.kind, place.region, place.modern_name, place.description, '0, -1']) assert.ok(host.textContent.includes(value), value)
     assert.equal(host.querySelector('figure figcaption span').textContent, 'Earlier view')
-    assert.equal(host.querySelector('a[aria-label="Read document ARCHIVE/4"]').getAttribute('href'), '#view=document&id=4')
+    assert.equal(host.querySelector('a[aria-label="Read document ARCHIVE/4"]').getAttribute('href'), '/#view=document&id=4')
     const thumbs = [...host.querySelectorAll('[aria-label^="Show photograph"]')]
     assert.deepEqual(thumbs.map(node => node.getAttribute('aria-label')), ['Show photograph 1: Earlier view', 'Show photograph 2: Later view'])
     await click(thumbs[1])
@@ -121,6 +122,47 @@ test('delete requires confirmation, supports cancellation, and returns to the pl
     assert.equal(deletes, 1)
     assert.equal(window.location.hash, '#view=locations')
   } finally { await cleanup() }
+})
+
+test('leaving the page warns only while the place form has unsaved changes', async () => {
+  const leaving = () => {
+    const event = new dom.window.Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  await mount(async url => url.startsWith('/api/documents') ? response({ items: [], total: 0 }) : response(place))
+  try {
+    assert.equal(leaving(), false, 'Reading the place')
+    await click(button('Edit place'))
+    assert.equal(leaving(), false, 'Form opened, nothing changed')
+    await type('region', 'Changed region')
+    assert.equal(leaving(), true, 'Unsaved field change')
+    await type('region', place.region)
+    assert.equal(leaving(), false, 'Change undone')
+    await click(button('Cancel editing'))
+    assert.equal(leaving(), false, 'Form closed')
+  } finally { await cleanup() }
+})
+
+test('the public place page shows the record without any editing controls', async () => {
+  await mount(async () => response(place), { editable: false })
+  try {
+    assert.equal(host.querySelector('h1').textContent, place.name)
+    for (const label of ['Edit place', 'Delete place', 'Add photographs', 'Link documents']) assert.equal(button(label), undefined, label)
+    assert.equal(host.querySelector('a[href*="view=edit"]'), null, 'No Edit file link')
+    assert.equal(host.querySelector('a[aria-label="Read document ARCHIVE/4"]').getAttribute('href'), '/#view=document&id=4')
+  } finally { await cleanup() }
+})
+
+test('only the editor area can add places', async () => {
+  for (const editable of [false, true]) {
+    await mount(async () => response([]), { editable, Component: LocationsList })
+    try {
+      assert.equal(Boolean(button('＋ Add place')), editable)
+      assert.equal(Boolean(button('Add a place')), editable)
+      if (!editable) assert.match(host.textContent, /No places yet/)
+    } finally { await cleanup() }
+  }
 })
 
 test('missing and deleted place responses display not found', async () => {

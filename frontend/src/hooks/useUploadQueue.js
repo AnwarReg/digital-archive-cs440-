@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { documentsApi } from '../services/documentsApi'
 import { completeUpload, uploadPage } from '../services/uploadApi'
-import { acceptFiles, canPreview, createRunLock, describeActiveJob, extensionOf, isActiveJob, moveItem, pageStem, planUploads, runPool, sortByName } from '../services/uploadQueue'
+import { acceptFiles, canPreview, createRunLock, describeActiveJob, extensionOf, hasUnsavedUploads, isActiveJob, moveItem, pageStem, planUploads, runPool, sortByName } from '../services/uploadQueue'
+import { useLeaveWarning } from './useLeaveWarning'
 
 function reducer(items, action) {
   switch (action.type) {
@@ -171,6 +172,7 @@ export function useUploadQueue({ onSettled } = {}) {
     await plan(documentId, failed, signal, new Map(failed.map(item => [item.key, item.position])))
   }
 
+  useLeaveWarning(hasUnsavedUploads(items, busy))
   const counts = items.reduce((tally, item) => ({ ...tally, [item.status]: (tally[item.status] || 0) + 1 }), {})
   return {
     items, skipped, busy, error, completion, counts,

@@ -121,3 +121,8 @@ export function createRunLock() {
     get held() { return held },
   }
 }
+
+// Chosen images that are not saved yet would be lost if the page were closed or left.
+export function hasUnsavedUploads(items, busy = false) {
+  return busy || items.some(item => item.status !== 'uploaded' && item.status !== 'existing')
+}

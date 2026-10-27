@@ -5,6 +5,7 @@ import PlaceGalleryCard from './PlaceGalleryCard'
 import PageTray from './PageTray'
 import LocationDocumentPicker from './LocationDocumentPicker'
 import { useLocationPhotoQueue } from '../hooks/useLocationPhotoQueue'
+import { useLeaveWarning } from '../hooks/useLeaveWarning'
 import { locationsApi } from '../services/locationsApi'
 import CoordinateLookup from './CoordinateLookup'
 import { buildLocationPatch, buildLocationPayload, locationDraft } from '../services/locationForm'
@@ -42,7 +43,8 @@ function LoadState({ request }) {
   </section>
 }
 
-export function LocationsList() {
+// Only the editor area passes `editable`; the public reader shows no editing controls.
+export function LocationsList({ editable = false }) {
   const request = useLocations()
   const [creating, setCreating] = useState(false)
   const addButton = useRef(null)
@@ -67,9 +69,9 @@ export function LocationsList() {
     <header ref={collection} tabIndex={-1} className={`${styles.heading} ${showIntro ? styles.collectionStart : ''}`}>
       <div><p className={styles.eyebrow}>EXPLORE BY PLACE</p><CollectionHeading>Places in the archive</CollectionHeading>
         <p className={styles.introduction}>The towns, forts, and landscapes behind the records.</p></div>
-      <button ref={addButton} type="button" className={styles.primary} onClick={() => setCreating(true)} disabled={creating}>
+      {editable && <button ref={addButton} type="button" className={styles.primary} onClick={() => setCreating(true)} disabled={creating}>
         <span aria-hidden="true">＋</span> Add place
-      </button>
+      </button>}
     </header>
     {creating ? <LocationForm onCancel={cancelCreate} onSave={place => { window.location.hash = link('location', place.id) }} /> : <>
     <LoadState request={request} />
@@ -78,9 +80,12 @@ export function LocationsList() {
       <ul className={bentoStyles.grid} aria-label="Places in the archive">{request.data.map((place, index) => <li key={place.id}><PlaceGalleryCard place={place} featured={index % 6 === 0} /></li>)}</ul>
     </> : <section className={styles.emptyPlaces}>
       <svg viewBox="0 0 32 40" aria-hidden="true"><path d="M16 2C8.3 2 2 8.3 2 16c0 10 14 22 14 22s14-12 14-22C30 8.3 23.7 2 16 2Z" /><circle cx="16" cy="15" r="5" /></svg>
-      <p className={styles.eyebrow}>EVERY RECORD HAS A SETTING</p><h2>Add the first place</h2>
-      <p>Start with a historical name. You can add context and coordinates now, or return to them later.</p>
-      <button type="button" className={styles.primary} onClick={() => setCreating(true)}>Add a place</button>
+      <p className={styles.eyebrow}>EVERY RECORD HAS A SETTING</p>
+      {editable ? <>
+        <h2>Add the first place</h2>
+        <p>Start with a historical name. You can add context and coordinates now, or return to them later.</p>
+        <button type="button" className={styles.primary} onClick={() => setCreating(true)}>Add a place</button>
+      </> : <><h2>No places yet</h2><p>Places connected to the records will appear here as the archive grows.</p></>}
     </section>)}
     </>}
   </div>
@@ -90,12 +95,16 @@ export function LocationsList() {
 function LocationForm({ location, onSave, onCancel, onDelete }) {
   const creating = !location
   const formId = useId()
-  const [draft, setDraft] = useState(() => locationDraft(location ?? {}))
+  const [initialDraft] = useState(() => locationDraft(location ?? {}))
+  const [draft, setDraft] = useState(initialDraft)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const [savedPlace, setSavedPlace] = useState(null)
   const [documents, setDocuments] = useState(() => (location?.documents || []).map(document => ({ ...document, status: 'linked', error: null })))
   const photos = useLocationPhotoQueue({ locked: busy || Boolean(savedPlace) })
+  // The photo queue warns about its own unsaved photos; this covers the fields and links.
+  const fieldsChanged = !savedPlace && Object.keys(draft).some(key => draft[key] !== initialDraft[key])
+  useLeaveWarning(busy || fieldsChanged || documents.some(document => document.status !== 'linked'))
   const pending = useRef(null)
   const errorMessage = useRef(null)
   useEffect(() => () => pending.current?.abort(), [])
@@ -241,7 +250,7 @@ function DeletePlace({ location, onCancel }) {
   </dialog>
 }
 
-export default function LocationPage({ id }) {
+export default function LocationPage({ id, editable = false }) {
   const request = useLocations(id ?? '')
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -256,7 +265,9 @@ export default function LocationPage({ id }) {
       {editing ? <>
         <header className={styles.heading}><div><p className={styles.eyebrow}>PLACE IN THE ARCHIVE</p><h1>{place.name}</h1></div></header>
         <LocationForm location={place} onDelete={() => setDeleting(true)} onCancel={() => setEditing(false)} onSave={updated => { request.setData(updated); setEditing(false); setNotice('Place details saved.'); page.current?.scrollIntoView({ block: 'start' }); }} />
-      </> : <PlaceDetail place={place} notice={notice} onEdit={editPlace} onDelete={() => setDeleting(true)} />}
+      </> : editable
+        ? <PlaceDetail place={place} notice={notice} onEdit={editPlace} onDelete={() => setDeleting(true)} />
+        : <PlaceDetail place={place} />}
       {deleting && <DeletePlace location={place} onCancel={() => setDeleting(false)} />}
     </>}
   </div>

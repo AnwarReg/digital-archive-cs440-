@@ -10,7 +10,8 @@ import PageTray from './PageTray'
 import styles from './UploadPages.module.css'
 
 const uploadHash = id => `#${new URLSearchParams({ view: 'upload', ...(id ? { id } : {}) })}`
-const documentHash = id => `#${new URLSearchParams({ view: 'document', id })}`
+// Documents are read on the public site; this page lives in the editor area.
+const documentHash = id => `/#${new URLSearchParams({ view: 'document', id })}`
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 function Notice({ request, children }) {

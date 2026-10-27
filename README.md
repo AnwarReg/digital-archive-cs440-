@@ -5,7 +5,7 @@ React (Vite) frontend, FastAPI backend, PostgreSQL database.
 For the consolidated architecture, API, storage, OCR, and deployment plan, see [the master design](docs/master-design.md). It distinguishes running code from provisional design decisions.
 
 ```
-frontend/            React app (Vite)               http://localhost:5173
+frontend/            React app (Vite)               http://localhost:5173  (editor area: /admin/)
 backend/             FastAPI                        http://localhost:5001  (API docs: /docs)
   app/main.py        app entry point, mounts routers under /api
   app/routers/       API endpoints, one file per resource (documents.py, health.py)
