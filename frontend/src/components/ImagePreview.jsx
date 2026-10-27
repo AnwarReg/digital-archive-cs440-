@@ -4,7 +4,7 @@ import styles from './UploadPages.module.css'
 
 // A large view of one tray image, so similar pages can be told apart before arranging them.
 // Arrow keys step through the tray; while the order can still change, the image can be moved too.
-export default function ImagePreview({ queue, itemKey, onShow, onClose }) {
+export default function ImagePreview({ queue, itemKey, onShow, onClose, itemLabel = 'Page' }) {
   const dialog = useRef(null)
   // A modal <dialog> traps focus and closes on Esc without extra code.
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -25,12 +25,12 @@ export default function ImagePreview({ queue, itemKey, onShow, onClose }) {
       if (event.key === 'ArrowRight') { event.preventDefault(); show(index + 1) }
     }}>
     <div className={styles.previewBar}>
-      <p><strong>Page {item.position ?? index + 1}</strong> of {items.length} · <span title={name}>{name}</span></p>
+      <p><strong>{itemLabel} {item.position ?? index + 1}</strong> of {items.length} · <span title={name}>{name}</span></p>
       <button type="button" className={styles.previewClose} aria-label="Close preview" onClick={close}>×</button>
     </div>
     <div className={styles.previewStage}>
       {item.url
-        ? <img src={item.url} alt={`Page ${index + 1}: ${name}`} />
+        ? <img src={item.url} alt={`${itemLabel} ${index + 1}: ${name}`} />
         : <p className={styles.previewMissing}>{extensionOf(name).toUpperCase() || 'This'} files cannot be shown in the browser.<br /><small>Check the file name to tell it apart.</small></p>}
     </div>
     <div className={styles.previewControls}>

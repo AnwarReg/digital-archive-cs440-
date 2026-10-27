@@ -46,6 +46,9 @@ export const documentsApi = {
   images: (id, options = {}) => id == null || id === ''
     ? Promise.reject(noDocument())
     : request(documentPath(id, '/images'), options),
+  // Fetch protected PDF bytes with Clerk's token instead of exposing the filesystem key.
+  searchablePdf: (id, options = {}) => request(documentPath(id, '/searchable-pdf'), { ...options, blob: true }),
+  // Page edits use the same document-scoped route as the existing image list.
   updateImage: (documentId, imageId, payload, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}`), { ...options, method: 'PATCH', body: payload }),
   deleteImage: (documentId, imageId, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}`), { ...options, method: 'DELETE' }),
   // The document's latest OCR job, or null if it has never had one (the API answers 404).

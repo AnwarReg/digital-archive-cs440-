@@ -16,11 +16,11 @@ A **stretch goal** is a GIS map view: markers on a world map for each location w
 | State | Decision |
 |---|---|
 | Implemented | React/Vite frontend; FastAPI backend; PostgreSQL; Clerk sign-in and backend token verification; email allowlist; basic document metadata create/read. |
-| Agreed direction | Documents and location images in separate tables (no shared polymorphic `archive_items` table); UNION-based search across both; many-to-many documents↔locations via `document_locations`; image files and generated searchable PDFs on the private server filesystem; OCR worker generates one `ocr_pdf_key` per document; PostgreSQL job table as the durable OCR queue; protected image delivery through the API; OCR pipeline: Kraken for line segmentation, Gemini for transcription. |
+| Agreed direction | Documents and location images in separate tables (no shared polymorphic `archive_items` table); UNION-based search across both; many-to-many documents↔locations via `document_locations`; image files and generated searchable PDFs on the private server filesystem; OCR worker generates one `ocr_pdf_key` per document; PostgreSQL job table as the durable OCR queue; protected image and PDF delivery through the API; OCR pipeline: Kraken for line segmentation, Gemini for transcription. |
 | Dropped | Shared `archive_items` polymorphic table — join complexity outweighs benefit at this scale; separate tables with UNION search are simpler and sufficient. |
-| Open | GIS map scope and priority; exact location_image metadata fields to confirm with client; whether `ocr_pdf_key` is ever exposed as a user-facing download; upload-completion rule; storage capacity and backups; final OCR retry policy. |
+| Open | GIS map scope and priority; exact location_image metadata fields to confirm with client; upload-completion rule; storage capacity and backups; final OCR retry policy. |
 
-The earlier S3/object-store concept is **not** the current storage plan. The OCR worker will generate a searchable PDF per handwritten document and save it on the private filesystem. Store its **relative storage key** in `documents.ocr_pdf_key`. The PDF is an internal output; a public downloadable PDF link is **not** currently required — readers see transcribed text in the UI.
+The earlier S3/object-store concept is **not** the current storage plan. The OCR worker generates a searchable PDF per handwritten document and saves it on the private filesystem. Store its **relative storage key** in `documents.ocr_pdf_key`. Approved readers can download a completed PDF through an authenticated API endpoint; the key and host path stay private. The UI also displays per-page transcribed text.
 
 ## 2. System shape
 
@@ -161,6 +161,7 @@ All paths below are under `/api`. Authentication applies to all archive endpoint
 | `GET /auth/me` | Implemented | Verify Clerk session and approved email; return the verified email. |
 | `POST /documents` | Partly implemented | Create document metadata (reference, authors, subjects, year range). Creation alone does not enqueue OCR. |
 | `GET /documents/{id}` | Implemented | Return one document by internal ID with its locations, or 404 if absent/soft-deleted. |
+| `GET /documents/{id}/searchable-pdf` | Implemented | Approved users download the finished PDF; return 404 before OCR publishes it or if the document is deleted. Never expose the storage key. |
 | `GET /documents?page=&page_size=` | 501 scaffold | Paginated document cards with reference, metadata, image count, thumbnail, and OCR state. |
 | `POST /documents/{id}/images` | Planned | Multipart upload of one image page plus `position` and optional `page_label`. Store original and web-quality derivatives privately. Return image metadata, not a filesystem path. |
 | `PATCH /documents/{id}` | Planned | Partial update of document metadata — any subset of `reference`, `authors`, `subjects`, `year_from`, `year_to`, `summary`. Records `updated_by` from the token. Returns the full updated document. |
@@ -196,7 +197,7 @@ All paths below are under `/api`. Authentication applies to all archive endpoint
 - **Location detail (L2):** `GET /locations/{id}` accepts a positive integer ID (malformed/nonpositive: `422`); absent or soft-deleted locations return `404`. Returns public location fields plus `images[]` ordered by position then ID and `documents[]` ordered by reference then ID. Empty collections are `[]`. Images contain `id`, `position`, nullable `caption`, `image_url`, and `thumbnail_url`; documents contain only `id` and `reference`, drawn from live records linked through `document_locations`. Separate collection queries prevent cross-product duplication. Image URLs follow #36’s protected `/api/locations/{id}/images/{image_id}/file?variant=full|thumbnail` contract; delivery is implemented by L4 using the shared private-media helpers. No filesystem keys are exposed. The top-level `thumbnail` selects the first image by position, or is null for an empty collection. See the README L2 contract.
 - **Location list / GIS:** `GET /locations` returns a plain, unpaginated JSON array of all live public location records ordered by `name, id`; empty is `[]`. `has_coordinates=true` restricts to complete coordinate pairs, omitted/false includes unlocated records, and malformed booleans return `422`. Records include nullable metadata, coordinates, timestamps, and `thumbnail`; storage keys and `deleted_at` are excluded. Thumbnails select the first photo by position then ID, using the protected delivery endpoint; empty collections return null. See [request/response examples](../README.md#location-createlist-contract-l1-33). Full detail (images + linked documents) is a separate `GET /locations/{id}` call on marker click.
 
-`ocr_pdf_key` is an internal DB field. Never return it to clients unless the team deliberately adds protected PDF access. Never return any `image_key`, `original_key`, or `thumbnail_key` path to the client — use authenticated streaming endpoints instead.
+`ocr_pdf_key` is an internal DB field. Download the PDF through the authenticated endpoint; never return its key or host path to clients. Never return any `image_key`, `original_key`, or `thumbnail_key` path to the client — use authenticated streaming endpoints instead.
 
 ### Hybrid document search (stretch goal)
 
@@ -214,7 +215,7 @@ Implementation is a stretch goal. The data model already supports it — `docume
 
 ## 6. OCR using PostgreSQL as the job queue
 
-The OCR pipeline and worker adapter are now included in this repo. The worker is defined in the deployment Compose file behind the optional `ocr` profile; it is not deployed yet. The API upload-completion flow that creates pending jobs is still under development. The worker needs access to the private media mount and database. The API displays indexed per-image transcription text without requiring any public access to the generated PDF.
+The OCR pipeline and worker adapter are now included in this repo. The worker needs access to the private media mount and database. The API displays indexed per-image transcription text and lets approved users download the finished PDF without exposing its storage path.
 
 **Decided pipeline:** Kraken performs line segmentation on each page image, producing numbered line regions. Those regions are sent to Gemini for transcription in `[N]: text` format. A second Gemini pass corrects the output. The worker writes per-image `ocr_text` into `document_images` and assembles a searchable PDF. Deployment details (image, Compose wiring, credentials) are owned by the worker track.
 
@@ -262,8 +263,7 @@ The existing release script is a **Compose replacement**, not a zero-downtime ro
 3. Which location metadata fields are supplied by the client? The design assumes `name`, `kind`, `region`, `modern_name`, `description`, and optional coordinates. Confirm before writing migrations.
 4. GIS map scope: is this a confirmed stretch goal or explicitly out of scope for CS 440? Coordinates and `kind`/`region` fields are designed for it — remove them if the map is not happening.
 5. How does the uploader declare that a book's pages are complete before the whole-book OCR job is queued? What happens if pages are later replaced or added?
-6. Should `ocr_pdf_key` ever be exposed as a download link to users, or is it permanently internal?
-7. What are the host disk limit, media backup/restore process, file retention rules, permitted external transcription providers, and OCR retry/resource limits?
+6. What are the host disk limit, media backup/restore process, file retention rules, permitted external transcription providers, and OCR retry/resource limits?
 
 ## 9. Source of truth and update rule
 

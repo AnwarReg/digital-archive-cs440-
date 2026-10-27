@@ -1,7 +1,11 @@
 import io
+from types import SimpleNamespace
 
 import pytest
-from app.models import Document, OcrJob
+from PIL import Image
+from sqlalchemy import event
+from app.models import Document, DocumentImage, OcrJob
+from app.services import document_images
 
 
 @pytest.fixture
@@ -22,7 +26,7 @@ def fake_image():
     return buf
 
 
-def test_upload_returns_201(client, document, fake_image):
+def test_upload_returns_201(client, db_session, document, fake_image):
     res = client.post(
         f"/api/documents/{document.id}/images",
         files={"file": ("DSC_0161.jpg", fake_image, "image/jpeg")},
@@ -35,6 +39,79 @@ def test_upload_returns_201(client, document, fake_image):
     assert body["filename"] == "DSC_0161"
     assert body["ocr_text"] is None
     assert "thumbnail_url" in body
+    # The Linux worker reads these keys, including after a Windows local upload.
+    image = db_session.get(DocumentImage, body["id"])
+    assert image.image_key.startswith(f"documents/{document.id}/images/DSC_0161-")
+    assert image.image_key.endswith(".jpg")
+
+
+def test_upload_prepares_files_before_locking_document(client, db_session, document, fake_image, monkeypatch):
+    # Slow decoding should finish before the first database lock is taken.
+    prepare = document_images._process_and_save
+    statements = []
+
+    def record_statement(_connection, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement)
+
+    def inspect_lock_timing(*args):
+        assert not any("FOR UPDATE" in statement.upper() for statement in statements)
+        return prepare(*args)
+
+    monkeypatch.setattr(document_images, "_process_and_save", inspect_lock_timing)
+    event.listen(db_session.bind, "before_cursor_execute", record_statement)
+    try:
+        response = client.post(
+            f"/api/documents/{document.id}/images",
+            files={"file": ("page.jpg", fake_image, "image/jpeg")},
+            data={"position": "1"},
+        )
+    finally:
+        event.remove(db_session.bind, "before_cursor_execute", record_statement)
+    assert response.status_code == 201
+
+
+def test_upload_invalidates_and_removes_old_pdf(client, db_session, document, fake_image, private_media_root):
+    # A newly uploaded page makes the previously published PDF incomplete.
+    pdf = private_media_root / "ocr" / str(document.id) / "searchable-old.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"%PDF-1.4 old")
+    document.ocr_pdf_key = f"ocr/{document.id}/{pdf.name}"
+    db_session.commit()
+
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("new.jpg", fake_image, "image/jpeg")},
+        data={"position": "1"},
+    )
+
+    assert response.status_code == 201
+    db_session.refresh(document)
+    assert document.ocr_pdf_key is None
+    assert not pdf.exists()
+    assert client.get(f"/api/documents/{document.id}/searchable-pdf").status_code == 404
+
+
+def test_failed_upload_keeps_old_pdf(client, db_session, document, fake_image, private_media_root):
+    _upload(client, document, fake_image)
+    stored_files = set((private_media_root / "documents" / str(document.id)).rglob("*.*"))
+    pdf = private_media_root / "ocr" / str(document.id) / "searchable-old.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"%PDF-1.4 old")
+    document.ocr_pdf_key = f"ocr/{document.id}/{pdf.name}"
+    db_session.commit()
+
+    fake_image.seek(0)
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("duplicate.jpg", fake_image, "image/jpeg")},
+        data={"position": "1"},
+    )
+
+    assert response.status_code == 409
+    db_session.refresh(document)
+    assert document.ocr_pdf_key == f"ocr/{document.id}/{pdf.name}"
+    assert pdf.exists()
+    assert set((private_media_root / "documents" / str(document.id)).rglob("*.*")) == stored_files
 
 
 def test_upload_with_page_label(client, document, fake_image):
@@ -45,6 +122,92 @@ def test_upload_with_page_label(client, document, fake_image):
     )
     assert res.status_code == 201
     assert res.json()["page_label"] == "6-7"
+
+
+def test_upload_applies_exif_rotation_before_ocr(client, db_session, document, private_media_root):
+    # The original keeps the camera's orientation tag; the OCR copy must have
+    # upright pixels because its newly encoded JPEG does not carry that tag.
+    source = Image.new("RGB", (40, 20), "red")
+    for x in range(20, 40):
+        for y in range(20):
+            source.putpixel((x, y), (0, 0, 255))
+    exif = Image.Exif()
+    exif[274] = 3  # The camera requests a 180-degree display rotation.
+    raw = io.BytesIO()
+    source.save(raw, format="JPEG", exif=exif)
+
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("rotated.jpg", raw.getvalue(), "image/jpeg")},
+        data={"position": "1"},
+    )
+
+    assert response.status_code == 201
+    image = db_session.get(DocumentImage, response.json()["id"])
+    with Image.open(private_media_root / image.original_key) as original:
+        assert original.getexif().get(274) == 3
+    with Image.open(private_media_root / image.image_key) as derivative:
+        assert derivative.getexif().get(274) is None
+        red, _, blue = derivative.getpixel((5, 5))
+        assert blue > red
+
+
+def test_nef_upload_keeps_raw_and_serves_full_size_jpeg(client, db_session, document, private_media_root, monkeypatch):
+    # A synthetic RAW decoder proves the upload path without storing client scans in tests.
+    import numpy as np
+
+    class FakeRaw:
+        sizes = SimpleNamespace(width=120, height=100)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def postprocess(self, **_):
+            return np.full((100, 120, 3), 180, dtype=np.uint8)
+
+    monkeypatch.setattr(document_images.rawpy, "imread", lambda _: FakeRaw())
+    raw = b"II*\x00synthetic RAW data"
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("page.NEF", raw, "application/octet-stream")},
+        data={"position": "1"},
+    )
+
+    assert response.status_code == 201
+    image = db_session.get(DocumentImage, response.json()["id"])
+    assert (private_media_root / image.original_key).read_bytes() == raw
+    with Image.open(private_media_root / image.image_key) as derivative:
+        assert derivative.size == (120, 100)
+    assert response.json()["filename"] == "page"
+
+
+def test_invalid_nef_does_not_write_an_original(client, document, private_media_root):
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("broken.NEF", b"not a RAW file", "application/octet-stream")},
+        data={"position": "1"},
+    )
+    assert response.status_code == 422
+    assert not (private_media_root / "documents" / str(document.id)).exists()
+
+
+@pytest.mark.parametrize("filename,content_type,expected_status", [
+    ("broken.jpg", "image/jpeg", 422),
+    ("broken.png", "image/png", 422),
+    ("broken.txt", "text/plain", 415),
+])
+def test_invalid_page_upload_leaves_no_files(client, document, private_media_root, filename, content_type, expected_status):
+    # Validation must reject corrupt or unsupported files before saving an original.
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": (filename, b"not an image", content_type)},
+        data={"position": "1"},
+    )
+    assert response.status_code == expected_status
+    assert not (private_media_root / "documents" / str(document.id)).exists()
 
 
 def test_duplicate_position_returns_409(client, document, fake_image):
@@ -77,6 +240,48 @@ def test_duplicate_filename_returns_409(client, document, fake_image):
     )
     assert res.status_code == 409
     assert "filename" in res.json()["detail"].lower()
+
+
+def test_duplicate_filename_does_not_replace_existing_files(client, db_session, document, fake_image, private_media_root):
+    # Both uploads have the same displayed name, but rejected staging must not overwrite the first page.
+    first = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("page.jpg", fake_image, "image/jpeg")},
+        data={"position": "1"},
+    )
+    assert first.status_code == 201
+    saved = db_session.get(DocumentImage, first.json()["id"])
+    original_path = private_media_root / saved.original_key
+    original_bytes = original_path.read_bytes()
+    stored_files = set((private_media_root / "documents" / str(document.id)).rglob("*.*"))
+
+    replacement = io.BytesIO()
+    Image.new("RGB", (100, 100), color="blue").save(replacement, format="JPEG")
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("page.jpg", replacement.getvalue(), "image/jpeg")},
+        data={"position": "2"},
+    )
+
+    assert response.status_code == 409
+    assert original_path.read_bytes() == original_bytes
+    assert set((private_media_root / "documents" / str(document.id)).rglob("*.*")) == stored_files
+
+
+def test_failed_conversion_removes_partial_files(client, document, fake_image, private_media_root, monkeypatch):
+    # The original and any partly written derivative must disappear when conversion fails.
+    def fail_conversion(_image, full, _thumbnail):
+        full.write_bytes(b"partial")
+        raise OSError("synthetic conversion failure")
+
+    monkeypatch.setattr(document_images.media, "save_derivatives", fail_conversion)
+    with pytest.raises(OSError, match="synthetic conversion failure"):
+        client.post(
+            f"/api/documents/{document.id}/images",
+            files={"file": ("page.jpg", fake_image, "image/jpeg")},
+            data={"position": "1"},
+        )
+    assert not list((private_media_root / "documents" / str(document.id)).rglob("*.*"))
 
 
 def test_upload_missing_document_returns_404(client, fake_image):
@@ -191,14 +396,50 @@ def test_delete_image_no_longer_in_list(client, document, fake_image):
 
 
 def test_delete_nulls_ocr_pdf_key(client, document, fake_image, db_session):
+    image_id = _upload(client, document, fake_image)
     document.ocr_pdf_key = "documents/1/scan.pdf"
     db_session.commit()
-
-    image_id = _upload(client, document, fake_image)
     client.delete(f"/api/documents/{document.id}/images/{image_id}")
 
     db_session.refresh(document)
     assert document.ocr_pdf_key is None
+
+
+def test_delete_page_requeues_remaining_pages_and_removes_pdf(client, document, fake_image, db_session, private_media_root):
+    first_id = _upload(client, document, fake_image, position=1)
+    _upload(client, document, fake_image, position=2)
+    pdf = private_media_root / "ocr" / str(document.id) / "searchable-old.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"%PDF-1.4 old")
+    document.ocr_pdf_key = f"ocr/{document.id}/{pdf.name}"
+    db_session.commit()
+
+    response = client.delete(f"/api/documents/{document.id}/images/{first_id}")
+
+    assert response.status_code == 204
+    db_session.refresh(document)
+    assert document.ocr_pdf_key is None
+    assert not pdf.exists()
+    jobs = db_session.query(OcrJob).filter_by(document_id=document.id).all()
+    assert len(jobs) == 1
+    assert jobs[0].status == "pending"
+    assert jobs[0].pages_total == 1
+
+
+def test_delete_during_assembly_does_not_start_ocr(client, document, fake_image, db_session):
+    # Before complete-upload, editors can replace a page without locking uploads behind OCR.
+    first_id = _upload(client, document, fake_image, position=1)
+    _upload(client, document, fake_image, position=2)
+    assert client.delete(f"/api/documents/{document.id}/images/{first_id}").status_code == 204
+    assert db_session.query(OcrJob).filter_by(document_id=document.id).count() == 0
+    _upload(client, document, fake_image, position=3)
+
+
+def test_delete_last_page_does_not_queue_ocr(client, document, fake_image, db_session):
+    image_id = _upload(client, document, fake_image)
+
+    assert client.delete(f"/api/documents/{document.id}/images/{image_id}").status_code == 204
+    assert db_session.query(OcrJob).filter_by(document_id=document.id).count() == 0
 
 
 def test_delete_missing_image_returns_404(client, document):
@@ -230,6 +471,34 @@ def test_delete_cancels_pending_ocr_job(client, document, fake_image, db_session
     assert job.status == "cancelled"
 
 
+def test_delete_replaces_pending_job_for_remaining_pages(client, document, fake_image, db_session):
+    first_id = _upload(client, document, fake_image, position=1)
+    _upload(client, document, fake_image, position=2)
+    old_job = _add_ocr_job(db_session, document, status="pending")
+
+    assert client.delete(f"/api/documents/{document.id}/images/{first_id}").status_code == 204
+    db_session.refresh(old_job)
+    assert old_job.status == "cancelled"
+    jobs = db_session.query(OcrJob).filter_by(document_id=document.id).order_by(OcrJob.id).all()
+    assert len(jobs) == 2
+    assert jobs[-1].status == "pending"
+    assert jobs[-1].pages_total == 1
+
+
+def test_upload_waits_for_active_ocr(client, document, fake_image, db_session, private_media_root):
+    # A worker already processing a document could otherwise publish a PDF
+    # that excludes the new page after the upload clears the old key.
+    _add_ocr_job(db_session, document, status="processing")
+    response = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("late.jpg", fake_image, "image/jpeg")},
+        data={"position": "1"},
+    )
+    assert response.status_code == 409
+    assert client.get(f"/api/documents/{document.id}/images").json() == []
+    assert not list((private_media_root / "documents" / str(document.id)).rglob("*.*"))
+
+
 def test_patch_position_with_processing_job_returns_409(client, document, fake_image, db_session):
     image_id = _upload(client, document, fake_image, position=1)
     _add_ocr_job(db_session, document, status="processing")
@@ -246,12 +515,15 @@ def test_patch_position_preserves_pending_ocr_job(client, document, fake_image, 
 
 
 def test_patch_position_nulls_ocr_pdf_key(client, document, fake_image, db_session):
-    document.ocr_pdf_key = "ocr/1/searchable-1.pdf"
-    db_session.commit()
     image_id = _upload(client, document, fake_image, position=1)
+    document.ocr_pdf_key = f"ocr/{document.id}/searchable-1.pdf"
+    db_session.commit()
     client.patch(f"/api/documents/{document.id}/images/{image_id}", json={"position": 2})
     db_session.refresh(document)
     assert document.ocr_pdf_key is None
+    jobs = db_session.query(OcrJob).filter_by(document_id=document.id).all()
+    assert len(jobs) == 1
+    assert jobs[0].status == "pending"
 
 
 def test_patch_same_position_does_not_cancel_ocr(client, document, fake_image, db_session):

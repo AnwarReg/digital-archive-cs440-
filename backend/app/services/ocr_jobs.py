@@ -7,6 +7,22 @@ from app.models import Document, DocumentImage, OcrJob
 ACTIVE_STATUSES = ("pending", "processing")
 
 
+def queue_job(db: Session, document_id: int, pages_total: int) -> OcrJob:
+    # Keep the new job and its notification in the caller's transaction so the
+    # worker only wakes after the page change is durable.
+    job = OcrJob(
+        document_id=document_id,
+        engine="gemini",
+        status="pending",
+        pages_total=pages_total,
+        pages_done=0,
+    )
+    db.add(job)
+    db.flush()
+    db.execute(text("SELECT pg_notify('ocr_jobs', :payload)"), {"payload": str(job.id)})
+    return job
+
+
 def complete_upload(db: Session, document_id: int) -> tuple[OcrJob, bool]:
     # Lock the document so concurrent completion requests cannot create two jobs.
     document = db.scalar(
@@ -43,18 +59,7 @@ def complete_upload(db: Session, document_id: int) -> tuple[OcrJob, bool]:
             detail="Upload at least one image before completing the document",
         )
 
-    job = OcrJob(
-        document_id=document_id,
-        engine="gemini",
-        status="pending",
-        pages_total=pages_total,
-        pages_done=0,
-    )
-    db.add(job)
-    db.flush()
-    # PostgreSQL delivers NOTIFY only when this transaction commits, so the
-    # worker cannot wake up before the durable job row is visible.
-    db.execute(text("SELECT pg_notify('ocr_jobs', :payload)"), {"payload": str(job.id)})
+    job = queue_job(db, document_id, pages_total)
     db.commit()
     db.refresh(job)
     return job, True

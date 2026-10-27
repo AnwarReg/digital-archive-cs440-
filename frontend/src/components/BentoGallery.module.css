@@ -1,0 +1,18 @@
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-auto-rows:210px;gap:20px;list-style:none;margin:0;padding:0}
+.grid>*{min-width:0;grid-column:span 4}
+.grid>*:where(:nth-child(6n+1)){grid-column:span 7;grid-row:span 2}
+.grid>*:where(:nth-child(6n+2),:nth-child(6n+3)){grid-column:span 5}
+.grid>*:where(:last-child:nth-child(6n+1)){grid-column:span 12}
+.grid>*:where(:last-child:nth-child(6n+2)){grid-row:span 2}
+.grid>*:where(:last-child:nth-child(6n+4)){grid-column:span 12}
+.grid:where(:has(>*:last-child:nth-child(6n+5)))>*:where(:nth-last-child(-n+2)){grid-column:span 6}
+@media(max-width:1000px){
+  .grid{grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:200px;gap:16px}
+  .grid>*{grid-column:span 3;grid-row:span 1}
+  .grid>*:where(:first-child){grid-column:span 6;grid-row:span 2}
+  .grid>*:where(:last-child:nth-child(even),:only-child){grid-column:span 6}
+}
+@media(max-width:620px){
+  .grid{grid-template-columns:1fr;grid-auto-rows:290px;gap:18px}
+  .grid>*{grid-column:1;grid-row:span 1}
+}
