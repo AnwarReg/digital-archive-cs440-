@@ -33,9 +33,21 @@
 .newPlace fieldset{margin:0;padding:0;border:0}
 .newPlace legend{margin-bottom:6px;font-size:12px;font-weight:600}
 .newPlace legend small{font-weight:400;color:var(--muted)}
+.newPlace .coordinateHint{grid-column:1/-1;margin:0;font-size:11px;line-height:1.5;color:var(--muted)}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .required{margin-left:6px;font-weight:400;font-size:11px;color:var(--red)}
 .newPlaceActions{display:flex;gap:10px}
 .save{background:var(--red);color:var(--white);border-color:var(--red)}
 .save:hover:not(:disabled){background:var(--red-dark)}
+.coordinateLookup{display:grid;justify-items:start;gap:7px}
+.coordinateLookup>button{padding:8px 12px;border-color:var(--gold-soft);color:var(--red);background:rgba(231,221,196,.35);font-size:12px}
+.coordinateLookup>button:hover:not(:disabled){background:rgba(231,221,196,.75)}
+.attribution{margin:0;font-size:11px;color:var(--muted)}
+.attribution a{color:var(--red)}
+.coordinateMatches{display:grid;width:100%;gap:6px;margin:4px 0 0;padding:0;list-style:none}
+.coordinateMatches li{border:1px solid var(--stone);background:var(--white)}
+.coordinateMatches li>button{display:grid;width:100%;gap:4px;padding:10px 12px;text-align:left;border:0;background:transparent;color:var(--ink)}
+.coordinateMatches li>button:hover,.coordinateMatches li>button[aria-pressed=true]{background:rgba(231,221,196,.55)}
+.coordinateMatches strong{font-family:var(--serif);font-size:16px;font-weight:500}
+.coordinateMatches span,.coordinateMatches small{font-size:11px;color:var(--muted)}
 @media(max-width:720px){.pair{grid-template-columns:1fr}}

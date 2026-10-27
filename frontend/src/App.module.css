@@ -155,6 +155,8 @@ a.outlineButton:hover{background:var(--red);color:var(--white)}
 .placeMap{position:relative;display:grid;place-items:center;height:120px;margin:6px 0;border:1px solid var(--stone);background:linear-gradient(170deg,#ece0c2 0 48%,#d7dfd8 49%)}
 .placeMap .pin{width:18px;height:24px;color:var(--red)}
 .placeMap small{position:absolute;bottom:6px;font-size:10px;letter-spacing:.4px;color:var(--muted)}
+.placeMapUnavailable{background:rgba(231,221,196,.35)}
+.placeMapUnavailable small{position:static;max-width:90%;font-size:13px;letter-spacing:0;line-height:1.4;text-align:center}
 .placeCard a{font-size:15px;text-decoration:none}
 .summary{margin-top:22px}
 .summary h2{margin:0 0 6px;font-size:27px}

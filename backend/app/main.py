@@ -4,7 +4,7 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
 
-from app.routers import archive, document_images, documents, filters, health, locations, location_images, ocr_jobs
+from app.routers import archive, document_images, documents, filters, geocoding, health, locations, location_images, ocr_jobs
 from app.services.locations import DuplicateLocationName, LocationNotFound
 from app.services.media import MediaError
 
@@ -20,6 +20,7 @@ app.include_router(location_images.router, prefix="/api", dependencies=[Depends(
 app.include_router(locations.router, prefix="/api", dependencies=[Depends(require_user)])
 app.include_router(document_images.router, prefix="/api", dependencies=[Depends(require_user)])
 app.include_router(ocr_jobs.router, prefix="/api", dependencies=[Depends(require_user)])
+app.include_router(geocoding.router, prefix="/api", dependencies=[Depends(require_user)])
 
 app.include_router(archive.router, prefix="/api", dependencies=[Depends(require_user)])
 
