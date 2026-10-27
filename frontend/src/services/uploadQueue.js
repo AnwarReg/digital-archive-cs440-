@@ -2,9 +2,8 @@
 
 // API contract: upload 4–6 images in parallel, not one at a time and not all at once.
 export const UPLOAD_CONCURRENCY = 5
-// The API contract also lists NEF, but the backend cannot decode camera raw yet: it keeps only the
-// 160×120 preview embedded in the file. Until it can, only finished image files are accepted.
-export const ACCEPTED_EXTENSIONS = ['jpg', 'jpeg', 'png']
+// The backend converts NEF originals into browser-friendly JPEGs after upload.
+export const ACCEPTED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'nef']
 export const ACCEPT_ATTRIBUTE = ACCEPTED_EXTENSIONS.map(extension => `.${extension}`).join(',')
 const PREVIEWABLE = ['jpg', 'jpeg', 'png']
 
@@ -26,10 +25,8 @@ export function acceptFiles(current, incoming) {
   const skipped = []
   for (const file of sortByName(incoming)) {
     const stem = pageStem(file.name)
-    if (extensionOf(file.name) === 'nef') {
-      skipped.push({ name: file.name, reason: "NEF (camera raw) files aren't supported yet. Export them as JPEG first." })
-    } else if (!ACCEPTED_EXTENSIONS.includes(extensionOf(file.name))) {
-      skipped.push({ name: file.name, reason: 'Only JPEG and PNG files can be uploaded.' })
+    if (!ACCEPTED_EXTENSIONS.includes(extensionOf(file.name))) {
+      skipped.push({ name: file.name, reason: 'Only JPEG, PNG, and NEF files can be uploaded.' })
     } else if (names.has(stem)) {
       skipped.push({ name: file.name, reason: 'An image with the same name (apart from its extension) is already in the list.' })
     } else {

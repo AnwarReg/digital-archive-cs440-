@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { documentsApi } from '../services/documentsApi'
 import { completeUpload, uploadPage } from '../services/uploadApi'
-import { acceptFiles, canPreview, createRunLock, describeActiveJob, isActiveJob, moveItem, pageStem, planUploads, runPool, sortByName } from '../services/uploadQueue'
+import { acceptFiles, canPreview, createRunLock, describeActiveJob, extensionOf, isActiveJob, moveItem, pageStem, planUploads, runPool, sortByName } from '../services/uploadQueue'
 
 function reducer(items, action) {
   switch (action.type) {
@@ -97,7 +97,8 @@ export function useUploadQueue({ onSettled } = {}) {
         failures += 1
         dispatch({ type: 'patch', key: item.key, patch: { status: 'failed', progress: 0, error: failure.message } })
       }
-    }, { signal })
+    // RAW conversion is memory-heavy, so send a tray containing NEFs one image at a time.
+    }, { signal, limit: queue.some(item => extensionOf(item.file.name) === 'nef') ? 1 : undefined })
     if (signal.aborted) return
     onSettled?.()
     // OCR is queued only when this session stored new images and nothing is left failing.

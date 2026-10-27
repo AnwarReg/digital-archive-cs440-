@@ -215,7 +215,9 @@ erDiagram
 - A document can mention **many** locations; a location can appear in **many** documents. The association is recorded in `document_locations` (composite PK, no extra columns).
 - Deleting a **document** soft-deletes it (`deleted_at`) and cancels its pending OCR jobs; processing jobs are left to the worker. Deleting an image nulls `ocr_pdf_key` to flag a re-run.
 - Deleting a **location** soft-deletes it; existing `document_locations` rows are preserved but the location is excluded from map and filter results.
-- Image and PDF bytes are **never** stored in the database — only their relative storage keys. Keys are never sent to browsers; images are streamed via authenticated API endpoints (SRS 5.1).
+- Image and PDF bytes are **never** stored in the database — only their relative storage keys. Keys are never sent to browsers; images and searchable PDFs are delivered through authenticated API endpoints (SRS 5.1).
+
+Document uploads accept JPEG and PNG files up to 20 MiB, or Nikon NEF files up to 64 MiB. Decoded images must be no larger than 40 million pixels or 12,000 pixels on either side; this excludes some 45 MP cameras unless their scans are resized first. The API prepares at most two uploads at once per backend process to limit memory use during RAW conversion.
 
 **Later, when the features that need them are built:** word-level bounding boxes from OCR (SRS 5.2.3), related documents (SRS 3.5), and user/allowlist table to replace the env-var allowlist.
 
@@ -250,6 +252,7 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 **Documents**
 - `POST /api/documents` — create a document through the service layer; duplicate references return 409
 - `GET /api/documents/{id}` — fetch one document with its linked locations (implemented)
+- `GET /api/documents/{id}/searchable-pdf` — download the finished OCR PDF with an approved session; returns 404 until it is ready
 - `GET /api/documents?q=&authors=&subjects=&year_from=&year_to=&location_id=&sort=&page=&page_size=` — paginated document list, metadata filters, and optional full-text search; soft-deleted documents are excluded (implemented)
 - `PATCH /api/documents/{id}` — partially update supplied metadata; `subjects` replaces the full array; unknown and soft-deleted IDs return 404 (implemented)
 - `DELETE /api/documents/{id}` — soft-delete and cancel pending OCR jobs; the worker cancels in-progress jobs when it detects a deleted document; unknown and already soft-deleted IDs return 404 (implemented)
@@ -281,6 +284,19 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 Add new contracts in `app/schemas`, routes in `app/routers`, and data access in `app/services`. Storage keys are never returned to clients — images are always served through the streaming endpoints above.
 
 ## Location photo uploads (L4)
+
+In the frontend, open **Places → Add place** to include multiple optional photos
+when creating a place, or use **Edit place** to append photos later. Choose JPEG
+or PNG files up to 20 MB each, arrange them in the tray, and add optional captions.
+Each photo shows upload progress and errors. Partial failures preserve the saved
+place and successful photos; retry sends only unsaved photos at their original
+positions. The detail page displays the stored photos immediately after saving.
+
+The Add/Edit place form also offers an optional **Linked documents** picker.
+Search existing records, select one or more documents across result pages, and
+save to create the associations. Existing links remain in place; successful
+links are retained on partial failure, and retries send only unfinished links.
+The place detail page and each linked document reflect the saved association.
 
 `POST /api/locations/{id}/images` accepts multipart JPEG/PNG `file`, required
 positive `position`, and optional `caption`. It returns 201 with photo metadata
