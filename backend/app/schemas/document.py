@@ -114,7 +114,7 @@ class DocumentSearchParams(BaseModel):
     year_from: int | None = Field(default=None, ge=1, le=9999)
     year_to: int | None = Field(default=None, ge=1, le=9999)
     location_id: int | None = Field(default=None, ge=1)
-    sort: Literal["relevance", "reference", "year_from", "created_at"] = "reference"
+    sort: Literal["relevance", "reference", "year_from", "year_newest", "created_at"] = "reference"
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=6, ge=1, le=100)
 
