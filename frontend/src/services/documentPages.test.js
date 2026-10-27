@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { exactSearchPhrase, firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './documentPages.js'
+import { exactSearchPhrase, findQuotedPhraseMatch, firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './documentPages.js'
 
 test('pages are shown in reading order regardless of response order', () => {
   const pages = [{ id: 9, position: 3 }, { id: 4, position: 1 }, { id: 7, position: 2 }, { id: 2, position: 2 }]
@@ -51,4 +51,13 @@ test('quoted searches navigate only to a page with the exact phrase', () => {
   assert.equal(exactSearchPhrase('Cape Coast'), null)
   assert.equal(firstMatchingPage(pages, '"Cape Coast"'), 1)
   assert.equal(firstMatchingPage([pages[0]], '"Cape Coast"'), -1)
+})
+
+test('quoted search opens and highlights a phrase split by OCR punctuation or lines', () => {
+  const text = 'The ship reached Cape,\nCoast before Cape Coastline.'
+  const pages = [{ ocr_text: 'Cape records from the Coast' }, { ocr_text: text }]
+  assert.equal(firstMatchingPage(pages, '"Cape Coast"'), 1)
+  const match = findQuotedPhraseMatch(text, 'Cape Coast')
+  assert.equal(text.slice(match.index, match.index + match.length), 'Cape,\nCoast')
+  assert.equal(findQuotedPhraseMatch('Cape Coastline', 'Cape Coast'), null)
 })

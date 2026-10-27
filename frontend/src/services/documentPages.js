@@ -20,17 +20,32 @@ export function pageSubtitle(page, reference) {
 // prefer the whole text, then every word, then any word. -1 means no page match.
 export const exactSearchPhrase = query => /^"([^"]+)"$/.exec(query?.trim() || '')?.[1] || null
 
+// OCR punctuation and line breaks separate words without breaking a quoted phrase.
+export function findQuotedPhraseMatch(text, phrase) {
+  const words = [...phrase.matchAll(/[\p{L}\p{M}\p{N}]+/gu)].map(match => match[0].toLowerCase())
+  if (!words.length) return null
+  const tokens = [...text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)]
+  for (let index = 0; index <= tokens.length - words.length; index++) {
+    if (words.every((word, offset) => tokens[index + offset][0].toLowerCase() === word)) {
+      const first = tokens[index]
+      const last = tokens[index + words.length - 1]
+      return { index: first.index, length: last.index + last[0].length - first.index }
+    }
+  }
+  return null
+}
+
 export function firstMatchingPage(pages, query) {
   const quoted = exactSearchPhrase(query)
   const phrase = (quoted || query?.trim())?.toLowerCase()
   if (!phrase) return -1
   const words = [...new Set(phrase.split(/\s+/))]
-  const texts = pages.map(page => (page.ocr_text || '').toLowerCase())
+  const texts = pages.map(page => page.ocr_text || '')
   // A quoted phrase must stay together on a page; fallback matches are only
   // useful for ordinary unquoted searches.
   const tests = quoted
-    ? [text => text.includes(phrase)]
-    : [text => text.includes(phrase), text => words.every(word => text.includes(word)), text => words.some(word => text.includes(word))]
+    ? [text => findQuotedPhraseMatch(text, quoted) !== null]
+    : [text => text.toLowerCase().includes(phrase), text => words.every(word => text.toLowerCase().includes(word)), text => words.some(word => text.toLowerCase().includes(word))]
   for (const test of tests) {
     const index = texts.findIndex(test)
     if (index >= 0) return index
