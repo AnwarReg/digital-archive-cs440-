@@ -126,7 +126,7 @@
 .detailActions{display:flex;gap:14px;flex-wrap:wrap}
 .outlineButton{display:inline-flex;align-items:center;gap:8px;padding:13px 24px;border:1px solid var(--red);background:transparent;color:var(--red);font-size:15px;letter-spacing:.4px;text-decoration:none}
 a.outlineButton:hover{background:var(--red);color:var(--white)}
-/* The placeholder PDF button stays legible; global button styles would fade it to near nothing. */
+/* Keep the button legible while an authenticated PDF download is in progress. */
 .outlineButton:disabled{opacity:.75;border-color:var(--gold);border-style:dashed;color:var(--muted)}
 .detailLayout{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(320px,1fr);gap:32px;align-items:start}
 .viewerEmpty{display:grid;place-content:center;gap:12px;min-height:420px;padding:30px;background:#2a1f19;color:#f4ecdc;text-align:center}

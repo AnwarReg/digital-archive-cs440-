@@ -11,6 +11,7 @@ import DocumentCardPreview from './components/DocumentCardPreview'
 import LocationPage, { LocationsList } from './components/LocationPage'
 import { locationsApi } from './services/locationsApi'
 import { locationFilterOptions } from './services/browseFilters'
+import { documentsApi } from './services/documentsApi'
 import { firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './services/documentPages'
 import styles from './App.module.css'
 import browseStyles from './components/BrowsePage.module.css'
@@ -274,6 +275,9 @@ function Document({ route }) {
   const id = /^[1-9]\d*$/.test(route.id ?? '') ? route.id : null
   const documentRequest = useArchive('get', id)
   const pagesRequest = useArchive('images', id)
+  const pdfJobRequest = useArchive('ocrJob', id)
+  const [pdfLoading, setPdfLoading] = useState(false)
+  const [pdfError, setPdfError] = useState('')
   // Choosing a page from the grid below brings the viewer back into view.
   const viewerArea = useRef(null)
   const revealViewer = useRef(false)
@@ -292,7 +296,31 @@ function Document({ route }) {
   const index = !pages ? -1 : chosen >= 0 ? chosen : Math.max(0, firstMatchingPage(pages, route.q))
   const selected = pages?.[index]
   const locations = record.locations ?? []
+  // The job status gives an early availability hint; the download endpoint still
+  // handles 404 if another edit invalidates the PDF before the user clicks.
+  const pdfReady = pdfJobRequest.data?.status === 'done'
   function showPage(page) { if (page) window.location.hash = href({ ...route, image: page.id }) }
+  async function downloadPdf() {
+    setPdfLoading(true)
+    setPdfError('')
+    let fileUrl
+    try {
+      // A temporary blob URL lets the browser download bytes fetched with a bearer token.
+      const pdf = await documentsApi.searchablePdf(record.id)
+      fileUrl = URL.createObjectURL(pdf)
+      const link = document.createElement('a')
+      link.href = fileUrl
+      link.download = `document-${record.id}-searchable.pdf`
+      document.body.append(link)
+      link.click()
+      link.remove()
+    } catch (error) {
+      setPdfError(error.status === 404 ? 'The searchable PDF is not ready yet. Try again after OCR finishes.' : error.message)
+    } finally {
+      if (fileUrl) window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000)
+      setPdfLoading(false)
+    }
+  }
   const facts = [
     ['Archival file', record.reference],
     ['Authors', record.authors.join(', ')],
@@ -314,9 +342,13 @@ function Document({ route }) {
       <div className={styles.detailActions}>
         <EditFileLink id={record.id} reference={record.reference} />
         <a className={styles.outlineButton} href={backHref}>← Back to results</a>
-        {/* Placeholder until the API serves the OCR worker's searchable PDF. */}
-        <button type="button" className={styles.outlineButton} disabled aria-describedby="pdf-coming" title="Coming soon">↓ Download searchable PDF</button>
-        <span id="pdf-coming" className={styles.srOnly}>Coming soon: the searchable PDF cannot be downloaded yet.</span>
+        <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading || !pdfReady}>
+          {pdfLoading ? 'Preparing PDF…' : '↓ Download searchable PDF'}
+        </button>
+        {!pdfReady && <p role="status">{pdfJobRequest.loading ? 'Checking PDF availability…' : pdfJobRequest.error ? 'PDF availability could not be checked.' : 'Searchable PDF not ready yet.'}
+          {!pdfJobRequest.loading && <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
+        </p>}
+        {pdfError && <p role="alert">{pdfError}</p>}
       </div>
     </header>
 
