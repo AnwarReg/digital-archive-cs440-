@@ -37,6 +37,8 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r requirements.txt
+      # The backend integration test runs the real worker with a fake OCR engine.
+      - run: pip install -r ../worker/requirements-dev.txt
       - run: pytest
 
   frontend:
