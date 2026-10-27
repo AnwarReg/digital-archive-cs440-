@@ -88,3 +88,16 @@ class LocationDetail(LocationRead):
 class LocationImageUploadRead(LocationImageRead):
     location_id: int
     created_at: datetime
+
+
+class LocationImageUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    position: int | None = Field(default=None, gt=0)
+    caption: str | None = None
+
+    @model_validator(mode="after")
+    def require_change(self) -> "LocationImageUpdate":
+        if not self.model_fields_set:
+            raise ValueError("provide a position or caption to update")
+        return self

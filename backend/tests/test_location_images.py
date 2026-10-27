@@ -157,3 +157,59 @@ def test_unconfigured_storage(client, location, monkeypatch):
     from app.config import settings
     monkeypatch.setattr(settings, "storage_path", "")
     assert upload(client, location.id).status_code == 503
+
+
+def test_patch_caption_and_position(client, location):
+    first = upload(client, location.id, 1).json()
+    second = upload(client, location.id, 2).json()
+
+    response = client.patch(
+        f"/api/locations/{location.id}/images/{second['id']}",
+        json={"position": 3, "caption": "Front view"},
+    )
+    assert response.status_code == 200
+    assert response.json()["position"] == 3
+    assert response.json()["caption"] == "Front view"
+    assert [row["id"] for row in client.get(f"/api/locations/{location.id}").json()["images"]] == [first["id"], second["id"]]
+
+
+def test_patch_position_in_use_returns_409(client, location):
+    upload(client, location.id, 1)
+    second = upload(client, location.id, 2).json()
+
+    response = client.patch(
+        f"/api/locations/{location.id}/images/{second['id']}",
+        json={"position": 1},
+    )
+
+    assert response.status_code == 409
+
+
+def test_patch_missing_location_or_photo_returns_404(client, location):
+    image = upload(client, location.id).json()
+    assert client.patch(f"/api/locations/2147483647/images/{image['id']}", json={"caption": "x"}).status_code == 404
+    assert client.patch(f"/api/locations/{location.id}/images/2147483647", json={"caption": "x"}).status_code == 404
+
+
+def test_delete_removes_photo_files_and_updates_location_thumbnail(
+    client, location, private_media_root,
+):
+    first = upload(client, location.id, 1).json()
+    second = upload(client, location.id, 2).json()
+    assert len([path for path in private_media_root.rglob("*") if path.is_file()]) == 4
+
+    response = client.delete(f"/api/locations/{location.id}/images/{first['id']}")
+
+    assert response.status_code == 204
+    assert client.get(first["image_url"]).status_code == 404
+    assert client.get(first["thumbnail_url"]).status_code == 404
+    detail = client.get(f"/api/locations/{location.id}").json()
+    assert [image["id"] for image in detail["images"]] == [second["id"]]
+    assert detail["thumbnail"] == second["thumbnail_url"]
+    assert len([path for path in private_media_root.rglob("*") if path.is_file()]) == 2
+
+
+def test_delete_missing_location_or_photo_returns_404(client, location):
+    image = upload(client, location.id).json()
+    assert client.delete(f"/api/locations/2147483647/images/{image['id']}").status_code == 404
+    assert client.delete(f"/api/locations/{location.id}/images/2147483647").status_code == 404

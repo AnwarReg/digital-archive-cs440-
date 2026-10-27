@@ -1,11 +1,11 @@
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, Form, Path, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, Form, Path, UploadFile, status
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.schemas.location import LocationImageUploadRead
+from app.schemas.location import LocationImageUpdate, LocationImageUploadRead
 from app.services import location_images
 
 router = APIRouter(prefix="/locations", tags=["location images"], responses={
@@ -27,6 +27,22 @@ def upload_image(location_id: PositiveId, db: DbSession,
                  position: Annotated[int, Form(gt=0)],
                  caption: Annotated[str | None, Form()] = None):
     return location_images.upload_image(db, location_id, file.file, file.content_type, position, caption)
+
+
+@router.patch("/{location_id}/images/{image_id}", response_model=LocationImageUploadRead,
+             responses={404: {"description": "Location or image not found"},
+                        409: {"description": "Position already taken"}})
+def update_image(location_id: PositiveId, image_id: PositiveId,
+                 body: LocationImageUpdate, db: DbSession):
+    return location_images.update_image(db, location_id, image_id, body)
+
+
+@router.delete("/{location_id}/images/{image_id}", status_code=status.HTTP_204_NO_CONTENT,
+               response_class=Response,
+               responses={404: {"description": "Location or image not found"}})
+def delete_image(location_id: PositiveId, image_id: PositiveId, db: DbSession):
+    location_images.delete_image(db, location_id, image_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{location_id}/images/{image_id}/file", response_class=FileResponse,
