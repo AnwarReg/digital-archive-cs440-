@@ -244,11 +244,12 @@ const PinIcon = () => <svg className={styles.pin} viewBox="0 0 12 16" aria-hidde
 // the locations list; the map in the card is a placeholder until the Map view exists.
 function PlacesOfFile({ locations }) {
   const [details, setDetails] = useState({})
+  const [detailsError, setDetailsError] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
     locationsApi.list({ signal: controller.signal })
       .then(all => setDetails(Object.fromEntries(all.map(location => [location.id, location]))))
-      .catch(() => {})
+      .catch(error => { if (error.name !== 'AbortError') setDetailsError(true) })
     return () => controller.abort()
   }, [])
   return <section className={styles.places} aria-labelledby="places-heading">

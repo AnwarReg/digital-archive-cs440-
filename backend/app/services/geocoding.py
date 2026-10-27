@@ -30,7 +30,7 @@ def search_places(query: str) -> list[dict[str, object]]:
         response = httpx2.get(
             settings.geocoder_url,
             params={"q": normalized_query, "format": "jsonv2", "limit": 5},
-            headers={"User-Agent": "DigitalArchiveCS440/1.0 (place coordinate editor)"},
+            headers={"User-Agent": "DigitalArchiveCS440/1.0 (https://github.com/AnwarReg/digital-archive-cs440-)"},
             timeout=10,
         )
         response.raise_for_status()

@@ -61,7 +61,7 @@ export default function NewPlaceForm({ initialName = '', places, onCreated, onUs
       <legend>Coordinates <small>optional: both or neither</small></legend>
       <label>Latitude<input type="text" inputMode="decimal" placeholder="5.10" {...field('latitude')} /></label>
       <label>Longitude<input type="text" inputMode="decimal" placeholder="-1.24" {...field('longitude')} /></label>
-      <p className={styles.coordinateHint}>Latitude is north (+) or south (−) of the equator. Longitude is east (+) or west (−) of Greenwich. For example, <strong>5.10, −1.24</strong> is north and west.</p>
+      <p className={styles.coordinateHint}>Latitude is north (+) or south (-) of the equator. Longitude is east (+) or west (-) of Greenwich. For example, <strong>5.10, -1.24</strong> is north and west.</p>
     </fieldset>
     <CoordinateLookup place={fields} disabled={saving} onSelect={({ latitude, longitude }) => setFields(current => ({
       ...current, latitude: String(latitude), longitude: String(longitude),

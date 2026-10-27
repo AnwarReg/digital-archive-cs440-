@@ -14,4 +14,4 @@ def search_places(q: Annotated[str, Query(min_length=1, max_length=200)]):
     try:
         return geocoding.search_places(q)
     except httpx2.HTTPError as exc:
-        raise HTTPException(status_code=502, detail="The geocoding service is unavailable") from exc
+        raise HTTPException(status_code=502, detail="Place search is unavailable") from exc
