@@ -59,6 +59,7 @@ class LocationRead(BaseModel):
     longitude: float | None
     created_at: datetime
     updated_at: datetime
+    document_count: int = Field(default=0, ge=0, description="Number of linked, active documents.")
     thumbnail: str | None = Field(
         default=None,
         description="Protected thumbnail URL of the first ordered photograph, or null.",

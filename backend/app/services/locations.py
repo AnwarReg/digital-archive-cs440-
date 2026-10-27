@@ -67,8 +67,13 @@ def delete_location(db: Session, location_id: int) -> None:
     _commit_location(db)
 
 
-def list_locations(db: Session, has_coordinates: bool = False) -> list[LocationRead]:
+def list_locations(db: Session, has_coordinates: bool = False, document_id: int | None = None) -> list[LocationRead]:
     query = select(Location).where(Location.deleted_at.is_(None))
+    if document_id is not None:
+        query = query.where(select(DocumentLocation.document_id).join(
+            Document, Document.id == DocumentLocation.document_id
+        ).where(DocumentLocation.location_id == Location.id,
+                Document.id == document_id, Document.deleted_at.is_(None)).exists())
     if has_coordinates:
         query = query.where(Location.latitude.is_not(None), Location.longitude.is_not(None))
     locations = list(db.scalars(query.order_by(Location.name, Location.id)))
@@ -76,9 +81,14 @@ def list_locations(db: Session, has_coordinates: bool = False) -> list[LocationR
     first_images = dict(db.execute(select(LocationImage.location_id, LocationImage.id)
         .distinct(LocationImage.location_id)
         .order_by(LocationImage.location_id, LocationImage.position, LocationImage.id)).all())
+    counts = dict(db.execute(select(DocumentLocation.location_id, func.count())
+        .join(Document, Document.id == DocumentLocation.document_id)
+        .where(Document.deleted_at.is_(None))
+        .group_by(DocumentLocation.location_id)).all())
     result = []
     for location in locations:
         public = LocationRead.model_validate(location)
+        public.document_count = counts.get(location.id, 0)
         image_id = first_images.get(location.id)
         if image_id is not None:
             public.thumbnail = f"/api/locations/{location.id}/images/{image_id}/file?variant=thumbnail"
@@ -105,12 +115,13 @@ def get_location(db: Session, location_id: int) -> LocationDetail | None:
             id=image.id, position=image.position, caption=image.caption,
             image_url=f"{url}?variant=full", thumbnail_url=f"{url}?variant=thumbnail",
         ))
-    documents = db.scalars(select(Document).join(
+    documents = list(db.scalars(select(Document).join(
         DocumentLocation, DocumentLocation.document_id == Document.id
     ).where(
         DocumentLocation.location_id == location_id, Document.deleted_at.is_(None)
-    ).order_by(Document.reference, Document.id))
+    ).order_by(Document.reference, Document.id)))
     public = LocationRead.model_validate(location)
+    public.document_count = len(documents)
     if public_images:
         public.thumbnail = public_images[0].thumbnail_url
     return LocationDetail(

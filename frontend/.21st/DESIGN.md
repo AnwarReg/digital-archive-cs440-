@@ -29,3 +29,5 @@ Full token values and the durable user decision are recorded in `design.json`.
 - Places opening screen: gently flowing uploaded photographs above the unchanged bento collection, with pause, hover pause, reduced-motion static scrolling, and an Explore action to the collection. Duplicate strips reuse protected image blob URLs.
 
 - Current homepage direction: one writing/place at a time in a sticky scroll showcase, inspired by 21st.dev Scroll Gallery (30118). Search stays available; buttons provide an alternative; reduced-motion and short viewports use manual navigation. Interleave only genuine associations and keep links to the entire collection. This supersedes the homepage bento collection.
+
+- Map explorer: inset Leaflet map with synchronized Places sidebar, burgundy markers and on-demand record previews. Search by place or filter by document; stack the map and collapsible lists on phones. Use existing detail/gallery pages and add View on map. References: 21st Interactive Map and Proximity Sidebar; user-provided map mockups.

@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -18,8 +18,9 @@ def create_location(payload: LocationCreate, db: DbSession):
 
 
 @router.get("", response_model=list[LocationRead])
-def list_locations(db: DbSession, has_coordinates: bool = False):
-    return locations.list_locations(db, has_coordinates)
+def list_locations(db: DbSession, has_coordinates: bool = False,
+                   document_id: Annotated[int | None, Query(gt=0)] = None):
+    return locations.list_locations(db, has_coordinates, document_id)
 
 
 @router.get("/{location_id}", response_model=LocationDetail, responses={

@@ -1,3 +1,4 @@
+import { hasCoordinates, mapHref } from '../services/mapPlaces'
 import EditFileLink from './EditFileLink'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ProtectedImage from './ProtectedImage'
@@ -86,7 +87,7 @@ export default function PlaceDetail({ place, notice, onEdit, onDelete }) {
         {place.modern_name && <p className={styles.today}>Today: {place.modern_name}</p>}
         <p className={styles.recordCount}>{photos.length} {photos.length === 1 ? 'photograph' : 'photographs'}<span aria-hidden="true"> · </span>{place.documents.length} connected {place.documents.length === 1 ? 'writing' : 'writings'}</p>
       </div>
-      <div className={styles.actions}><button type="button" onClick={onEdit}>Edit place</button><button type="button" className={styles.delete} onClick={onDelete}>Delete place</button></div>
+      <div className={styles.actions}>{hasCoordinates(place) && <a className={styles.mapLink} href={mapHref(place.id)}>View on map →</a>}<button type="button" onClick={onEdit}>Edit place</button><button type="button" className={styles.delete} onClick={onDelete}>Delete place</button></div>
     </header>
     {notice && <p role="status" className={styles.notice}>{notice}</p>}
     <div className={styles.workspace}>
