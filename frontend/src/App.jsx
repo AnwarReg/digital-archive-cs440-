@@ -254,6 +254,7 @@ function PlacesOfFile({ locations }) {
     <h3 id="places-heading" className={styles.cardLabel}>Places of this file</h3>
     <ul>{locations.map(location => {
       const place = details[location.id]
+      const hasCoordinates = place?.latitude != null && place?.longitude != null
       const meta = [place?.kind, place?.region, place?.modern_name && `today ${place.modern_name}`].filter(Boolean).join(' · ')
       return <li key={location.id} className={styles.place}>
         <a className={styles.placeChip} href={href({ view: 'map', location_id: location.id })} aria-describedby={`place-card-${location.id}`}>
@@ -262,7 +263,12 @@ function PlacesOfFile({ locations }) {
         <div className={styles.placeCard} id={`place-card-${location.id}`} role="tooltip">
           <strong>{location.name}</strong>
           {meta && <span>{meta}</span>}
-          <div className={styles.placeMap} aria-hidden="true"><PinIcon /><small>Map preview arrives with the Map view</small></div>
+          <div className={`${styles.placeMap} ${hasCoordinates ? '' : styles.placeMapUnavailable}`}>
+            {hasCoordinates
+              ? <PinIcon />
+              : <small>{place ? 'Not on the map yet · Coordinates have not been added' : 'Loading place details…'}</small>}
+            {hasCoordinates && <small>Map preview arrives with the Map view</small>}
+          </div>
           <a href={href({ view: 'map', location_id: location.id })} tabIndex={-1}>Open location →</a>
         </div>
       </li>
