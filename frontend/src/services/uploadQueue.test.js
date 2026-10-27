@@ -14,18 +14,18 @@ test('new files join the tray in natural name order', () => {
   assert.deepEqual(names(sortByName(files('b10.jpg', 'b9.jpg', 'A1.jpg'))), ['A1.jpg', 'b9.jpg', 'b10.jpg'])
 })
 
-test('only JPEG and PNG are accepted, by extension and in any case', () => {
+test('JPEG, PNG, and NEF are accepted, by extension and in any case', () => {
   const { accepted, skipped } = acceptFiles([], files('a.jpeg', 'b.PNG', 'c.JPG', 'notes.pdf', 'scan.tiff', 'noextension'))
   assert.deepEqual(names(accepted), ['a.jpeg', 'b.PNG', 'c.JPG'])
   assert.deepEqual(names(skipped), ['noextension', 'notes.pdf', 'scan.tiff'])
-  assert.equal(ACCEPT_ATTRIBUTE, '.jpg,.jpeg,.png')
+  assert.equal(ACCEPT_ATTRIBUTE, '.jpg,.jpeg,.png,.nef')
 })
 
-test('NEF camera raw files are refused with a way forward', () => {
+test('NEF camera raw files join the upload tray without a browser preview', () => {
   const { accepted, skipped } = acceptFiles([], files('DSC_0161.NEF', 'DSC_0162.nef', 'DSC_0163.JPG'))
-  assert.deepEqual(names(accepted), ['DSC_0163.JPG'])
-  assert.deepEqual(names(skipped), ['DSC_0161.NEF', 'DSC_0162.nef'])
-  assert.match(skipped[0].reason, /Export them as JPEG/)
+  assert.deepEqual(names(accepted), ['DSC_0161.NEF', 'DSC_0162.nef', 'DSC_0163.JPG'])
+  assert.deepEqual(skipped, [])
+  assert.equal(canPreview('DSC_0161.NEF'), false)
 })
 
 test('a name already in the tray, or twice in one selection, is left out', () => {
