@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { locationsApi } from '../services/locationsApi'
 import { buildPlacePayload, findPlaceByName } from '../services/places'
+import CoordinateLookup from './CoordinateLookup'
 import styles from './PlacesPicker.module.css'
 
 const empty = { name: '', kind: '', region: '', modern_name: '', description: '', latitude: '', longitude: '' }
@@ -60,7 +61,11 @@ export default function NewPlaceForm({ initialName = '', places, onCreated, onUs
       <legend>Coordinates <small>optional: both or neither</small></legend>
       <label>Latitude<input type="text" inputMode="decimal" placeholder="5.10" {...field('latitude')} /></label>
       <label>Longitude<input type="text" inputMode="decimal" placeholder="-1.24" {...field('longitude')} /></label>
+      <p className={styles.coordinateHint}>Latitude is north (+) or south (−) of the equator. Longitude is east (+) or west (−) of Greenwich. For example, <strong>5.10, −1.24</strong> is north and west.</p>
     </fieldset>
+    <CoordinateLookup place={fields} disabled={saving} onSelect={({ latitude, longitude }) => setFields(current => ({
+      ...current, latitude: String(latitude), longitude: String(longitude),
+    }))} />
     {error && <p className={styles.error} role="alert">
       {error}
       {existing && <button type="button" onClick={() => onUseExisting(existing)}>Use the existing place</button>}

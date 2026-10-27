@@ -92,6 +92,7 @@ export default function PlacesPicker({ chosen, onAdd, onRemove, disabled = false
           onMouseEnter={() => setActive(index)} onClick={() => pick(place)}>
           <strong>{place.name}</strong>
           {describePlace(place) && <span>{describePlace(place)}</span>}
+          <span>{place.latitude != null && place.longitude != null ? 'On the map' : 'Not on the map yet'}</span>
         </li>)}
         {offerCreate && <li id={optionId(matches.length)} role="option" aria-selected={current === matches.length}
           className={[styles.createOption, current === matches.length ? styles.active : ''].join(' ')}
