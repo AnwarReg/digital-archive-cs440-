@@ -285,6 +285,19 @@ Add new contracts in `app/schemas`, routes in `app/routers`, and data access in 
 
 ## Location photo uploads (L4)
 
+In the frontend, open **Places → Add place** to include multiple optional photos
+when creating a place, or use **Edit place** to append photos later. Choose JPEG
+or PNG files up to 20 MB each, arrange them in the tray, and add optional captions.
+Each photo shows upload progress and errors. Partial failures preserve the saved
+place and successful photos; retry sends only unsaved photos at their original
+positions. The detail page displays the stored photos immediately after saving.
+
+The Add/Edit place form also offers an optional **Linked documents** picker.
+Search existing records, select one or more documents across result pages, and
+save to create the associations. Existing links remain in place; successful
+links are retained on partial failure, and retries send only unfinished links.
+The place detail page and each linked document reflect the saved association.
+
 `POST /api/locations/{id}/images` accepts multipart JPEG/PNG `file`, required
 positive `position`, and optional `caption`. It returns 201 with photo metadata
 and protected full/thumbnail URLs. Fetch these URLs with the approved Clerk

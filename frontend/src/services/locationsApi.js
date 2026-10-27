@@ -2,11 +2,29 @@ import { request } from './api.js'
 
 export const locationsApi = {
   list: (options = {}) => request('/locations', options),
-  // POST /api/locations. Names are unique, including places that were removed (409).
-  create: (payload, options = {}) => request('/locations', { ...options, method: 'POST', body: payload })
-    .catch(error => {
-      if (error.status === 409) error.message = 'A place with this name already exists.'
-      if (error.status === 422) error.message = 'The server could not accept these place details. Check the name and coordinates.'
-      throw error
-    }),
+  get: (id, options = {}) => request(`/locations/${locationId(id)}`, options),
+  create: (payload, options = {}) => writeLocation(null, 'POST', payload, options),
+  update: (id, payload, options = {}) => writeLocation(id, 'PATCH', payload, options),
+  remove: (id, options = {}) => writeLocation(id, 'DELETE', undefined, options),
+}
+
+function locationId(id) {
+  if (!/^[1-9]\d*$/.test(String(id ?? ''))) {
+    const error = new Error('This place was not found.')
+    error.status = 404
+    throw error
+  }
+  return id
+}
+
+async function writeLocation(id, method, body, options) {
+  try {
+    const path = method === 'POST' ? '/locations' : `/locations/${locationId(id)}`
+    return await request(path, { ...options, method, body })
+  } catch (error) {
+    if (error.status === 409) error.message = 'A place with that name already exists. Choose another name.'
+    if (error.status === 422) error.message = 'Check the place details. Enter a name and supply valid latitude and longitude together, or leave both blank.'
+    if (error.status === 404) error.message = 'This place was not found. It may have been deleted.'
+    throw error
+  }
 }
