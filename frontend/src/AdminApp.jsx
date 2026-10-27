@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import SiteNav from './components/SiteNav'
+import { confirmLeave } from './hooks/useLeaveWarning'
 import UploadPages from './components/UploadPages'
 import EditFiles from './components/EditFiles'
 import LocationPage, { LocationsList } from './components/LocationPage'
@@ -16,9 +17,15 @@ export default function AdminApp() {
   const [route, setRoute] = useState(readRoute)
   const shown = useRef(route)
   useEffect(() => {
-    const handle = () => {
+    const handle = event => {
       const next = readRoute()
-      if (next.view !== shown.current.view || next.id !== shown.current.id) window.scrollTo(0, 0)
+      const leaving = next.view !== shown.current.view || next.id !== shown.current.id
+      if (leaving && !confirmLeave()) {
+        // Stay on this screen: put its address back without another hashchange.
+        window.history.replaceState(null, '', event.oldURL)
+        return
+      }
+      if (leaving) window.scrollTo(0, 0)
       shown.current = next
       setRoute(next)
     }

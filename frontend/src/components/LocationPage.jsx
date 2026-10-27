@@ -5,7 +5,7 @@ import PlaceGalleryCard from './PlaceGalleryCard'
 import PageTray from './PageTray'
 import LocationDocumentPicker from './LocationDocumentPicker'
 import { useLocationPhotoQueue } from '../hooks/useLocationPhotoQueue'
-import { useLeaveWarning } from '../hooks/useLeaveWarning'
+import { navigateWithoutWarning, useLeaveWarning } from '../hooks/useLeaveWarning'
 import { locationsApi } from '../services/locationsApi'
 import CoordinateLookup from './CoordinateLookup'
 import { buildLocationPatch, buildLocationPayload, locationDraft } from '../services/locationForm'
@@ -73,7 +73,7 @@ export function LocationsList({ editable = false }) {
         <span aria-hidden="true">＋</span> Add place
       </button>}
     </header>
-    {creating ? <LocationForm onCancel={cancelCreate} onSave={place => { window.location.hash = link('location', place.id) }} /> : <>
+    {creating ? <LocationForm onCancel={cancelCreate} onSave={place => navigateWithoutWarning(link('location', place.id))} /> : <>
     <LoadState request={request} />
     {request.data && (request.data.length ? <>
       <div className={styles.galleryHeading}><p>{request.data.length} {request.data.length === 1 ? 'place' : 'places'} in the collection</p><span>Select a place to explore its photographs and records.</span></div>
@@ -236,7 +236,7 @@ function DeletePlace({ location, onCancel }) {
     pending.current = controller
     try {
       await locationsApi.remove(location.id, { signal: controller.signal })
-      if (!controller.signal.aborted) window.location.hash = link('locations')
+      if (!controller.signal.aborted) navigateWithoutWarning(link('locations'))
     } catch (failure) {
       if (!controller.signal.aborted) { setError(failure.message); setBusy(false) }
     }
