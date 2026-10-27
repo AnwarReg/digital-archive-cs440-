@@ -3,6 +3,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -22,6 +23,7 @@ from app.services.documents import (
     list_documents,
     update_document as update_document_record,
     get_document as get_document_record,
+    get_searchable_pdf as get_searchable_pdf_record,
 )
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -87,6 +89,20 @@ def get_document(document_id: Annotated[int, Path(gt=0)], db: DbSession):
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
     return document
+
+
+@router.get("/{document_id}/searchable-pdf", response_class=FileResponse)
+def download_searchable_pdf(document_id: Annotated[int, Path(gt=0)], db: DbSession):
+    # This router's auth dependency protects the PDF just like the page images.
+    pdf_path = get_searchable_pdf_record(db, document_id)
+    if pdf_path is None:
+        raise HTTPException(status_code=404, detail="Searchable PDF is not ready or document was not found")
+    return FileResponse(
+        pdf_path,
+        media_type="application/pdf",
+        filename=f"document-{document_id}-searchable.pdf",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.post("/{document_id}/locations", response_model=DocumentLocationLink,

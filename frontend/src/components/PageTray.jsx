@@ -70,7 +70,7 @@ export default function PageTray({ queue, heading = 'Images' }) {
 
     {editable && <label className={`${styles.dropZone} ${dropping ? styles.dragging : ''} ${items.length ? styles.compact : ''}`}>
       <strong>{items.length ? 'Add more images' : 'Drop images here'}</strong>
-      <span>{items.length ? 'or choose files' : 'or choose files · JPEG or PNG · they upload in the order shown'}</span>
+      <span>{items.length ? 'or choose files' : 'or choose files · JPEG, PNG, or NEF · they upload in the order shown'}</span>
       <input type="file" multiple accept={ACCEPT_ATTRIBUTE} onChange={event => { queue.add(event.target.files); event.target.value = '' }} />
     </label>}
 
