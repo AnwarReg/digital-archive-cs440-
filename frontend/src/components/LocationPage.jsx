@@ -101,6 +101,7 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPlaceChange }) {
   const [documents, setDocuments] = useState(() => (location?.documents || []).map(document => ({ ...document, status: 'linked', error: null })))
   const photos = useLocationPhotoQueue({ locked: busy || Boolean(savedPlace) })
   const pending = useRef(null)
+  const photoOperationPending = useRef(false)
   const errorMessage = useRef(null)
   useEffect(() => () => pending.current?.abort(), [])
   useEffect(() => { if (error) errorMessage.current?.focus() }, [error])
@@ -116,7 +117,8 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPlaceChange }) {
   }
   async function savePhotoCaption(image) {
     const caption = photoCaptions[image.id] ?? ''
-    if (caption === (image.caption ?? '')) return
+    if (caption === (image.caption ?? '') || photoOperationPending.current || pending.current) return
+    photoOperationPending.current = true
     setPhotoBusy(true)
     setPhotoNotice(null)
     try {
@@ -125,12 +127,16 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPlaceChange }) {
       setPhotoNotice({ kind: 'success', text: 'Photo caption saved.' })
     } catch (failure) {
       setPhotoNotice({ kind: 'error', text: failure.message })
-    } finally { setPhotoBusy(false) }
+    } finally {
+      photoOperationPending.current = false
+      setPhotoBusy(false)
+    }
   }
   async function movePhoto(image, direction) {
     const index = existingPhotos.findIndex(item => item.id === image.id)
     const targetIndex = index + direction
-    if (index < 0 || targetIndex < 0 || targetIndex >= existingPhotos.length) return
+    if (index < 0 || targetIndex < 0 || targetIndex >= existingPhotos.length || photoOperationPending.current || pending.current) return
+    photoOperationPending.current = true
     setPhotoBusy(true)
     setPhotoNotice(null)
     try {
@@ -144,10 +150,16 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPlaceChange }) {
     } catch (failure) {
       try { await refreshPlacePhotos() } catch { /* Keep the operation error visible. */ }
       setPhotoNotice({ kind: 'error', text: failure.message })
-    } finally { setPhotoBusy(false) }
+    } finally {
+      photoOperationPending.current = false
+      setPhotoBusy(false)
+    }
   }
   async function removePhoto(image) {
+    if (photoOperationPending.current || pending.current) return
     if (!window.confirm(`Delete this photo from “${location.name}”? This cannot be undone.`)) return
+    if (photoOperationPending.current || pending.current) return
+    photoOperationPending.current = true
     setPhotoBusy(true)
     setPhotoNotice(null)
     try {
@@ -156,11 +168,14 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPlaceChange }) {
       setPhotoNotice({ kind: 'success', text: 'Photo deleted.' })
     } catch (failure) {
       setPhotoNotice({ kind: 'error', text: failure.message })
-    } finally { setPhotoBusy(false) }
+    } finally {
+      photoOperationPending.current = false
+      setPhotoBusy(false)
+    }
   }
   async function save(event) {
     event.preventDefault()
-    if (pending.current) return
+    if (pending.current || photoOperationPending.current) return
     const result = creating ? buildLocationPayload(draft) : buildLocationPatch(location, draft)
     if (result.error) { setError(result.error); return }
     setError(null)
@@ -282,7 +297,7 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPlaceChange }) {
     <fieldset disabled={busy} className={styles.formFooter}>
       {error && <p ref={errorMessage} tabIndex={-1} role="alert" className={styles.error}>{error}</p>}
       <div className={styles.actions}>
-        <button type="submit" className={styles.primary}>{busy ? (savedPlace ? 'Saving links and photos…' : creating ? 'Adding place…' : 'Saving…') : savedPlace ? 'Retry unfinished items' : creating ? 'Add place' : 'Save changes'}</button>
+        <button type="submit" className={styles.primary} disabled={photoBusy}>{busy ? (savedPlace ? 'Saving links and photos…' : creating ? 'Adding place…' : 'Saving…') : savedPlace ? 'Retry unfinished items' : creating ? 'Add place' : 'Save changes'}</button>
         {savedPlace ? <button type="button" onClick={viewSavedPlace}>View saved place</button> : <button type="button" onClick={onCancel}>{creating ? 'Cancel' : 'Cancel editing'}</button>}
         {!creating && onDelete && <button type="button" className={styles.deletePlace} onClick={onDelete}>Delete place</button>}
       </div>

@@ -11,8 +11,8 @@ export default function PlaceGalleryCard({ place, featured = false }) {
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState(false)
   const onError = useCallback(() => setFailed(true), [])
-  // Place list thumbnails are only 300px wide; use the full web derivative at card size.
-  const cover = place.thumbnail?.replace(/([?&])variant=thumbnail(?=&|$)/, '$1variant=full')
+  // Cards use the API thumbnail; detail viewers request full web derivatives.
+  const cover = place.thumbnail
   useEffect(() => {
     if (visible || !cover) return
     const observer = new IntersectionObserver(entries => {
