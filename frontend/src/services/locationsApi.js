@@ -13,6 +13,10 @@ export const locationsApi = {
     if (error.status === 409) error.message = 'That photo position is already in use.'
     throw error
   }),
+  reorderImages: (placeId, imageIds, options = {}) => request(
+    `/locations/${locationId(placeId)}/images/order`,
+    { ...options, method: 'PUT', body: { image_ids: imageIds } },
+  ),
   deleteImage: (placeId, imageId, options = {}) => request(
     `/locations/${locationId(placeId)}/images/${encodeURIComponent(imageId)}`,
     { ...options, method: 'DELETE' },

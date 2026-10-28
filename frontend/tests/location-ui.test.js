@@ -16,7 +16,7 @@ const place = {
 }
 const response = (body, status = 200) => ({ ok: status < 400, status, json: async () => structuredClone(body) })
 const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
-const button = text => [...host.querySelectorAll('button')].find(node => node.textContent.trim() === text)
+const button = (text, parent = host) => [...parent.querySelectorAll('button')].find(node => node.textContent.trim() === text)
 async function click(node) { assert.ok(node, 'Expected control exists'); await act(async () => node.click()); await settle() }
 async function mount(fetcher, id = 7) {
   globalThis.fetch = fetcher
@@ -188,4 +188,68 @@ test('photo tray validates each file, arranges captioned uploads after existing 
     globalThis.XMLHttpRequest = oldXHR
     URL.createObjectURL = oldCreate; URL.revokeObjectURL = oldRevoke
   }
+})
+
+test('saved photo changes preserve other caption drafts and reorder in one request', async () => {
+  const stored = structuredClone(place)
+  const calls = []
+  let failNextReorder = false
+  dom.window.confirm = () => true
+  await mount(async (url, options = {}) => {
+    calls.push([url, options.method ?? 'GET', options.body])
+    if (url === '/api/locations/7' && options.method === 'GET') return response(stored)
+    if (url.match(/^\/api\/locations\/7\/images\/\d+$/) && options.method === 'PATCH') {
+      const id = Number(url.split('/').at(-1))
+      const image = stored.images.find(item => item.id === id)
+      image.caption = JSON.parse(options.body).caption
+      return response(image)
+    }
+    if (url === '/api/locations/7/images/order' && options.method === 'PUT') {
+      if (failNextReorder) { failNextReorder = false; return response({ detail: 'Could not reorder photos' }, 500) }
+      const { image_ids } = JSON.parse(options.body)
+      image_ids.forEach((id, position) => { stored.images.find(item => item.id === id).position = position + 1 })
+      return response(stored.images)
+    }
+    if (url.match(/^\/api\/locations\/7\/images\/\d+$/) && options.method === 'DELETE') {
+      const id = Number(url.split('/').at(-1))
+      stored.images = stored.images.filter(item => item.id !== id)
+      return response(null, 204)
+    }
+    return response(stored)
+  })
+  try {
+    await click(button('Edit place'))
+    const captionFor = id => host.querySelector(`input[id$="-photo-caption-${id}"]`)
+    const rowFor = id => captionFor(id).closest('li')
+    const editCaption = async (id, value) => act(async () => {
+      const input = captionFor(id)
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(input, value)
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    })
+
+    await editCaption(11, 'Unsaved earlier draft')
+    await editCaption(12, 'Saved later caption')
+    await click(button('Save caption', rowFor(12)))
+    assert.equal(captionFor(11).value, 'Unsaved earlier draft')
+    assert.equal(captionFor(12).value, 'Saved later caption')
+
+    calls.length = 0
+    failNextReorder = true
+    await click(rowFor(12).querySelector('[aria-label="Move photo 2 up"]'))
+    assert.match(host.querySelector('[role="alert"]').textContent, /archive server is unavailable/)
+    assert.deepEqual(stored.images.sort((a, b) => a.position - b.position).map(image => image.id), [11, 12])
+    assert.equal(captionFor(11).value, 'Unsaved earlier draft')
+
+    calls.length = 0
+    await click(rowFor(12).querySelector('[aria-label="Move photo 2 up"]'))
+    assert.deepEqual(calls.filter(([, method]) => method === 'PUT').map(([url, , body]) => [url, JSON.parse(body)]), [
+      ['/api/locations/7/images/order', { image_ids: [12, 11] }],
+    ])
+    assert.equal(calls.filter(([, method]) => method === 'PATCH').length, 0)
+    assert.equal(captionFor(11).value, 'Unsaved earlier draft')
+    assert.equal(captionFor(12).value, 'Saved later caption')
+
+    await click(button('Delete photo', rowFor(12)))
+    assert.equal(captionFor(11).value, 'Unsaved earlier draft')
+  } finally { await cleanup() }
 })

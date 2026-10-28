@@ -104,11 +104,14 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPlaceChange }) {
   const errorMessage = useRef(null)
   useEffect(() => () => pending.current?.abort(), [])
   useEffect(() => { if (error) errorMessage.current?.focus() }, [error])
-  async function refreshPlacePhotos() {
+  async function refreshPlacePhotos({ savedCaptionId } = {}) {
     const updated = await locationsApi.get(location.id)
     const ordered = [...updated.images].sort((a, b) => a.position - b.position || a.id - b.id)
     setExistingPhotos(ordered)
-    setPhotoCaptions(Object.fromEntries(ordered.map(image => [image.id, image.caption ?? ''])))
+    setPhotoCaptions(current => Object.fromEntries(ordered.map(image => [
+      image.id,
+      image.id === savedCaptionId ? image.caption ?? '' : current[image.id] ?? image.caption ?? '',
+    ])))
     onPlaceChange?.(updated)
   }
   async function savePhotoCaption(image) {
@@ -118,7 +121,7 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPlaceChange }) {
     setPhotoNotice(null)
     try {
       await locationsApi.updateImage(location.id, image.id, { caption: caption.trim() || null })
-      await refreshPlacePhotos()
+      await refreshPlacePhotos({ savedCaptionId: image.id })
       setPhotoNotice({ kind: 'success', text: 'Photo caption saved.' })
     } catch (failure) {
       setPhotoNotice({ kind: 'error', text: failure.message })
@@ -126,16 +129,16 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPlaceChange }) {
   }
   async function movePhoto(image, direction) {
     const index = existingPhotos.findIndex(item => item.id === image.id)
-    const neighbor = existingPhotos[index + direction]
-    if (!neighbor) return
+    const targetIndex = index + direction
+    if (index < 0 || targetIndex < 0 || targetIndex >= existingPhotos.length) return
     setPhotoBusy(true)
     setPhotoNotice(null)
     try {
-      // Positions are unique, so move through a free position to swap adjacent photos.
-      const temporary = Math.max(0, ...existingPhotos.map(item => item.position)) + 1
-      await locationsApi.updateImage(location.id, image.id, { position: temporary })
-      await locationsApi.updateImage(location.id, neighbor.id, { position: image.position })
-      await locationsApi.updateImage(location.id, image.id, { position: neighbor.position })
+      const reordered = [...existingPhotos]
+      const neighbor = reordered[targetIndex]
+      reordered[targetIndex] = reordered[index]
+      reordered[index] = neighbor
+      await locationsApi.reorderImages(location.id, reordered.map(item => item.id))
       await refreshPlacePhotos()
       setPhotoNotice({ kind: 'success', text: 'Photo order saved.' })
     } catch (failure) {

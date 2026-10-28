@@ -43,3 +43,21 @@ test('location deletion accepts an empty 204 response without trying to parse JS
   try { assert.equal(await locationsApi.remove(7), null) }
   finally { globalThis.fetch = original }
 })
+
+test('photo reorder sends one authenticated JSON PUT with the complete image order', async () => {
+  const original = globalThis.fetch
+  const controller = new AbortController()
+  setTokenGetter(async () => 'synthetic-token')
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/api/locations/7/images/order')
+    assert.equal(options.method, 'PUT')
+    assert.equal(options.headers.Authorization, 'Bearer synthetic-token')
+    assert.equal(options.headers['Content-Type'], 'application/json')
+    assert.equal(options.signal, controller.signal)
+    assert.deepEqual(JSON.parse(options.body), { image_ids: [12, 11] })
+    return { ok: true, status: 200, json: async () => ({ image_ids: [12, 11] }) }
+  }
+  try {
+    assert.deepEqual(await locationsApi.reorderImages(7, [12, 11], { signal: controller.signal }), { image_ids: [12, 11] })
+  } finally { globalThis.fetch = original; setTokenGetter(async () => null) }
+})
