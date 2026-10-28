@@ -27,7 +27,8 @@ export default function SiteNav({ items, view, label = 'Main navigation' }) {
     return () => window.removeEventListener('resize', reset)
   }, [view, place])
   return <nav ref={ref} className={styles.nav} aria-label={label} onMouseLeave={() => place()}>
-    {items.map(([key, text]) => <a key={key} href={href(key)}
+    {/* An explicit path lets the reader link to the separate editor page. */}
+    {items.map(([key, text, path]) => <a key={key} href={path || href(key)}
       onMouseEnter={event => place(event.currentTarget)}
       onFocus={event => place(event.currentTarget)}
       onBlur={() => place()}
