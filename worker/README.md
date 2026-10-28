@@ -35,6 +35,8 @@ reproduce the positioned PDF layer.
 Crashed `processing` jobs currently require manual recovery; do not use real
 archive files before this and backup/restore procedures are settled. The worker
 starts with the normal deployment Compose stack; test with synthetic images first.
+For local development, the root `docker-compose.yml` runs it under the `ocr` profile
+(see "OCR worker" in the root README).
 
 For local tests, install `requirements-dev.txt` and run `pytest` from `worker/`.
 The tests use a fake OCR engine and synthetic images, not an API key or real
