@@ -135,6 +135,53 @@ def _parse_numbered_lines(text: str) -> list[tuple[int, str]]:
     return results
 
 
+def _validate_ocr_output(
+    numbered_pairs: list[tuple[int, str]],
+    detected_lines: list[Line],
+    image_width: int,
+    image_height: int,
+) -> None:
+    """Raise ValueError for structurally broken OCR output before it is saved."""
+    n = len(detected_lines)
+
+    # 1. Model returned no [N]: lines despite Kraken finding lines → likely a refusal or junk.
+    if n > 0 and len(numbered_pairs) == 0:
+        raise ValueError('Model returned no transcribed lines')
+
+    # 2. Duplicate line numbers.
+    seen_indices: set[int] = set()
+    for idx, _ in numbered_pairs:
+        if idx in seen_indices:
+            raise ValueError(f'Duplicate line number {idx + 1} in OCR response')
+        seen_indices.add(idx)
+
+    # 3. Out-of-range line numbers.
+    out_of_range = [idx for idx, _ in numbered_pairs if not (0 <= idx < n)]
+    if out_of_range:
+        raise ValueError(
+            f'Line number(s) {[i + 1 for i in out_of_range]} out of range (detected {n} lines)'
+        )
+
+    # 4. Too many missing lines (model transcribed fewer than half of detected lines).
+    if n >= 4 and len(numbered_pairs) < n // 2:
+        raise ValueError(
+            f'Too few lines transcribed: got {len(numbered_pairs)} of {n} detected lines'
+        )
+
+    # 5. Line bounding boxes must fall inside image dimensions.
+    for idx, _ in numbered_pairs:
+        x0, y0, x1, y1 = detected_lines[idx].bbox
+        if x0 < 0 or y0 < 0 or x1 > image_width or y1 > image_height:
+            raise ValueError(
+                f'Line {idx + 1} bbox ({x0},{y0},{x1},{y1}) falls outside image'
+                f' ({image_width}x{image_height})'
+            )
+
+    # 6. Junk text — every transcribed line is suspiciously short (< 3 characters).
+    if numbered_pairs and all(len(text.strip()) < 3 for _, text in numbered_pairs):
+        raise ValueError('OCR response appears to be junk (all transcribed lines are too short)')
+
+
 def _split_line_into_words(text: str, line_bbox: tuple[int, int, int, int]) -> list[Word]:
     """Distribute word bboxes proportionally by character count across the line bbox."""
     tokens = text.split()
@@ -238,6 +285,9 @@ class GeminiEngine:
         print('  [Gemini] sending annotated image to model...')
         numbered_pairs = self._transcribe(annotated)
         print(f'  [Gemini] received {len(numbered_pairs)} transcribed line(s)')
+
+        print('  [validate] checking OCR output structure...')
+        _validate_ocr_output(numbered_pairs, lines, img.width, img.height)
 
         print('  [merge] aligning text with bboxes...')
         result = []

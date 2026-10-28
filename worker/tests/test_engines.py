@@ -88,3 +88,101 @@ def test_gemini_uses_segmented_boxes_without_debug_file(tmp_path, monkeypatch):
 
     assert [word.text for word in lines[0].words] == ['Archive', 'page']
     assert not (tmp_path / 'debug').exists()
+
+
+# ---------------------------------------------------------------------------
+# _validate_ocr_output — structural validation tests
+# ---------------------------------------------------------------------------
+
+def _make_image(tmp_path, width=200, height=100):
+    p = tmp_path / 'page.png'
+    Image.new('RGB', (width, height), 'white').save(p)
+    return p
+
+
+def test_validate_rejects_duplicate_line_numbers(tmp_path, monkeypatch):
+    image = _make_image(tmp_path)
+    monkeypatch.setattr(engines, '_segment_image', lambda _: [(10, 20, 150, 55), (10, 60, 150, 90)])
+    monkeypatch.setattr(engines.settings, 'OCR_SAVE_DEBUG_IMAGES', False)
+    engine = GeminiEngine('key')
+    monkeypatch.setattr(engine, '_transcribe', lambda _: [(0, 'Line one'), (0, 'Duplicate')])
+    with pytest.raises(ValueError, match='Duplicate'):
+        engine.recognize(image)
+
+
+def test_validate_rejects_out_of_range_line_number(tmp_path, monkeypatch):
+    image = _make_image(tmp_path)
+    # Only 2 lines detected, but model returns index 5 (1-based 6)
+    monkeypatch.setattr(engines, '_segment_image', lambda _: [(10, 20, 150, 45), (10, 50, 150, 75)])
+    monkeypatch.setattr(engines.settings, 'OCR_SAVE_DEBUG_IMAGES', False)
+    engine = GeminiEngine('key')
+    monkeypatch.setattr(engine, '_transcribe', lambda _: [(5, 'Text')])
+    with pytest.raises(ValueError, match='out of range'):
+        engine.recognize(image)
+
+
+def test_validate_rejects_no_lines_when_kraken_found_some(tmp_path, monkeypatch):
+    image = _make_image(tmp_path)
+    # Kraken found 3 lines, model returned empty list → likely a refusal
+    monkeypatch.setattr(engines, '_segment_image', lambda _: [
+        (10, 10, 150, 30), (10, 35, 150, 55), (10, 60, 150, 80),
+    ])
+    monkeypatch.setattr(engines.settings, 'OCR_SAVE_DEBUG_IMAGES', False)
+    engine = GeminiEngine('key')
+    monkeypatch.setattr(engine, '_transcribe', lambda _: [])
+    with pytest.raises(ValueError, match='no transcribed lines'):
+        engine.recognize(image)
+
+
+def test_validate_rejects_too_few_lines(tmp_path, monkeypatch):
+    image = _make_image(tmp_path, width=400, height=300)
+    # 8 lines detected, model only returns 1 — fewer than half
+    boxes = [(10, i * 30, 380, i * 30 + 25) for i in range(8)]
+    monkeypatch.setattr(engines, '_segment_image', lambda _: boxes)
+    monkeypatch.setattr(engines.settings, 'OCR_SAVE_DEBUG_IMAGES', False)
+    engine = GeminiEngine('key')
+    monkeypatch.setattr(engine, '_transcribe', lambda _: [(0, 'Only one line')])
+    with pytest.raises(ValueError, match='Too few lines'):
+        engine.recognize(image)
+
+
+def test_validate_rejects_bbox_outside_image(tmp_path, monkeypatch):
+    # Image is 200×100 but the detected line bbox has x1=9999
+    image = _make_image(tmp_path, width=200, height=100)
+    monkeypatch.setattr(engines, '_segment_image', lambda _: [(10, 20, 9999, 55)])
+    monkeypatch.setattr(engines.settings, 'OCR_SAVE_DEBUG_IMAGES', False)
+    engine = GeminiEngine('key')
+    monkeypatch.setattr(engine, '_transcribe', lambda _: [(0, 'Some text here')])
+    with pytest.raises(ValueError, match='falls outside image'):
+        engine.recognize(image)
+
+
+def test_validate_rejects_junk_text(tmp_path, monkeypatch):
+    image = _make_image(tmp_path)
+    monkeypatch.setattr(engines, '_segment_image', lambda _: [(10, 20, 150, 55), (10, 60, 150, 90)])
+    monkeypatch.setattr(engines.settings, 'OCR_SAVE_DEBUG_IMAGES', False)
+    engine = GeminiEngine('key')
+    # All transcribed texts are single characters — clearly junk
+    monkeypatch.setattr(engine, '_transcribe', lambda _: [(0, 'x'), (1, 'y')])
+    with pytest.raises(ValueError, match='junk'):
+        engine.recognize(image)
+
+
+def test_validate_accepts_valid_output(tmp_path, monkeypatch):
+    image = _make_image(tmp_path)
+    monkeypatch.setattr(engines, '_segment_image', lambda _: [(10, 20, 150, 55), (10, 60, 150, 90)])
+    monkeypatch.setattr(engines.settings, 'OCR_SAVE_DEBUG_IMAGES', False)
+    engine = GeminiEngine('key')
+    monkeypatch.setattr(engine, '_transcribe', lambda _: [(0, 'First line text'), (1, 'Second line text')])
+    lines = engine.recognize(image)
+    assert len(lines) == 2
+
+
+def test_validate_allows_blank_page_no_kraken_lines(tmp_path, monkeypatch):
+    # Kraken found nothing — early return path, no validation called
+    image = _make_image(tmp_path)
+    monkeypatch.setattr(engines, '_segment_image', lambda _: [])
+    monkeypatch.setattr(engines.settings, 'OCR_SAVE_DEBUG_IMAGES', False)
+    engine = GeminiEngine('key')
+    lines = engine.recognize(image)
+    assert lines == []
