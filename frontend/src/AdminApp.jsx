@@ -4,6 +4,7 @@ import { confirmLeave } from './hooks/useLeaveWarning'
 import UploadPages from './components/UploadPages'
 import EditFiles from './components/EditFiles'
 import LocationPage, { LocationsList } from './components/LocationPage'
+import { loadSite, updateSite } from './services/site.js'
 import styles from './App.module.css'
 
 // The editor area (/admin/) is a separate entry from the public reader, so the
@@ -16,6 +17,35 @@ function readRoute() { return Object.fromEntries(new URLSearchParams(window.loca
 export default function AdminApp() {
   const [route, setRoute] = useState(readRoute)
   const shown = useRef(route)
+  const [site, setSite] = useState(null)
+  const [siteError, setSiteError] = useState(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    loadSite({ signal: controller.signal })
+      .then(setSite)
+      .catch(err => { if (err.name !== 'AbortError') setSiteError('Could not load archive status') })
+    return () => controller.abort()
+  }, [])
+
+  async function toggleVisibility() {
+    if (!site) return
+    const next = !site.public_read
+    const confirmed = window.confirm(
+      next
+        ? 'Make the archive public? Anyone will be able to read documents and search without signing in.'
+        : 'Make the archive private? Only approved editors will be able to access it.'
+    )
+    if (!confirmed) return
+    try {
+      const updated = await updateSite(next)
+      setSite(updated)
+      setSiteError(null)
+    } catch (err) {
+      setSiteError(err.message || 'Failed to update archive visibility')
+    }
+  }
+
   useEffect(() => {
     const handle = event => {
       const next = readRoute()
@@ -38,6 +68,17 @@ export default function AdminApp() {
     <header className={styles.header}>
       <a className={styles.brand} href="#view=upload"><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>Editor area</small></span></a>
       <span className={styles.headerNote}>Changes here appear on the public archive<br /><a href="/">View the public archive →</a></span>
+      {site !== null && (
+        <span className={styles.visibilityStatus}>
+          {site.public_read ? 'Public' : 'Private'}
+          {' · '}
+          <button onClick={toggleVisibility}>
+            {site.public_read ? 'Make private…' : 'Make public…'}
+          </button>
+          {site.updated_by && <small> Last changed by {site.updated_by}</small>}
+        </span>
+      )}
+      {siteError && <span className={styles.siteError}>{siteError}</span>}
     </header>
     <SiteNav items={ADMIN_NAV} view={view === 'location' ? 'locations' : view} label="Editor navigation" />
     <main id="main-content" tabIndex={-1}>{view === 'upload' ? <UploadPages route={route} key={route.id} />
