@@ -10,6 +10,7 @@ import LocationPage, { LocationsList } from './components/LocationPage'
 import { locationsApi } from './services/locationsApi'
 import { locationFilterOptions } from './services/browseFilters'
 import { documentsApi } from './services/documentsApi'
+import { ocrStatusLabel } from './services/ocrStatus'
 import { exactSearchPhrase, findQuotedPhraseMatch, firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './services/documentPages'
 import styles from './App.module.css'
 import browseStyles from './components/BrowsePage.module.css'
@@ -287,6 +288,19 @@ function Document({ route }) {
   const documentRequest = useArchive('get', id)
   const pagesRequest = useArchive('images', id)
   const pdfJobRequest = useArchive('ocrJob', id)
+  const retryDocument = documentRequest.retry
+  const retryPages = pagesRequest.retry
+  useEffect(() => {
+    const status = pdfJobRequest.data?.status
+    if (pdfJobRequest.loading || !['pending', 'processing'].includes(status)) return
+    const timer = window.setInterval(pdfJobRequest.retry, 3000)
+    return () => window.clearInterval(timer)
+  }, [pdfJobRequest.loading, pdfJobRequest.data?.status, pdfJobRequest.retry])
+  useEffect(() => {
+    if (pdfJobRequest.data?.status !== 'done') return
+    retryDocument()
+    retryPages()
+  }, [pdfJobRequest.data?.status, retryDocument, retryPages])
   const [pdfLoading, setPdfLoading] = useState(false)
   const [pdfError, setPdfError] = useState('')
   // Choosing a page from the grid below brings the viewer back into view.
@@ -353,12 +367,16 @@ function Document({ route }) {
       <div className={styles.detailActions}>
         <a className={`${styles.outlineButton} ${styles.compactOutlineButton}`} href={backHref}><span aria-hidden="true">← </span><span>Back to<br />results</span></a>
         <div className={styles.pdfDownloadGroup}>
+          <p className={styles.pdfStatus} role="status">OCR status: {ocrStatusLabel(pdfJobRequest.data, !pdfJobRequest.loading, pdfJobRequest.error)}
+            {(pdfJobRequest.error || ['pending', 'processing'].includes(pdfJobRequest.data?.status)) &&
+              <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
+          </p>
+          {pdfJobRequest.data?.status === 'failed' && pdfJobRequest.data.error &&
+            <p className={styles.pdfStatus} role="alert">OCR error: {pdfJobRequest.data.error}</p>}
           <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading || !pdfReady}>
             {pdfLoading ? 'Preparing PDF…' : '↓ Download searchable PDF'}
           </button>
-          {!pdfReady && <p className={styles.pdfStatus} role="status">{pdfJobRequest.loading ? 'Checking PDF availability…' : pdfJobRequest.error ? 'PDF availability could not be checked.' : 'Searchable PDF not ready yet.'}
-            {!pdfJobRequest.loading && <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
-          </p>}
+          {!pdfReady && <p className={styles.pdfStatus} role="status">Searchable PDF is not ready yet.</p>}
           {pdfError && <p className={styles.pdfStatus} role="alert">{pdfError}</p>}
         </div>
       </div>
@@ -378,23 +396,11 @@ function Document({ route }) {
         <h2>About this page</h2>
         <dl className={styles.cardFacts}>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || 'Not recorded'}</dd></div>)}</dl>
         {locations.length > 0 && <PlacesOfFile locations={locations} />}
-        {record.summary && <section className={styles.summary} aria-labelledby="summary-heading">
+        {pdfJobRequest.data?.status === 'done' && record.summary && <section className={styles.summary} aria-labelledby="summary-heading">
           <h2 id="summary-heading">Summary of {record.reference}</h2>
           <p className={styles.caption}>Generated automatically. Compare with the scans.</p>
           <p className={styles.dropCap}>{record.summary}</p>
         </section>}
-        {selected && <>
-          <details key={selected.id} className={styles.extracted} open={Boolean(route.q)}>
-            <summary>Show extracted text of this page</summary>
-            <p className={styles.caption}>Machine recognition can contain errors. Compare extracted text with the scan.</p>
-            <div className={styles.transcription}>
-              {selected.ocr_text
-                ? <Highlight text={selected.ocr_text} query={route.q} />
-                : <p role="status">No extracted text is available for this page yet.</p>}
-            </div>
-          </details>
-          <p className={styles.caption}>Opens automatically, highlighted, when you arrive from a search.</p>
-        </>}
       </aside>
     </div>
 
