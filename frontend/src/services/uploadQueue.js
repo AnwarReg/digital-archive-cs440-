@@ -107,6 +107,7 @@ export function describeUploadFailure(status, detail) {
   if (status === 404) return 'This document no longer exists.'
   if (status === 409) return detail || 'An image with this position or file name already exists.'
   if (status === 413) return 'This file is larger than the server accepts.'
+  if (status === 415) return 'This file type is not supported. Use JPEG, PNG or NEF.'
   if (status === 422) return 'The server could not accept this file.'
   return 'The server could not process this file. Check that it is a valid image and try again.'
 }

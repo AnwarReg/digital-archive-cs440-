@@ -66,6 +66,15 @@ def test_duplicate_position_is_scoped_and_leaves_no_files(client, db_session, lo
     assert upload(client, other.id).status_code == 201
 
 
+def test_camera_jpeg_saved_as_mpo_is_accepted(client, location):
+    # Cameras often save JPEGs as MPO (main picture plus embedded preview).
+    stream = BytesIO()
+    Image.new("RGB", (640, 480), "blue").save(
+        stream, format="MPO", save_all=True, append_images=[Image.new("RGB", (160, 120))])
+    response = upload(client, location.id, raw=stream.getvalue(), filename="DSC_0375.JPG")
+    assert response.status_code == 201, response.text
+
+
 @pytest.mark.parametrize("raw,mime,status", [
     (b"broken", "image/jpeg", 422), (b"broken", "image/png", 422),
     (photo("PNG"), "image/jpeg", 415), (photo(), "image/png", 415),
