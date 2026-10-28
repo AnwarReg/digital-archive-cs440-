@@ -280,6 +280,10 @@ def delete_image(db: Session, document_id: int, image_id: int) -> None:
     # The old PDF must be hidden immediately; a new job covers only the pages
     # left after this deletion.
     old_pdf_key = document.ocr_pdf_key
+    # Summaries describe the document's page set. A pdf_rebuild job reuses the
+    # saved OCR lines and does not generate a new summary, so invalidate the old
+    # one here rather than letting publication preserve a summary for deleted text.
+    document.summary = None
     keys = (image.original_key, image.image_key, image.thumbnail_key)
     db.delete(image)
     document.ocr_pdf_key = None
