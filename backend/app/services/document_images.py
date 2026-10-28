@@ -247,11 +247,14 @@ def update_image(
 
 def _renumber(db: Session, pages: list[DocumentImage]) -> None:
     # Positions are unique per document and the constraint is checked on every
-    # row, so park each page above the current highest position before
-    # assigning 1..N; a direct swap would collide halfway through.
-    offset = max(page.position for page in pages)
-    for page in pages:
-        page.position += offset
+    # row, so a direct swap would collide halfway through. Park each page first
+    # at a distinct temporary position below both the lowest current position
+    # and 1, so it can clash with neither an occupied nor a final (1..N) one.
+    # Uploads and PATCH accept zero and negative positions, so "above the
+    # highest" is not always free.
+    start = min(min(page.position for page in pages), 1) - len(pages)
+    for index, page in enumerate(pages):
+        page.position = start + index
     db.flush()
     for number, page in enumerate(pages, start=1):
         page.position = number

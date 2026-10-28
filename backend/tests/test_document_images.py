@@ -696,3 +696,24 @@ def test_delete_renumbers_remaining_pages_from_one(client, document, fake_image)
     a, b, c, d = (_upload(client, document, fake_image, position=n) for n in (1, 2, 3, 4))
     assert client.delete(f"/api/documents/{document.id}/images/{b}").status_code == 204
     assert _listed(client, document) == [(a, 1), (c, 2), (d, 3)]
+
+
+@pytest.mark.parametrize("positions", [(0, 1), (0, 2), (-3, 0, 2), (1, 2, 3)])
+def test_reorder_works_from_zero_based_negative_or_sparse_positions(client, document, fake_image, positions):
+    # The upload API accepts any integer position, so renumbering must not
+    # assume every existing position is 1 or more.
+    ids = [_upload(client, document, fake_image, position=position) for position in positions]
+
+    same_order = _order(client, document, ids)
+    assert same_order.status_code == 200, same_order.text
+    assert _listed(client, document) == [(page_id, number) for number, page_id in enumerate(ids, start=1)]
+
+    reversed_order = _order(client, document, ids[::-1])
+    assert reversed_order.status_code == 200, reversed_order.text
+    assert _listed(client, document) == [(page_id, number) for number, page_id in enumerate(ids[::-1], start=1)]
+
+
+def test_delete_renumbers_zero_based_pages(client, document, fake_image):
+    first, second, third = (_upload(client, document, fake_image, position=n) for n in (0, 1, 2))
+    assert client.delete(f"/api/documents/{document.id}/images/{second}").status_code == 204
+    assert _listed(client, document) == [(first, 1), (third, 2)]
