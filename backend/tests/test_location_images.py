@@ -209,6 +209,22 @@ def test_reorder_images_swaps_positions_atomically_and_returns_new_order(client,
     assert [image["id"] for image in detail["images"]] == [third["id"], first["id"], second["id"]]
 
 
+def test_reorder_images_with_sparse_positions_uses_nonpositive_temporary_range(client, location):
+    first = upload(client, location.id, 3).json()
+    second = upload(client, location.id, 4).json()
+    third = upload(client, location.id, 5).json()
+
+    response = client.put(
+        f"/api/locations/{location.id}/images/order",
+        json={"image_ids": [third["id"], first["id"], second["id"]]},
+    )
+
+    assert response.status_code == 200
+    assert [(image["id"], image["position"]) for image in response.json()] == [
+        (third["id"], 1), (first["id"], 2), (second["id"], 3),
+    ]
+
+
 @pytest.mark.parametrize("invalid_order", ["missing", "unknown", "duplicate"])
 def test_reorder_images_rejects_incomplete_or_duplicate_orders_without_changing_positions(
     client, location, invalid_order,
@@ -276,3 +292,17 @@ def test_delete_missing_location_or_photo_returns_404(client, location):
     image = upload(client, location.id).json()
     assert client.delete(f"/api/locations/2147483647/images/{image['id']}").status_code == 404
     assert client.delete(f"/api/locations/{location.id}/images/2147483647").status_code == 404
+
+
+def test_delete_with_unconfigured_storage_does_not_commit_deletion(
+    client, db_session, location, monkeypatch,
+):
+    from app.config import settings
+
+    image = upload(client, location.id).json()
+    monkeypatch.setattr(settings, "storage_path", "")
+
+    response = client.delete(f"/api/locations/{location.id}/images/{image['id']}")
+
+    assert response.status_code == 503
+    assert db_session.get(LocationImage, image["id"]) is not None

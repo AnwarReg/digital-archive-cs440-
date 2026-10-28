@@ -136,7 +136,7 @@ def reorder_images(db: Session, location_id: int, image_ids: list[int]) -> list[
     try:
         # Move all rows out of the positive range first. The temporary unique
         # positions let swaps and cycles avoid transient unique-key conflicts.
-        temporary_position = min((image.position for image in images), default=0) - 1
+        temporary_position = min(0, min((image.position for image in images), default=0)) - 1
         for index, image in enumerate(ordered):
             image.position = temporary_position - index
         db.flush()
@@ -158,11 +158,11 @@ def delete_image(db: Session, location_id: int, image_id: int) -> None:
     if image is None:
         raise media.MediaError(404, "Image not found")
 
+    root = media.storage_root()
     keys = (image.image_key, image.thumbnail_key)
     db.delete(image)
     db.commit()
 
-    root = media.storage_root()
     location_root = (root / "locations" / str(location_id)).resolve()
     if not location_root.is_relative_to(root):
         return
