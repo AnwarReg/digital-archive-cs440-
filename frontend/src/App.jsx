@@ -290,12 +290,15 @@ function Document({ route }) {
   const pdfJobRequest = useArchive('ocrJob', id)
   const retryDocument = documentRequest.retry
   const retryPages = pagesRequest.retry
+  const ocrJobWasActive = useRef(false)
   useEffect(() => {
     const status = pdfJobRequest.data?.status
-    if (pdfJobRequest.loading || !['pending', 'processing'].includes(status)) return
+    if (['pending', 'processing'].includes(status)) ocrJobWasActive.current = true
+    else if (!pdfJobRequest.loading && !pdfJobRequest.error) ocrJobWasActive.current = false
+    if (pdfJobRequest.loading || !ocrJobWasActive.current) return
     const timer = window.setInterval(pdfJobRequest.retry, 3000)
     return () => window.clearInterval(timer)
-  }, [pdfJobRequest.loading, pdfJobRequest.data?.status, pdfJobRequest.retry])
+  }, [pdfJobRequest.loading, pdfJobRequest.data?.status, pdfJobRequest.error, pdfJobRequest.retry])
   useEffect(() => {
     if (pdfJobRequest.data?.status !== 'done') return
     retryDocument()
