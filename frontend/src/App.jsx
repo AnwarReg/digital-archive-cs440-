@@ -410,8 +410,8 @@ function Document({ route }) {
     </section>}
   </div>
 }
-// The public reader has no editor tabs; editing lives in the separate /admin/ area (#87).
-const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archive'], ['locations', 'Places'], ['map', 'Map']]
+// Keep editing on its protected page while making it reachable from the archive.
+const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archive'], ['locations', 'Places'], ['map', 'Map'], ['editor', 'Editor area', '/admin/']]
 // The map view itself is a separate ticket; it needs the locations API (L1/L2).
 function MapPlaceholder() {
   return <section className={styles.pageHeading}>
