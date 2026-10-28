@@ -36,6 +36,8 @@ class _Connection:
     def execute(self, sql, params=None):
         if sql.lstrip().startswith("SELECT id, image_key"):
             return _Result(self.rows if self.rows is not None else [{"id": 11, "image_key": self.image_key, "ocr_lines": None}])
+        if sql.lstrip().startswith("SELECT ocr_text FROM document_images"):
+            return _Result([{"ocr_text": "A transcription of the page."}] if self.rows is None else [])
         if sql.lstrip().startswith("SELECT deleted_at FROM documents"):
             deleted_at = object() if self.document_deleted else None
             return _Result([{"deleted_at": deleted_at}])
@@ -80,6 +82,7 @@ def test_process_job_stores_text_and_finished_pdf(tmp_path, monkeypatch):
         for line in saved_lines for word in line["words"]
     )
     assert any("UPDATE documents" in sql and params[0] == "ocr/7/searchable-9.pdf" for sql, params in connection.writes)
+    assert any("summary = COALESCE" in sql and params[1] == "Fixture document summary." for sql, params in connection.writes)
     assert any("status = 'done'" in sql for sql, _ in connection.writes)
 
 
