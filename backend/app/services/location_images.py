@@ -122,6 +122,34 @@ def update_image(db: Session, location_id: int, image_id: int,
     return public_image(image)
 
 
+def reorder_images(db: Session, location_id: int, image_ids: list[int]) -> list[LocationImageUploadRead]:
+    _lock_live_location(db, location_id)
+    images = db.scalars(select(LocationImage).where(
+        LocationImage.location_id == location_id
+    ).order_by(LocationImage.id).with_for_update()).all()
+    by_id = {image.id: image for image in images}
+    if len(image_ids) != len(images) or set(image_ids) != set(by_id):
+        db.rollback()
+        raise media.MediaError(422, "image_ids must contain every photo for this location exactly once")
+
+    ordered = [by_id[image_id] for image_id in image_ids]
+    try:
+        # Move all rows out of the positive range first. The temporary unique
+        # positions let swaps and cycles avoid transient unique-key conflicts.
+        temporary_position = min((image.position for image in images), default=0) - 1
+        for index, image in enumerate(ordered):
+            image.position = temporary_position - index
+        db.flush()
+        for index, image in enumerate(ordered, start=1):
+            image.position = index
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return [public_image(image) for image in ordered]
+
+
 def delete_image(db: Session, location_id: int, image_id: int) -> None:
     _lock_live_location(db, location_id)
     image = db.scalar(select(LocationImage).where(
@@ -135,10 +163,25 @@ def delete_image(db: Session, location_id: int, image_id: int) -> None:
     db.commit()
 
     root = media.storage_root()
+    location_root = (root / "locations" / str(location_id)).resolve()
+    if not location_root.is_relative_to(root):
+        return
+    photo_folders: set[Path] = set()
     for key in keys:
         path = (root / key).resolve()
-        if not Path(key).is_absolute() and path.is_relative_to(root):
+        if (not Path(key).is_absolute() and path.is_relative_to(root)
+                and path.is_relative_to(location_root)):
             try:
                 path.unlink(missing_ok=True)
+                photo_folders.add(path.parent)
             except OSError:
                 pass  # The row is gone; leftover files can be reconciled separately.
+    for folder in photo_folders:
+        try:
+            folder.rmdir()
+        except OSError:
+            pass  # Keep directories containing other files.
+    try:
+        location_root.rmdir()
+    except OSError:
+        pass  # Keep the location directory while other photo folders remain.
