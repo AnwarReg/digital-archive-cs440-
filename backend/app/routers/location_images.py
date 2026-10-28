@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.schemas.location import LocationImageUpdate, LocationImageUploadRead
+from app.schemas.location import LocationImageOrder, LocationImageUpdate, LocationImageUploadRead
 from app.services import location_images
 
 router = APIRouter(prefix="/locations", tags=["location images"], responses={
@@ -27,6 +27,13 @@ def upload_image(location_id: PositiveId, db: DbSession,
                  position: Annotated[int, Form(gt=0)],
                  caption: Annotated[str | None, Form()] = None):
     return location_images.upload_image(db, location_id, file.file, file.content_type, position, caption)
+
+
+@router.put("/{location_id}/images/order", response_model=list[LocationImageUploadRead],
+            responses={404: {"description": "Location not found"},
+                       422: {"description": "Image IDs must list every photo exactly once"}})
+def reorder_images(location_id: PositiveId, body: LocationImageOrder, db: DbSession):
+    return location_images.reorder_images(db, location_id, body.image_ids)
 
 
 @router.patch("/{location_id}/images/{image_id}", response_model=LocationImageUploadRead,

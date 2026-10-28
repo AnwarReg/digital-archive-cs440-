@@ -191,11 +191,88 @@ def test_patch_missing_location_or_photo_returns_404(client, location):
     assert client.patch(f"/api/locations/{location.id}/images/2147483647", json={"caption": "x"}).status_code == 404
 
 
-def test_delete_removes_photo_files_and_updates_location_thumbnail(
-    client, location, private_media_root,
+def test_reorder_images_swaps_positions_atomically_and_returns_new_order(client, location):
+    first = upload(client, location.id, 1).json()
+    second = upload(client, location.id, 2).json()
+    third = upload(client, location.id, 3).json()
+
+    response = client.put(
+        f"/api/locations/{location.id}/images/order",
+        json={"image_ids": [third["id"], first["id"], second["id"]]},
+    )
+
+    assert response.status_code == 200
+    assert [(image["id"], image["position"]) for image in response.json()] == [
+        (third["id"], 1), (first["id"], 2), (second["id"], 3),
+    ]
+    detail = client.get(f"/api/locations/{location.id}").json()
+    assert [image["id"] for image in detail["images"]] == [third["id"], first["id"], second["id"]]
+
+
+def test_reorder_images_with_sparse_positions_uses_nonpositive_temporary_range(client, location):
+    first = upload(client, location.id, 3).json()
+    second = upload(client, location.id, 4).json()
+    third = upload(client, location.id, 5).json()
+
+    response = client.put(
+        f"/api/locations/{location.id}/images/order",
+        json={"image_ids": [third["id"], first["id"], second["id"]]},
+    )
+
+    assert response.status_code == 200
+    assert [(image["id"], image["position"]) for image in response.json()] == [
+        (third["id"], 1), (first["id"], 2), (second["id"], 3),
+    ]
+
+
+@pytest.mark.parametrize("invalid_order", ["missing", "unknown", "duplicate"])
+def test_reorder_images_rejects_incomplete_or_duplicate_orders_without_changing_positions(
+    client, location, invalid_order,
 ):
     first = upload(client, location.id, 1).json()
     second = upload(client, location.id, 2).json()
+    image_ids = {
+        "missing": [first["id"]],
+        "unknown": [first["id"], 999999],
+        "duplicate": [first["id"], first["id"]],
+    }[invalid_order]
+
+    response = client.put(
+        f"/api/locations/{location.id}/images/order",
+        json={"image_ids": image_ids},
+    )
+
+    assert response.status_code == 422
+    detail = client.get(f"/api/locations/{location.id}").json()
+    assert [(image["id"], image["position"]) for image in detail["images"]] == [
+        (first["id"], 1), (second["id"], 2),
+    ]
+
+
+def test_reorder_images_rejects_foreign_and_unknown_location(client, db_session, location):
+    first = upload(client, location.id, 1).json()
+    other = Location(name="Other")
+    db_session.add(other)
+    db_session.commit()
+    foreign = upload(client, other.id, 1).json()
+
+    assert client.put(f"/api/locations/{location.id}/images/order", json={"image_ids": [foreign["id"]]}).status_code == 422
+    assert client.put("/api/locations/2147483647/images/order", json={"image_ids": [first["id"]]}).status_code == 404
+
+
+def test_reorder_empty_location_images_returns_empty_list(client, location):
+    response = client.put(f"/api/locations/{location.id}/images/order", json={"image_ids": []})
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_delete_removes_photo_files_and_updates_location_thumbnail(
+    client, db_session, location, private_media_root,
+):
+    first = upload(client, location.id, 1).json()
+    second = upload(client, location.id, 2).json()
+    first_folder = media.derivative_path(db_session.get(LocationImage, first["id"]).image_key).parent
+    second_folder = media.derivative_path(db_session.get(LocationImage, second["id"]).image_key).parent
     assert len([path for path in private_media_root.rglob("*") if path.is_file()]) == 4
 
     response = client.delete(f"/api/locations/{location.id}/images/{first['id']}")
@@ -207,9 +284,25 @@ def test_delete_removes_photo_files_and_updates_location_thumbnail(
     assert [image["id"] for image in detail["images"]] == [second["id"]]
     assert detail["thumbnail"] == second["thumbnail_url"]
     assert len([path for path in private_media_root.rglob("*") if path.is_file()]) == 2
+    assert not first_folder.exists()
+    assert second_folder.is_dir()
 
 
 def test_delete_missing_location_or_photo_returns_404(client, location):
     image = upload(client, location.id).json()
     assert client.delete(f"/api/locations/2147483647/images/{image['id']}").status_code == 404
     assert client.delete(f"/api/locations/{location.id}/images/2147483647").status_code == 404
+
+
+def test_delete_with_unconfigured_storage_does_not_commit_deletion(
+    client, db_session, location, monkeypatch,
+):
+    from app.config import settings
+
+    image = upload(client, location.id).json()
+    monkeypatch.setattr(settings, "storage_path", "")
+
+    response = client.delete(f"/api/locations/{location.id}/images/{image['id']}")
+
+    assert response.status_code == 503
+    assert db_session.get(LocationImage, image["id"]) is not None

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -101,3 +102,16 @@ class LocationImageUpdate(BaseModel):
         if not self.model_fields_set:
             raise ValueError("provide a position or caption to update")
         return self
+
+
+class LocationImageOrder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    image_ids: list[Annotated[int, Field(gt=0, strict=True)]]
+
+    @field_validator("image_ids")
+    @classmethod
+    def unique_image_ids(cls, values: list[int]) -> list[int]:
+        if len(values) != len(set(values)):
+            raise ValueError("image_ids must not contain duplicates")
+        return values
