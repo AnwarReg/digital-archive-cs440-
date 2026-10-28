@@ -144,6 +144,7 @@ test('failure messages are readable and use the server detail for conflicts', ()
   assert.match(describeUploadFailure(409), /already exists/)
   for (const status of [401, 403, 404, 413, 422, 500]) assert.ok(describeUploadFailure(status).length > 10)
   assert.match(describeUploadFailure(500), /valid image/)
+  assert.match(describeUploadFailure(415), /not supported\. Use JPEG, PNG or NEF/)
 })
 
 test('only one upload run can hold the lock until it is released', () => {

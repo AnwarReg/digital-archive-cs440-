@@ -45,6 +45,28 @@ def test_upload_returns_201(client, db_session, document, fake_image):
     assert image.image_key.endswith(".jpg")
 
 
+def camera_mpo():
+    """A synthetic camera JPEG saved as MPO: a main image plus an embedded preview."""
+    buf = io.BytesIO()
+    Image.new("RGB", (120, 80), (200, 180, 150)).save(
+        buf, format="MPO", save_all=True, append_images=[Image.new("RGB", (60, 40))])
+    buf.seek(0)
+    return buf
+
+
+def test_camera_jpeg_saved_as_mpo_is_accepted_as_a_plain_jpeg(client, db_session, document, private_media_root):
+    res = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("DSC_0375.JPG", camera_mpo(), "image/jpeg")},
+        data={"position": "1"},
+    )
+    assert res.status_code == 201, res.text
+    image = db_session.get(DocumentImage, res.json()["id"])
+    # Readers and the OCR worker only ever see a plain JPEG of the main picture.
+    with Image.open(private_media_root / image.image_key) as stored:
+        assert (stored.format, stored.size) == ("JPEG", (120, 80))
+
+
 def test_upload_prepares_files_before_locking_document(client, db_session, document, fake_image, monkeypatch):
     # Slow decoding should finish before the first database lock is taken.
     prepare = document_images._process_and_save
