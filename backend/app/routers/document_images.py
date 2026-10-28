@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.auth import ArchiveUser, require_user
-from app.schemas.document_images import DocumentImageRead, DocumentImageUpdate
+from app.schemas.document_images import DocumentImageOrder, DocumentImageRead, DocumentImageUpdate
 from app.services import document_images
 
 router = APIRouter(prefix="/documents", tags=["document-images"])
@@ -48,6 +48,21 @@ def get_image_file(
 def update_image(document_id: int, image_id: int, body: DocumentImageUpdate, db: DbSession,
                  user: Annotated[ArchiveUser, Depends(require_user)]):
     return document_images.update_image(db, document_id, image_id, body)
+
+
+@router.put(
+    "/{document_id}/images/order",
+    response_model=list[DocumentImageRead],
+    responses={
+        404: {"description": "Document not found"},
+        409: {"description": "An OCR job is processing this document"},
+        422: {"description": "image_ids is not exactly this document's pages"},
+    },
+)
+def reorder_images(document_id: int, body: DocumentImageOrder, db: DbSession,
+                   user: Annotated[ArchiveUser, Depends(require_user)]):
+    """Save the document's complete new page order; returns the pages in that order."""
+    return document_images.reorder_images(db, document_id, body)
 
 
 @router.delete("/{document_id}/images/{image_id}", status_code=status.HTTP_204_NO_CONTENT)

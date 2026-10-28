@@ -596,3 +596,103 @@ def test_patch_same_position_does_not_cancel_ocr(client, document, fake_image, d
     assert res.status_code == 200
     db_session.refresh(job)
     assert job.status == "pending"
+
+
+# --- Reordering a document's pages (#78) ---
+
+def _order(client, document, ids):
+    return client.put(f"/api/documents/{document.id}/images/order", json={"image_ids": ids})
+
+
+def _listed(client, document):
+    return [(page["id"], page["position"]) for page in client.get(f"/api/documents/{document.id}/images").json()]
+
+
+def _published_pdf(db_session, document, private_media_root):
+    pdf = private_media_root / "ocr" / str(document.id) / "searchable-old.pdf"
+    pdf.parent.mkdir(parents=True, exist_ok=True)
+    pdf.write_bytes(b"%PDF-1.4 old")
+    document.ocr_pdf_key = f"ocr/{document.id}/{pdf.name}"
+    db_session.commit()
+    return pdf
+
+
+def test_reorder_saves_the_full_new_order_and_returns_it(client, document, fake_image):
+    a, b, c = (_upload(client, document, fake_image, position=n) for n in (1, 2, 3))
+    # Reversing swaps every position, which a row-by-row update could not do directly.
+    response = _order(client, document, [c, b, a])
+    assert response.status_code == 200
+    assert [(page["id"], page["position"]) for page in response.json()] == [(c, 1), (b, 2), (a, 3)]
+    assert _listed(client, document) == [(c, 1), (b, 2), (a, 3)]
+
+
+@pytest.mark.parametrize("make_ids", [
+    lambda a, b, c, other: [a, b],          # a page left out
+    lambda a, b, c, other: [a, b, c, a],    # a page twice
+    lambda a, b, c, other: [a, b, other],   # a page of another document
+    lambda a, b, c, other: [a, b, c, 2147483647],  # an unknown page
+    lambda a, b, c, other: [],              # no pages
+])
+def test_reorder_rejects_anything_but_exactly_this_documents_pages(client, db_session, document, fake_image, make_ids):
+    other_document = Document(reference="T 70/98")
+    db_session.add(other_document)
+    db_session.commit()
+    other = _upload(client, other_document, fake_image, position=1)
+    a, b, c = (_upload(client, document, fake_image, position=n) for n in (1, 2, 3))
+    before = _listed(client, document)
+
+    assert _order(client, document, make_ids(a, b, c, other)).status_code == 422
+    assert _listed(client, document) == before
+
+
+def test_reorder_unknown_or_deleted_document_returns_404(client, db_session, document, fake_image):
+    page = _upload(client, document, fake_image)
+    assert client.put("/api/documents/2147483647/images/order", json={"image_ids": [page]}).status_code == 404
+    assert client.delete(f"/api/documents/{document.id}").status_code == 204
+    assert _order(client, document, [page]).status_code == 404
+
+
+def test_reorder_hides_old_pdf_and_queues_a_rebuild(client, db_session, document, fake_image, private_media_root):
+    a, b = (_upload(client, document, fake_image, position=n) for n in (1, 2))
+    for page_id in (a, b):
+        db_session.get(DocumentImage, page_id).ocr_lines = []  # OCR results are saved for both pages.
+    pdf = _published_pdf(db_session, document, private_media_root)
+
+    assert _order(client, document, [b, a]).status_code == 200
+    db_session.refresh(document)
+    assert document.ocr_pdf_key is None
+    assert not pdf.exists()
+    job = db_session.query(OcrJob).filter_by(document_id=document.id).one()
+    assert (job.status, job.engine, job.pages_total) == ("pending", "pdf_rebuild", 2)
+
+
+def test_reorder_with_pending_job_adds_no_second_job(client, db_session, document, fake_image):
+    a, b = (_upload(client, document, fake_image, position=n) for n in (1, 2))
+    _add_ocr_job(db_session, document)  # The queued job reads the order when it runs.
+    assert _order(client, document, [b, a]).status_code == 200
+    assert db_session.query(OcrJob).filter_by(document_id=document.id).count() == 1
+
+
+def test_reorder_while_ocr_is_processing_returns_409_and_changes_nothing(client, db_session, document, fake_image):
+    a, b = (_upload(client, document, fake_image, position=n) for n in (1, 2))
+    _add_ocr_job(db_session, document, status="processing")
+    assert _order(client, document, [b, a]).status_code == 409
+    assert _listed(client, document) == [(a, 1), (b, 2)]
+
+
+def test_reorder_with_unchanged_order_keeps_the_pdf(client, db_session, document, fake_image, private_media_root):
+    a, b = (_upload(client, document, fake_image, position=n) for n in (2, 5))
+    pdf = _published_pdf(db_session, document, private_media_root)
+
+    # Same order: numbering gaps close, but the published PDF still matches.
+    assert _order(client, document, [a, b]).status_code == 200
+    assert _listed(client, document) == [(a, 1), (b, 2)]
+    db_session.refresh(document)
+    assert document.ocr_pdf_key is not None and pdf.exists()
+    assert db_session.query(OcrJob).filter_by(document_id=document.id).count() == 0
+
+
+def test_delete_renumbers_remaining_pages_from_one(client, document, fake_image):
+    a, b, c, d = (_upload(client, document, fake_image, position=n) for n in (1, 2, 3, 4))
+    assert client.delete(f"/api/documents/{document.id}/images/{b}").status_code == 204
+    assert _listed(client, document) == [(a, 1), (c, 2), (d, 3)]

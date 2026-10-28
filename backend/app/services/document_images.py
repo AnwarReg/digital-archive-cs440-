@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.services import media, ocr_jobs
 from app.models import Document, DocumentImage, OcrJob
-from app.schemas.document_images import DocumentImageUpdate
+from app.schemas.document_images import DocumentImageOrder, DocumentImageUpdate
 
 MAX_NEF_BYTES = 64 * 1024 * 1024
 IMAGE_PREPARATION_SLOTS = BoundedSemaphore(2)
@@ -245,6 +245,74 @@ def update_image(
     return image
 
 
+def _renumber(db: Session, pages: list[DocumentImage]) -> None:
+    # Positions are unique per document and the constraint is checked on every
+    # row, so park each page above the current highest position before
+    # assigning 1..N; a direct swap would collide halfway through.
+    offset = max(page.position for page in pages)
+    for page in pages:
+        page.position += offset
+    db.flush()
+    for number, page in enumerate(pages, start=1):
+        page.position = number
+    db.flush()
+
+
+def reorder_images(db: Session, document_id: int, data: DocumentImageOrder) -> list[DocumentImage]:
+    document = db.scalar(
+        select(Document)
+        .where(Document.id == document_id, Document.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if document is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+
+    pages = list(db.scalars(
+        select(DocumentImage)
+        .where(DocumentImage.document_id == document_id)
+        .order_by(DocumentImage.position)
+    ).all())
+    by_id = {page.id: page for page in pages}
+    # The request must name every page exactly once, so nothing is silently dropped.
+    if set(data.image_ids) != set(by_id):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="image_ids must list every page of this document exactly once",
+        )
+    ordered = [by_id[image_id] for image_id in data.image_ids]
+    if ordered == pages:
+        # Same order: at most close numbering gaps; the published PDF still matches.
+        if [page.position for page in pages] != list(range(1, len(pages) + 1)):
+            _renumber(db, pages)
+            db.commit()
+        return pages
+
+    job_rows = db.scalars(
+        select(OcrJob)
+        .where(OcrJob.document_id == document_id, OcrJob.status.in_(["pending", "processing"]))
+        .with_for_update()
+    ).all()
+    if any(job.status == "processing" for job in job_rows):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An OCR job is active for this document. Try again after it finishes.",
+        )
+
+    # Same rule as moving one page: hide the old PDF now; a pending job already
+    # reads the new order, otherwise a published PDF needs a refresh job.
+    old_pdf_key = document.ocr_pdf_key
+    document.ocr_pdf_key = None
+    _renumber(db, ordered)
+    if old_pdf_key and not job_rows:
+        ocr_jobs.queue_pdf_refresh(db, document_id, len(ordered))
+    db.commit()
+
+    media.remove_searchable_pdf(old_pdf_key, document_id)
+    for page in ordered:
+        db.refresh(page)
+    return ordered
+
+
 def delete_image(db: Session, document_id: int, image_id: int) -> None:
     document = db.scalar(
         select(Document)
@@ -288,9 +356,15 @@ def delete_image(db: Session, document_id: int, image_id: int) -> None:
         job.error = "Page deleted before OCR completed."
         job.finished_at = func.now()
     db.flush()
-    pages_remaining = db.scalar(
-        select(func.count()).select_from(DocumentImage).where(DocumentImage.document_id == document_id)
-    )
+    # Keep page numbers continuous (1..N); the remaining pages keep their order.
+    remaining = list(db.scalars(
+        select(DocumentImage)
+        .where(DocumentImage.document_id == document_id)
+        .order_by(DocumentImage.position)
+    ).all())
+    if remaining:
+        _renumber(db, remaining)
+    pages_remaining = len(remaining)
     # Assembly-time deletions need no OCR job. Rebuild only an already-published
     # PDF or replace the pending job that was cancelled above.
     if pages_remaining and (old_pdf_key or job_rows):
