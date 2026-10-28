@@ -66,3 +66,59 @@ def test_only_combined_documents_search_route_is_registered(client):
     assert "/api/documents" in paths
     assert "/api/documents/search" not in paths
     assert "/api/search" not in paths
+
+
+def test_quoted_phrase_requires_adjacent_words_in_metadata_and_ocr(client, db_session):
+    exact = Document(reference="EXACT", summary="Arrival at Cape Coast yesterday")
+    separated = Document(reference="SEPARATED", summary="Cape records from the Gold Coast")
+    page_match = Document(reference="OCR-PHRASE")
+    db_session.add_all([exact, separated, page_match])
+    db_session.flush()
+    db_session.add(DocumentImage(
+        document_id=page_match.id, filename="page.jpg", position=1, page_label="1",
+        original_key="originals/page.jpg", image_key="images/page.jpg",
+        thumbnail_key="thumbnails/page.jpg", ocr_text="Sailed to Cape Coast in June",
+    ))
+    db_session.commit()
+
+    phrase = client.get("/api/documents", params={"q": '"Cape Coast"'})
+    assert phrase.status_code == 200
+    assert {item["reference"] for item in phrase.json()["items"]} == {"EXACT", "OCR-PHRASE"}
+
+    words = client.get("/api/documents", params={"q": "Cape Coast"})
+    assert words.status_code == 200
+    assert {item["reference"] for item in words.json()["items"]} == {
+        "EXACT", "SEPARATED", "OCR-PHRASE",
+    }
+
+
+def test_search_handles_reference_punctuation_and_apostrophes(client, db_session):
+    db_session.add_all([
+        Document(reference="T 70/30"),
+        Document(reference="CAPTAINS", summary="Captain's journal from the voyage"),
+    ])
+    db_session.commit()
+
+    for query, reference in [
+        ("T 70/30", "T 70/30"),
+        ('"Captain\'s journal"', "CAPTAINS"),
+    ]:
+        response = client.get("/api/documents", params={"q": query})
+        assert response.status_code == 200
+        assert [item["reference"] for item in response.json()["items"]] == [reference]
+
+
+def test_newest_year_sort_uses_latest_known_year_and_puts_undated_last(client, db_session):
+    db_session.add_all([
+        Document(reference="UNDATED"),
+        Document(reference="START-ONLY", year_from=1790),
+        Document(reference="RANGE", year_from=1750, year_to=1800),
+        Document(reference="END-ONLY", year_to=1820),
+    ])
+    db_session.commit()
+
+    response = client.get("/api/documents", params={"sort": "year_newest"})
+    assert response.status_code == 200
+    assert [item["reference"] for item in response.json()["items"]] == [
+        "END-ONLY", "RANGE", "START-ONLY", "UNDATED",
+    ]

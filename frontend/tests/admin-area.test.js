@@ -1,0 +1,117 @@
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { JSDOM } from 'jsdom'
+import { createServer } from 'vite'
+import react from '@vitejs/plugin-react'
+
+let server, React, createRoot, act, App, AdminApp, root, host, dom
+const originalFetch = globalThis.fetch
+const response = body => ({ ok: true, status: 200, json: async () => structuredClone(body) })
+const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
+const navLabels = () => [...host.querySelectorAll('nav a')].map(link => link.textContent)
+const currentTab = () => host.querySelector('nav a[aria-current=page]')?.textContent
+const button = text => [...host.querySelectorAll('button')].find(node => node.textContent.trim() === text)
+async function click(node) { assert.ok(node, 'Expected control exists'); await act(async () => node.click()); await settle() }
+async function type(name, value) {
+  const input = host.querySelector(`[name="${name}"]`)
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(input, value)
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  })
+}
+// Switches screens the way a tab click does, then lets the hashchange run.
+async function go(hash) { window.location.hash = hash; await settle(); await settle() }
+// Records each "leave?" question and answers it with `answer`.
+function answerLeave(answer) {
+  const asked = []
+  window.confirm = message => { asked.push(message); return answer }
+  return asked
+}
+
+async function mount(Component, hash) {
+  window.location.hash = hash
+  host = document.createElement('div'); document.body.append(host)
+  root = createRoot(host)
+  await act(async () => root.render(React.createElement(Component)))
+  await settle()
+}
+async function cleanup() { await act(async () => root.unmount()); host.remove() }
+
+before(async () => {
+  dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
+  for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'getComputedStyle']) globalThis[name] = dom.window[name]
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  window.scrollTo = () => {}
+  dom.window.HTMLElement.prototype.scrollIntoView = () => {}
+  dom.window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  globalThis.fetch = async url => response(url.startsWith('/api/locations') ? [] : { items: [], total: 0, page: 1, page_size: 10 })
+  React = await import('react'); ({ act } = React); ({ createRoot } = await import('react-dom/client'))
+  server = await createServer({ configFile: false, plugins: [react()], server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
+  ;({ default: App } = await server.ssrLoadModule('/src/App.jsx'))
+  ;({ default: AdminApp } = await server.ssrLoadModule('/src/AdminApp.jsx'))
+})
+after(async () => { globalThis.fetch = originalFetch; await server?.close(); dom?.window.close() })
+
+test('the public site has no editor tabs, and old editor links do not open editor screens', async () => {
+  for (const hash of ['#view=upload', '#view=edit', '#view=edit&id=3']) {
+    await mount(App, hash)
+    try {
+      assert.deepEqual(navLabels(), ['Home', 'Browse archive', 'Places', 'Map'])
+      assert.equal(host.querySelector('h1').textContent, 'Page not found', hash)
+      assert.equal(host.querySelector('a[href*="view=upload"], a[href*="view=edit"], a[href^="/admin"]'), null, 'No editor links')
+    } finally { await cleanup() }
+  }
+})
+
+test('the editor area holds adding documents, editing files and editing places', async () => {
+  await mount(AdminApp, '#view=locations')
+  try {
+    assert.deepEqual(navLabels(), ['Add documents', 'Edit files', 'Places'])
+    assert.equal(host.querySelector('nav a[aria-current=page]').textContent, 'Places')
+    assert.ok([...host.querySelectorAll('button')].some(node => node.textContent.trim() === '＋ Add place'))
+    assert.ok(host.querySelector('header a[href="/"]'), 'Link back to the public archive')
+    assert.equal(document.title, 'Places · Editor area | A Digital Archive')
+  } finally { await cleanup() }
+})
+
+test('switching editor screens asks first when there is unsaved work', async () => {
+  await mount(AdminApp, '#view=locations')
+  try {
+    let asked = answerLeave(true)
+    await go('#view=upload')
+    assert.equal(asked.length, 0, 'Nothing unsaved, no question')
+    assert.equal(currentTab(), 'Add documents')
+
+    await go('#view=locations')
+    await click(button('＋ Add place'))
+    await type('name', 'Unsaved place')
+    asked = answerLeave(false)
+    await go('#view=edit')
+    assert.equal(asked.length, 1, 'Asked before leaving')
+    assert.equal(currentTab(), 'Places', 'Cancel keeps the screen')
+    assert.equal(window.location.hash, '#view=locations', 'Cancel restores the address')
+    assert.equal(host.querySelector('[name="name"]').value, 'Unsaved place', 'Cancel keeps the work')
+
+    asked = answerLeave(true)
+    await go('#view=edit')
+    assert.equal(asked.length, 1)
+    assert.equal(currentTab(), 'Edit files', 'Confirming leaves')
+  } finally { await cleanup() }
+})
+
+test('moving on after a delete does not ask, even with the form still open', async () => {
+  const place = { id: 7, name: 'Historical town', kind: null, region: null, modern_name: null, description: null, latitude: null, longitude: null, images: [], documents: [] }
+  globalThis.fetch = async (url, options = {}) => options.method === 'DELETE' ? { ok: true, status: 204, json: async () => null } : response(url.startsWith('/api/locations/7') ? place : [])
+  await mount(AdminApp, '#view=location&id=7')
+  try {
+    const asked = answerLeave(false)
+    await click(button('Edit place'))
+    await type('name', 'Unsaved name')
+    await click(button('Delete place'))
+    await click(button('Confirm delete'))
+    await settle()
+    assert.equal(asked.length, 0)
+    assert.equal(window.location.hash, '#view=locations')
+    assert.equal(currentTab(), 'Places')
+  } finally { await cleanup() }
+})

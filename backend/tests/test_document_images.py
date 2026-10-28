@@ -45,6 +45,28 @@ def test_upload_returns_201(client, db_session, document, fake_image):
     assert image.image_key.endswith(".jpg")
 
 
+def camera_mpo():
+    """A synthetic camera JPEG saved as MPO: a main image plus an embedded preview."""
+    buf = io.BytesIO()
+    Image.new("RGB", (120, 80), (200, 180, 150)).save(
+        buf, format="MPO", save_all=True, append_images=[Image.new("RGB", (60, 40))])
+    buf.seek(0)
+    return buf
+
+
+def test_camera_jpeg_saved_as_mpo_is_accepted_as_a_plain_jpeg(client, db_session, document, private_media_root):
+    res = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("DSC_0375.JPG", camera_mpo(), "image/jpeg")},
+        data={"position": "1"},
+    )
+    assert res.status_code == 201, res.text
+    image = db_session.get(DocumentImage, res.json()["id"])
+    # Readers and the OCR worker only ever see a plain JPEG of the main picture.
+    with Image.open(private_media_root / image.image_key) as stored:
+        assert (stored.format, stored.size) == ("JPEG", (120, 80))
+
+
 def test_upload_prepares_files_before_locking_document(client, db_session, document, fake_image, monkeypatch):
     # Slow decoding should finish before the first database lock is taken.
     prepare = document_images._process_and_save
@@ -345,6 +367,21 @@ def _upload(client, document, fake_image, position=1, page_label=None):
     return res.json()["id"]
 
 
+def test_new_page_after_saved_ocr_queues_only_missing_page(client, document, fake_image, db_session):
+    first_id = _upload(client, document, fake_image, position=1)
+    first = db_session.get(DocumentImage, first_id)
+    first.ocr_lines = []  # Existing blank pages are still completed OCR work.
+    first.ocr_text = ""
+    db_session.commit()
+
+    _upload(client, document, fake_image, position=2)
+    response = client.post(f"/api/documents/{document.id}/complete-upload")
+
+    assert response.status_code == 201
+    assert response.json()["engine"] == "incremental"
+    assert response.json()["pages_total"] == 2
+
+
 def test_patch_updates_position(client, document, fake_image):
     image_id = _upload(client, document, fake_image, position=1)
     res = client.patch(f"/api/documents/{document.id}/images/{image_id}", json={"position": 7})
@@ -424,6 +461,20 @@ def test_delete_page_requeues_remaining_pages_and_removes_pdf(client, document, 
     assert len(jobs) == 1
     assert jobs[0].status == "pending"
     assert jobs[0].pages_total == 1
+    assert jobs[0].engine == "gemini"  # Legacy pages have no saved positions.
+
+
+def test_delete_page_with_saved_ocr_lines_queues_pdf_only(client, document, fake_image, db_session):
+    first_id = _upload(client, document, fake_image, position=1)
+    second_id = _upload(client, document, fake_image, position=2)
+    db_session.get(DocumentImage, second_id).ocr_lines = []
+    document.ocr_pdf_key = f"ocr/{document.id}/searchable-old.pdf"
+    db_session.commit()
+
+    assert client.delete(f"/api/documents/{document.id}/images/{first_id}").status_code == 204
+    job = db_session.query(OcrJob).filter_by(document_id=document.id).one()
+    assert job.engine == "pdf_rebuild"
+    assert job.pages_total == 1
 
 
 def test_delete_during_assembly_does_not_start_ocr(client, document, fake_image, db_session):
@@ -524,6 +575,18 @@ def test_patch_position_nulls_ocr_pdf_key(client, document, fake_image, db_sessi
     jobs = db_session.query(OcrJob).filter_by(document_id=document.id).all()
     assert len(jobs) == 1
     assert jobs[0].status == "pending"
+    assert jobs[0].engine == "gemini"  # Pages OCR'd before the migration still run normally.
+
+
+def test_patch_position_with_saved_lines_queues_pdf_only(client, document, fake_image, db_session):
+    image_id = _upload(client, document, fake_image, position=1)
+    db_session.get(DocumentImage, image_id).ocr_lines = []
+    document.ocr_pdf_key = f"ocr/{document.id}/searchable-old.pdf"
+    db_session.commit()
+
+    assert client.patch(f"/api/documents/{document.id}/images/{image_id}", json={"position": 2}).status_code == 200
+    job = db_session.query(OcrJob).filter_by(document_id=document.id).one()
+    assert job.engine == "pdf_rebuild"
 
 
 def test_patch_same_position_does_not_cancel_ocr(client, document, fake_image, db_session):

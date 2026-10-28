@@ -1,7 +1,7 @@
 import styles from './EditFileLink.module.css'
 
-export default function EditFileLink({ id, reference, className = '' }) {
+export default function EditFileLink({ id, reference, className = '', variant = 'default' }) {
   // The existing AuthGate admits only backend-approved archive users.
-  return <a className={`${styles.link} ${className}`} href={`#${new URLSearchParams({ view: 'edit', id })}`}
-    aria-label={`Edit file ${reference}`}>Edit file <span aria-hidden="true">→</span></a>
+  return <a className={`${styles.link} ${variant === 'detail' ? styles.detailLink : ''} ${className}`} href={`#${new URLSearchParams({ view: 'edit', id })}`}
+    aria-label={`Edit file ${reference}`}>{variant === 'detail' ? <>Edit<br />file</> : 'Edit file'}</a>
 }

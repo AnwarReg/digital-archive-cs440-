@@ -5,7 +5,7 @@ React (Vite) frontend, FastAPI backend, PostgreSQL database.
 For the consolidated architecture, API, storage, OCR, and deployment plan, see [the master design](docs/master-design.md). It distinguishes running code from provisional design decisions.
 
 ```
-frontend/            React app (Vite)               http://localhost:5173
+frontend/            React app (Vite)               http://localhost:5173  (editor area: /admin/)
 backend/             FastAPI                        http://localhost:5001  (API docs: /docs)
   app/main.py        app entry point, mounts routers under /api
   app/routers/       API endpoints, one file per resource (documents.py, health.py)
@@ -14,7 +14,8 @@ backend/             FastAPI                        http://localhost:5001  (API 
   app/db.py          database engine, session, and get_db dependency
   app/config.py      settings loaded from backend/.env
   alembic/           database migrations
-docker-compose.yml   local Postgres (dev only, dummy data)
+worker/              OCR job worker (optional locally, see "OCR worker" below)
+docker-compose.yml   local Postgres and OCR worker (dev only, dummy data)
 ```
 
 In development, Vite forwards every `/api/*` request to the backend, so frontend code calls `fetch('/api/...')` with no hostname and no CORS setup.
@@ -36,13 +37,14 @@ DigitalArchive/
 │       ├── schemas/          Pydantic request/response shapes (the JSON contract)
 │       ├── routers/          HTTP surface only — one file per resource group
 │       └── services/         All business logic and database access
-├── worker/                   OCR pipeline and PostgreSQL job worker (deployment pending)
-│   ├── Dockerfile            scaffold; not functional until W1 is implemented
+├── worker/                   OCR pipeline and PostgreSQL job worker
+│   ├── Dockerfile
 │   ├── requirements.txt
 │   └── app/
-│       └── worker.py         stub only
+│       ├── worker.py         claims pending OCR jobs, saves page text, builds the searchable PDF
+│       └── pipeline/         Kraken line segmentation + Gemini transcription
 ├── frontend/                 React 19 + Vite
-└── docker-compose.yml        db only (worker service added when W1 is complete)
+└── docker-compose.yml        db, plus the worker under the "ocr" profile
 ```
 
 ### Request flow (backend)
@@ -62,7 +64,7 @@ HTTP request
 
 **Models** are ORM definitions only — no methods, no logic.
 
-The **worker** is a separate service. When implemented, it will have its own database connection and its own model definitions for the tables it touches. It does not import anything from the backend package.
+The **worker** is a separate service with its own database connection and its own SQL for the tables it touches. It does not import anything from the backend package.
 
 ## Prerequisites
 
@@ -115,6 +117,26 @@ uvicorn app.main:app --reload --port 5001
 ```
 
 Run backend tests with `pytest` (from `backend/`, database running). Tests use a separate `archive_test` database that is created automatically, and every test is rolled back afterwards, so tests never touch your dev data. Use the `client` fixture for API tests and `db_session` for direct database access (see `tests/conftest.py`). Stop the database with `docker compose down`. Your data is kept in a Docker volume; `docker compose down -v` deletes it.
+
+## OCR worker (optional)
+
+Without the worker, uploaded documents stay at OCR "pending". Run it when you work on OCR features:
+
+```bash
+cp worker/.env.example worker/.env      # then set OPENROUTER_KEY (never commit it)
+docker compose --profile ocr up -d --build --wait
+docker compose logs -f worker           # watch jobs being claimed and finished
+```
+
+The first build takes several minutes (it installs CPU-only PyTorch for Kraken). The worker reads and writes the same media folder as the backend: `/tmp/digital-archive-media` by default. If you changed `STORAGE_PATH` in `backend/.env`, start it with `LOCAL_MEDIA_PATH=<that folder>` too.
+
+Test with synthetic pages only (SRS DC-2): each OCR run sends page images to OpenRouter and costs money. Upload a document with a few pages, and its job should go from pending to done, with text on each page and a searchable PDF to download. To check jobs directly:
+
+```bash
+docker compose exec db psql -U archive -c "SELECT id, document_id, status, pages_done, pages_total, attempts, error FROM ocr_jobs ORDER BY id DESC LIMIT 5;"
+```
+
+Without a key the worker exits at startup ("OpenRouter key are required" in its logs). Stop the worker with `docker compose --profile ocr stop worker`; `docker compose down` stops everything.
 
 ## Data model
 

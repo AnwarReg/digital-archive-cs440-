@@ -1,4 +1,4 @@
-# Local development database only. Use dummy data here (SRS DC-2); real archive data never goes in it.
+# Local development only. Use dummy data here (SRS DC-2); real archive data never goes in it.
 services:
   db:
     image: postgres:17
@@ -17,6 +17,26 @@ services:
       interval: 2s
       timeout: 5s
       retries: 15
+
+  # OCR worker. Optional, so `docker compose up` still starts only the database;
+  # start it with `docker compose --profile ocr up -d --build`.
+  worker:
+    build: ./worker
+    profiles: ["ocr"]
+    environment:
+      # Inside Compose the database is "db" on 5432, not localhost:5433.
+      DATABASE_URL: postgresql+psycopg://archive:archive@db:5432/archive
+      ARCHIVE_MEDIA_ROOT: /archive-media
+    env_file:
+      # OPENROUTER_KEY lives here; git ignores it (copy worker/.env.example).
+      - path: worker/.env
+        required: false
+    volumes:
+      # Must be the same folder as STORAGE_PATH in backend/.env.
+      - ${LOCAL_MEDIA_PATH:-/tmp/digital-archive-media}:/archive-media
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   pgdata:

@@ -1,10 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useArchive } from './hooks/useArchive'
 import ScanViewer from './components/ScanViewer'
 import ProtectedImage from './components/ProtectedImage'
-import UploadPages from './components/UploadPages'
-import EditFiles from './components/EditFiles'
-import EditFileLink from './components/EditFileLink'
+import SiteNav from './components/SiteNav'
 import HomeShowcase from './components/HomeShowcase'
 import FilterCombobox from './components/FilterCombobox'
 import DocumentCardPreview from './components/DocumentCardPreview'
@@ -12,7 +10,7 @@ import LocationPage, { LocationsList } from './components/LocationPage'
 import { locationsApi } from './services/locationsApi'
 import { locationFilterOptions } from './services/browseFilters'
 import { documentsApi } from './services/documentsApi'
-import { firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './services/documentPages'
+import { exactSearchPhrase, findQuotedPhraseMatch, firstMatchingPage, orderPages, pageImageUrl, pageLabel, pageSubtitle } from './services/documentPages'
 import styles from './App.module.css'
 import browseStyles from './components/BrowsePage.module.css'
 import cardStyles from './components/DocumentCard.module.css'
@@ -60,7 +58,6 @@ function DocumentCard({ document, places, query = '', destination, heading = 'h3
         <span className={galleryStyles.explore} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></span>
       </div>
     </a>
-    <div className={cardStyles.editAction}><EditFileLink id={document.id} reference={document.reference} /></div>
   </article>
   return <article className={cardStyles.card}>
     <a className={cardStyles.link} href={destination || href({ view: 'document', id: document.id })} aria-label={`Read document ${document.reference}`}>
@@ -82,16 +79,19 @@ function DocumentCard({ document, places, query = '', destination, heading = 'h3
         {showRecognition && <span className={cardStyles.recognition} data-status={document.ocr_status || 'none'}>{recognitionLabels[document.ocr_status] || 'Text not processed'}</span>}
       </div>
     </a>
-    <div className={cardStyles.editAction}><EditFileLink id={document.id} reference={document.reference} /></div>
   </article>
 }
 function readRoute() { return Object.fromEntries(new URLSearchParams(window.location.hash.slice(1))) }
 function href(params) { return `#${new URLSearchParams(Object.entries(params).filter(([, value]) => value !== '' && value != null))}` }
 function Highlight({ text, query }) {
   if (!query?.trim()) return text
-  const term = query.trim(); const index = text.toLowerCase().indexOf(term.toLowerCase())
+  const quoted = exactSearchPhrase(query)
+  const term = quoted || query.trim()
+  const match = quoted ? findQuotedPhraseMatch(text, quoted) : null
+  const index = quoted ? (match?.index ?? -1) : text.toLowerCase().indexOf(term.toLowerCase())
   if (index < 0) return text
-  return <>{text.slice(0, index)}<mark>{text.slice(index, index + term.length)}</mark><Highlight text={text.slice(index + term.length)} query={term} /></>
+  const length = match ? match.length : term.length
+  return <>{text.slice(0, index)}<mark>{text.slice(index, index + length)}</mark><Highlight text={text.slice(index + length)} query={query} /></>
 }
 function Search({ route, large = false }) {
   return <form className={`${styles.search} ${large ? styles.largeSearch : ''}`} onSubmit={event => { event.preventDefault(); window.location.hash = href({ view: 'browse', q: new FormData(event.currentTarget).get('q').trim() }) }}>
@@ -214,6 +214,7 @@ function Browse({ route }) {
               {route.q && <option value="relevance">Best match</option>}
               <option value="reference">Archive reference</option>
               <option value="year_from">Year: oldest first</option>
+              <option value="year_newest">Year: newest first</option>
               <option value="created_at">Recently added</option>
             </select></label>
           </div>
@@ -245,17 +246,19 @@ const PinIcon = () => <svg className={styles.pin} viewBox="0 0 12 16" aria-hidde
 // the locations list; the map in the card is a placeholder until the Map view exists.
 function PlacesOfFile({ locations }) {
   const [details, setDetails] = useState({})
+  const [detailsError, setDetailsError] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
     locationsApi.list({ signal: controller.signal })
       .then(all => setDetails(Object.fromEntries(all.map(location => [location.id, location]))))
-      .catch(() => {})
+      .catch(error => { if (error.name !== 'AbortError') setDetailsError(true) })
     return () => controller.abort()
   }, [])
   return <section className={styles.places} aria-labelledby="places-heading">
     <h3 id="places-heading" className={styles.cardLabel}>Places of this file</h3>
     <ul>{locations.map(location => {
       const place = details[location.id]
+      const hasCoordinates = place?.latitude != null && place?.longitude != null
       const meta = [place?.kind, place?.region, place?.modern_name && `today ${place.modern_name}`].filter(Boolean).join(' · ')
       return <li key={location.id} className={styles.place}>
         <a className={styles.placeChip} href={href({ view: 'location', id: location.id })} aria-describedby={`place-card-${location.id}`}>
@@ -264,8 +267,17 @@ function PlacesOfFile({ locations }) {
         <div className={styles.placeCard} id={`place-card-${location.id}`} role="tooltip">
           <strong>{location.name}</strong>
           {meta && <span>{meta}</span>}
-          <div className={styles.placeMap} aria-hidden="true"><PinIcon /><small>Map preview arrives with the Map view</small></div>
-          <a href={href({ view: 'location', id: location.id })} tabIndex={-1}>Open location →</a>
+<div className={`${styles.placeMap} ${hasCoordinates ? '' : styles.placeMapUnavailable}`}>
+  {hasCoordinates
+    ? <PinIcon />
+    : <small>{place
+      ? 'Not on the map yet · Coordinates have not been added'
+      : detailsError
+        ? 'Place details could not be loaded'
+        : 'Loading place details…'}</small>}
+  {hasCoordinates && <small>Map preview arrives with the Map view</small>}
+</div>
+<a href={href({ view: 'location', id: location.id })} tabIndex={-1}>Open location →</a>
         </div>
       </li>
     })}</ul>
@@ -340,15 +352,16 @@ function Document({ route }) {
         {selected && <p className={styles.detailSubtitle}>{pageSubtitle(selected, record.reference)}</p>}
       </div>
       <div className={styles.detailActions}>
-        <EditFileLink id={record.id} reference={record.reference} />
-        <a className={styles.outlineButton} href={backHref}>← Back to results</a>
-        <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading || !pdfReady}>
-          {pdfLoading ? 'Preparing PDF…' : '↓ Download searchable PDF'}
-        </button>
-        {!pdfReady && <p role="status">{pdfJobRequest.loading ? 'Checking PDF availability…' : pdfJobRequest.error ? 'PDF availability could not be checked.' : 'Searchable PDF not ready yet.'}
-          {!pdfJobRequest.loading && <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
-        </p>}
-        {pdfError && <p role="alert">{pdfError}</p>}
+        <a className={`${styles.outlineButton} ${styles.compactOutlineButton}`} href={backHref}><span aria-hidden="true">← </span><span>Back to<br />results</span></a>
+        <div className={styles.pdfDownloadGroup}>
+          <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading || !pdfReady}>
+            {pdfLoading ? 'Preparing PDF…' : '↓ Download searchable PDF'}
+          </button>
+          {!pdfReady && <p className={styles.pdfStatus} role="status">{pdfJobRequest.loading ? 'Checking PDF availability…' : pdfJobRequest.error ? 'PDF availability could not be checked.' : 'Searchable PDF not ready yet.'}
+            {!pdfJobRequest.loading && <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
+          </p>}
+          {pdfError && <p className={styles.pdfStatus} role="alert">{pdfError}</p>}
+        </div>
       </div>
     </header>
 
@@ -398,38 +411,8 @@ function Document({ route }) {
     </section>}
   </div>
 }
-const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archive'], ['locations', 'Places'], ['map', 'Map'], ['upload', 'Add documents']]
-// One rule that travels between tabs, rather than a separate rule per tab.
-function Nav({ view }) {
-  const ref = useRef(null)
-  // The rule follows the pointer, and returns to the current tab when it leaves.
-  const place = useCallback(target => {
-    const nav = ref.current
-    if (!nav) return
-    const item = target || nav.querySelector('[aria-current]')
-    if (!item) return nav.style.setProperty('--ind-opacity', '0')
-    const { paddingLeft, paddingRight } = getComputedStyle(item)
-    nav.style.setProperty('--ind-left', `${item.offsetLeft + parseFloat(paddingLeft)}px`)
-    nav.style.setProperty('--ind-width', `${item.offsetWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)}px`)
-    nav.style.setProperty('--ind-opacity', '1')
-  }, [])
-  useLayoutEffect(() => {
-    const reset = () => place()
-    reset()
-    // Webfonts land after first paint and change label widths.
-    document.fonts?.ready.then(reset).catch(() => {})
-    window.addEventListener('resize', reset)
-    return () => window.removeEventListener('resize', reset)
-  }, [view, place])
-  return <nav ref={ref} className={styles.nav} aria-label="Main navigation" onMouseLeave={() => place()}>
-    {NAV_ITEMS.map(([key, label]) => <a key={key} href={href({ view: key })}
-      onMouseEnter={event => place(event.currentTarget)}
-      onFocus={event => place(event.currentTarget)}
-      onBlur={() => place()}
-      aria-current={key === view ? 'page' : undefined}>{label}</a>)}
-    <span className={styles.navIndicator} aria-hidden="true" />
-  </nav>
-}
+// The public reader has no editor tabs; editing lives in the separate /admin/ area (#87).
+const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archive'], ['locations', 'Places'], ['map', 'Map']]
 export default function App() {
   const [route, setRoute] = useState(readRoute)
   const shown = useRef(route)
@@ -444,7 +427,7 @@ export default function App() {
     window.addEventListener('hashchange', handle)
     return () => window.removeEventListener('hashchange', handle)
   }, [])
-  useEffect(() => { document.title = `${route.view === 'document' ? 'Document viewer · ' : route.view === 'browse' ? 'Browse archive · ' : route.view === 'location' || route.view === 'locations' ? 'Places · ' : route.view === 'map' ? 'Map · ' : route.view === 'upload' ? 'Add documents · ' : route.view === 'edit' ? 'Edit files · ' : ''}Trans-Atlantic Slave Trade | A Digital Archive` }, [route.view])
+  useEffect(() => { document.title = `${route.view === 'document' ? 'Document viewer · ' : route.view === 'browse' ? 'Browse archive · ' : route.view === 'location' || route.view === 'locations' ? 'Places · ' : route.view === 'map' ? 'Map · ' : ''}Trans-Atlantic Slave Trade | A Digital Archive` }, [route.view])
   const view = route.view || 'home'
-  return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><header className={styles.header}><a className={styles.brand} href={href({ view: 'home' })}><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>A Digital Archive</small></span></a><span className={styles.headerNote}>A collection for research<br />and historical inquiry</span></header><Nav view={view === 'location' ? 'locations' : view} /><main id="main-content" tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} /> : view === 'locations' ? <LocationsList /> : view === 'map' ? <Suspense fallback={<p className={styles.notice} role="status">Opening the map…</p>}><MapPage route={route} /></Suspense> : view === 'upload' ? <UploadPages route={route} key={route.id} /> : view === 'edit' ? <EditFiles route={route} key={route.id || 'list'} /> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><footer className={styles.footer}><strong>Trans-Atlantic Slave Trade</strong><p>CS 440 · Professor Traut & project team</p></footer></>
+  return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><header className={styles.header}><a className={styles.brand} href={href({ view: 'home' })}><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>A Digital Archive</small></span></a><span className={styles.headerNote}>A collection for research<br />and historical inquiry</span></header><SiteNav items={NAV_ITEMS} view={view === 'location' ? 'locations' : view} /><main id="main-content" tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} /> : view === 'locations' ? <LocationsList /> : view === 'map' ? <Suspense fallback={<p className={styles.notice} role="status">Opening the map…</p>}><MapPage route={route} /></Suspense> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><footer className={styles.footer}><strong>Trans-Atlantic Slave Trade</strong><p>CS 440 · Professor Traut & project team</p></footer></>
 }

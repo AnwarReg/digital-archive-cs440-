@@ -63,14 +63,16 @@ def decode_photo(stream: BinaryIO, content_type: str | None) -> Image.Image:
     raw = stream.read(MAX_UPLOAD_BYTES + 1)
     if len(raw) > MAX_UPLOAD_BYTES:
         raise MediaError(413, "Image exceeds the 20 MiB upload limit")
-    expected = {"image/jpeg": "JPEG", "image/png": "PNG"}.get(content_type)
+    # Many cameras save JPEGs as MPO (a JPEG with embedded previews); Pillow names it
+    # separately, but it is still a JPEG and is re-saved as plain JPEG below.
+    expected = {"image/jpeg": {"JPEG", "MPO"}, "image/png": {"PNG"}}.get(content_type)
     if expected is None:
         raise MediaError(415, "Only JPEG and PNG photographs are supported")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(BytesIO(raw)) as source:
-                if source.format != expected:
+                if source.format not in expected:
                     raise MediaError(415, "Image content does not match its MIME type")
                 if source.width * source.height > MAX_PIXELS or max(source.size) > MAX_DIMENSION:
                     raise MediaError(413, "Image exceeds 40 million pixels or 12000 pixels per side")

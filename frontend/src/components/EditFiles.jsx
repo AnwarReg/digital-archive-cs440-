@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useArchive } from '../hooks/useArchive'
+import { navigateWithoutWarning } from '../hooks/useLeaveWarning'
 import { documentsApi } from '../services/documentsApi'
 import { parseLines } from '../services/documentForm'
 import { orderPages, pageLabel } from '../services/documentPages'
@@ -54,7 +55,7 @@ export default function EditFiles({ route }) {
   async function removeDocument() {
     if (!window.confirm(`Delete the entire document “${record.reference}”? This cannot be undone.`)) return
     setBusy(true)
-    try { await documentsApi.delete(id); window.location.hash = '#view=edit' }
+    try { await documentsApi.delete(id); navigateWithoutWarning('#view=edit') }
     catch (error) { setNotice({ kind: 'error', text: error.message }); setBusy(false) }
   }
 

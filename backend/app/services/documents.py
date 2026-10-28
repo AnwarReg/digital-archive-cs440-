@@ -167,7 +167,8 @@ def list_documents(db: Session, params: DocumentSearchParams):
     tsquery = None
     metadata_vector = None
     if params.q and params.q.strip():
-        tsquery = func.plainto_tsquery("simple", params.q.strip())
+        # Preserve quoted phrases while letting PostgreSQL safely parse punctuation.
+        tsquery = func.websearch_to_tsquery("simple", params.q.strip())
         metadata_vector = func.to_tsvector("simple", _metadata_text())
         matches_metadata = metadata_vector.op("@@")(tsquery)
         matches_ocr = (
@@ -198,6 +199,13 @@ def list_documents(db: Session, params: DocumentSearchParams):
         )
     elif params.sort == "year_from":
         query = query.order_by(Document.year_from.asc().nulls_last(), Document.id.asc())
+    elif params.sort == "year_newest":
+        # A date range's latest known year determines its place; fully undated
+        # documents remain at the end, with a stable tie-break for pagination.
+        query = query.order_by(
+            func.coalesce(Document.year_to, Document.year_from).desc().nulls_last(),
+            Document.id.asc(),
+        )
     elif params.sort == "created_at":
         query = query.order_by(Document.created_at.desc(), Document.id.desc())
     else:
