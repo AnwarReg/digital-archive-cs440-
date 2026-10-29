@@ -163,7 +163,8 @@ def _validate_ocr_output(
         )
 
     # 4. Too many missing lines (model transcribed fewer than half of detected lines).
-    if n >= 4 and len(numbered_pairs) < n // 2:
+    print(f'  [Gemini] transcribed {len(numbered_pairs)} of {n} detected line(s)')
+    if n >= 4 and len(numbered_pairs) < (n + 1) // 2:
         raise ValueError(
             f'Too few lines transcribed: got {len(numbered_pairs)} of {n} detected lines'
         )

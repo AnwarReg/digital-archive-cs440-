@@ -146,6 +146,19 @@ def test_validate_rejects_too_few_lines(tmp_path, monkeypatch):
         engine.recognize(image)
 
 
+def test_validate_rejects_too_few_lines_odd_count(tmp_path, monkeypatch):
+    # Regression for floor-division bug: 5 detected lines, 2 transcribed.
+    # Ceiling of 5/2 = 3, so 2 < 3 must fail (old n//2 = 2 incorrectly passed).
+    image = _make_image(tmp_path, width=400, height=300)
+    boxes = [(10, i * 40, 380, i * 40 + 30) for i in range(5)]
+    monkeypatch.setattr(engines, '_segment_image', lambda _: boxes)
+    monkeypatch.setattr(engines.settings, 'OCR_SAVE_DEBUG_IMAGES', False)
+    engine = GeminiEngine('key')
+    monkeypatch.setattr(engine, '_transcribe', lambda _: [(0, 'Line one'), (1, 'Line two')])
+    with pytest.raises(ValueError, match='Too few lines'):
+        engine.recognize(image)
+
+
 def test_validate_rejects_bbox_outside_image(tmp_path, monkeypatch):
     # Image is 200×100 but the detected line bbox has x1=9999
     image = _make_image(tmp_path, width=200, height=100)
