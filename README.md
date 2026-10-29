@@ -290,7 +290,7 @@ Stub routes return HTTP **501** `{"detail":"This archive endpoint is not impleme
 
 **Locations**
 - `POST /api/locations` — implemented: create a location; `latitude`/`longitude` must be a pair or both omitted
-- `GET /api/locations` — implemented authenticated location list with original and modern names and their IDs; `has_coordinates=true` filters to map-ready records
+- `GET /api/locations` — implemented authenticated location list with original and modern names and their IDs; `has_coordinates=true` filters to map-ready records; optional `document_id` filters to places linked to an active document, and `document_count` reports active linked writings. See [Map explorer](docs/map-view.md)
 - `GET /api/locations/{id}` — full detail with nested `images[]` and linked `documents[]`
 - `PATCH /api/locations/{id}` — implemented: partial metadata update; coordinates must be sent together (both null clears them); returns updated location detail
 - `DELETE /api/locations/{id}` — implemented: soft-delete; preserves `document_locations` rows, photos, and stored files

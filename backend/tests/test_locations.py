@@ -269,3 +269,29 @@ def test_soft_delete_hides_location_and_preserves_links_photos_and_files(client,
 def test_location_writes_missing_or_invalid_id(client, method, location_id, expected):
     kwargs = {"json": {"name": "Test"}} if method == "patch" else {}
     assert client.request(method, f"/api/locations/{location_id}", **kwargs).status_code == expected
+
+
+def test_map_counts_and_document_filter_exclude_deleted_records(client, db_session):
+    from app.models import Document, DocumentLocation
+    coast = Location(name="Coast", latitude=0, longitude=0)
+    inland = Location(name="Inland")
+    empty = Location(name="Unlinked", latitude=1, longitude=2)
+    deleted = Location(name="Removed", latitude=2, longitude=3, deleted_at=datetime.now(timezone.utc))
+    first, second = Document(reference="MAP/1"), Document(reference="MAP/2")
+    removed_doc = Document(reference="MAP/deleted", deleted_at=datetime.now(timezone.utc))
+    db_session.add_all([coast, inland, empty, deleted, first, second, removed_doc])
+    db_session.flush()
+    db_session.add_all([DocumentLocation(location_id=place.id, document_id=document.id)
+                       for place, document in [(coast, first), (coast, second), (coast, removed_doc),
+                                                (inland, first), (deleted, first)]])
+    db_session.commit()
+    rows = client.get('/api/locations', params={'has_coordinates': True}).json()
+    assert [(row['name'], row['document_count']) for row in rows] == [('Coast', 2), ('Unlinked', 0)]
+    filtered = client.get('/api/locations', params={'has_coordinates': True, 'document_id': first.id}).json()
+    assert [(row['id'], row['document_count']) for row in filtered] == [(coast.id, 2)]
+    assert len(client.get('/api/locations', params={'document_id': first.id}).json()) == 2
+    assert client.get('/api/locations', params={'document_id': removed_doc.id}).json() == []
+    assert client.get('/api/locations', params={'document_id': 2147483647}).json() == []
+    assert client.get(f'/api/locations/{coast.id}').json()['document_count'] == 2
+    for invalid in [0, -1, 'invalid']:
+        assert client.get('/api/locations', params={'document_id': invalid}).status_code == 422

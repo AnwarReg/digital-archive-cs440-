@@ -119,6 +119,10 @@
     {
       "decision": "Replace the homepage card collection with a native sticky scroll-driven showcase of one real writing or place at a time, interleaving genuine document/location links. Keep search and collection links in the sticky toolbar, offer Previous/Next and chapter controls, prefetch adjacent images, and use manual navigation with reduced motion or short viewports.",
       "source": "Explicit user vision and retrieved 21st.dev Scroll Gallery reference (30118)"
+    },
+    {
+      "decision": "Map explorer uses an inset Leaflet map with burgundy markers, synchronized searchable Places sidebar, on-demand place previews, searchable paginated document filtering, and stacked mobile layout. Preserve existing location details and add View on map navigation. Use real API coordinates, counts and protected thumbnails.",
+      "source": "User-supplied map mockups, approved implementation plan, and 21st Interactive Map / Proximity Sidebar search references."
     }
   ],
   "evidence": [
