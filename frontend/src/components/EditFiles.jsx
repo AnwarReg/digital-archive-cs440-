@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useArchive } from '../hooks/useArchive'
 import { documentsApi } from '../services/documentsApi'
 import { parseLines } from '../services/documentForm'
-import { orderPages, pageLabel } from '../services/documentPages'
+import { orderPages } from '../services/documentPages'
+import { ocrStatusLabel } from '../services/ocrStatus'
 import ProtectedImage from './ProtectedImage'
 import DocumentPlaces from './DocumentPlaces'
 import styles from './EditFiles.module.css'
@@ -14,42 +15,133 @@ export default function EditFiles({ route }) {
   const [search, setSearch] = useState(route.q || '')
   const [pageNumber, setPageNumber] = useState(1)
   const [refresh, setRefresh] = useState(0)
-  const listing = useArchive('list', { q: search, page: pageNumber, page_size: 20 })
+  const listing = useArchive('list', { q: search, page: pageNumber, page_size: 20 }, refresh)
   const id = /^[1-9]\d*$/.test(route.id ?? '') ? route.id : null
-  const recordRequest = useArchive('get', id)
-  const pagesRequest = useArchive('images', id)
+  const recordRequest = useArchive('get', id, refresh)
+  const pagesRequest = useArchive('images', id, refresh)
+  const jobRequest = useArchive('ocrJob', id, refresh)
   const record = recordRequest.data
-  const [form, setForm] = useState(emptyForm)
+  const [formDraft, setFormDraft] = useState(null)
+  const form = formDraft && formDraft.documentId === record?.id
+    ? formDraft.values
+    : record
+      ? { reference: record.reference, authors: record.authors.join('\n'), subjects: record.subjects.join('\n'), year_from: record.year_from ?? '', year_to: record.year_to ?? '' }
+      : emptyForm
   const [notice, setNotice] = useState(null)
+  const [pageNotice, setPageNotice] = useState(null)
   const [busy, setBusy] = useState(false)
   const [pageLabels, setPageLabels] = useState({})
+  const [labelStatuses, setLabelStatuses] = useState({})
+  const labelSavePromises = useRef(new Map())
+  const savedPageLabels = useRef(new Map())
+  const [pageOrder, setPageOrder] = useState(null)
+  const pages = pagesRequest.data ? orderPages(pagesRequest.data) : []
+  const orderKey = pages.map(image => `${image.id}:${image.position}`).join('|')
+  const orderedPages = pageOrder?.key === orderKey
+    ? pageOrder.ids.map(imageId => pages.find(image => image.id === imageId)).filter(Boolean)
+    : pages
+  const savedOrder = pages.map(image => image.id)
+  const orderChanged = orderedPages.length === pages.length && orderedPages.some((image, index) => image.id !== savedOrder[index])
+  const ocrActive = ['pending', 'processing'].includes(jobRequest.data?.status)
+  const savedLabelFor = image => savedPageLabels.current.has(image.id)
+    ? savedPageLabels.current.get(image.id)
+    : image.page_label ?? null
+  const hasUnsavedLabels = Object.values(labelStatuses).some(status => status === 'Saving…' || status === 'Save failed' || status.startsWith('Unsaved'))
+  const labelSavePending = Object.values(labelStatuses).some(status => status === 'Saving…' || status === 'Save failed' || status.startsWith('Unsaved'))
+  const displayPageLabel = image => pageLabels[image.id]?.trim() || image.page_label || String(orderedPages.indexOf(image) + 1)
 
   useEffect(() => {
-    if (!record) return
-    setForm({ reference: record.reference, authors: record.authors.join('\n'), subjects: record.subjects.join('\n'), year_from: record.year_from ?? '', year_to: record.year_to ?? '' })
-  }, [record])
-  useEffect(() => { if (refresh) { recordRequest.retry(); pagesRequest.retry(); listing.retry() } }, [refresh])
+    for (const image of pagesRequest.data ?? []) savedPageLabels.current.set(image.id, image.page_label ?? null)
+  }, [pagesRequest.data])
+  useEffect(() => {
+    if (!id || !['pending', 'processing'].includes(jobRequest.data?.status)) return undefined
+    const timer = window.setInterval(jobRequest.retry, 3000)
+    return () => window.clearInterval(timer)
+  }, [id, jobRequest.data?.status, jobRequest.retry])
 
   async function save(event) {
     event.preventDefault(); setBusy(true); setNotice(null)
     try {
       await documentsApi.update(id, { reference: form.reference, authors: parseLines(form.authors), subjects: parseLines(form.subjects), year_from: form.year_from === '' ? null : Number(form.year_from), year_to: form.year_to === '' ? null : Number(form.year_to) })
-      setNotice({ kind: 'success', text: 'Metadata saved.' }); setRefresh(refresh + 1)
+      setFormDraft(null); setNotice({ kind: 'success', text: 'Metadata saved.' }); setRefresh(value => value + 1)
     } catch (error) { setNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
+  }
+  function updateForm(patch) {
+    if (!record) return
+    setFormDraft({ documentId: record.id, values: { ...form, ...patch } })
   }
   async function removePage(image) {
-    if (!window.confirm(`Delete page ${pageLabel(image)} from “${record.reference}”? This cannot be undone.`)) return
-    setBusy(true); setNotice(null)
-    try { await documentsApi.deleteImage(id, image.id); setNotice({ kind: 'success', text: 'Page deleted.' }); setRefresh(refresh + 1) }
-    catch (error) { setNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
+    if (labelSavePending || ocrActive) return
+    if (!window.confirm(`Delete page ${displayPageLabel(image)} from “${record.reference}”? This cannot be undone. This can queue OCR/PDF processing, rebuild the searchable PDF, and rerun OCR if saved text cannot be reused.`)) return
+    setBusy(true); setPageNotice(null)
+    try { await documentsApi.deleteImage(id, image.id); setPageNotice({ kind: 'success', text: 'Page deleted.' }); setRefresh(value => value + 1) }
+    catch (error) { setPageNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
   }
-  async function savePageLabel(image) {
-    setBusy(true); setNotice(null)
+  function savePageLabel(image, value) {
+    const normalized = value.trim() || null
+    if (normalized === savedLabelFor(image)) {
+      setLabelStatuses(current => ({ ...current, [image.id]: 'Saved' }))
+      return Promise.resolve(true)
+    }
+    const existing = labelSavePromises.current.get(image.id)
+    if (existing?.value === normalized) return existing.promise
+    setLabelStatuses(current => ({ ...current, [image.id]: 'Saving…' }))
+    const promise = documentsApi.updateImage(id, image.id, { page_label: normalized })
+      .then(() => {
+        savedPageLabels.current.set(image.id, normalized)
+        setLabelStatuses(current => ({ ...current, [image.id]: 'Saved' }))
+        return true
+      })
+      .catch(error => {
+        setLabelStatuses(current => ({ ...current, [image.id]: 'Save failed' }))
+        setPageNotice({ kind: 'error', text: error.message })
+        return false
+      })
+      .finally(() => {
+        if (labelSavePromises.current.get(image.id)?.promise === promise) labelSavePromises.current.delete(image.id)
+      })
+    labelSavePromises.current.set(image.id, { value: normalized, promise })
+    return promise
+  }
+  async function saveAllPageLabels() {
+    const changed = pages.filter(image => {
+      const value = pageLabels[image.id] ?? image.page_label ?? ''
+      return (value.trim() || null) !== savedLabelFor(image)
+    })
+    if (!changed.length) return
+    setPageNotice(null)
+    const saved = await Promise.all(changed.map(image => savePageLabel(image, pageLabels[image.id] ?? image.page_label ?? '')))
+    if (saved.every(Boolean)) {
+      setPageNotice({ kind: 'success', text: 'All page labels saved.' })
+    }
+  }
+  function movePage(imageId, offset) {
+    if (ocrActive) return
+    const current = orderedPages.map(image => image.id)
+    const index = current.indexOf(imageId)
+    const target = index + offset
+    if (index < 0 || target < 0 || target >= current.length) return
+    ;[current[index], current[target]] = [current[target], current[index]]
+    setPageOrder({ key: orderKey, ids: current })
+  }
+  async function savePageOrder() {
+    if (!orderChanged || busy || labelSavePending || ocrActive) return
+    if (!window.confirm('Save this new page order? This can queue OCR/PDF processing, rebuild the searchable PDF, and rerun OCR if saved text cannot be reused.')) return
+    setBusy(true); setPageNotice(null)
     try {
-      const label = pageLabels[image.id] ?? image.page_label ?? ''
-      await documentsApi.updateImage(id, image.id, { page_label: label.trim() || null })
-      setNotice({ kind: 'success', text: `Label saved for ${pageLabel(image)}.` }); setRefresh(refresh + 1)
-    } catch (error) { setNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
+      await documentsApi.reorderImages(id, orderedPages.map(image => image.id))
+      setPageNotice({ kind: 'success', text: 'Page order saved. OCR/PDF processing may be queued.' })
+      setRefresh(value => value + 1)
+    } catch (error) { setPageNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
+  }
+  async function retryOcr() {
+    if (busy) return
+    setBusy(true); setPageNotice(null)
+    try {
+      await documentsApi.completeUpload(id)
+      setPageNotice({ kind: 'success', text: 'OCR retry queued.' })
+      setRefresh(value => value + 1)
+    } catch (error) { setPageNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
   }
   async function removeDocument() {
     if (!window.confirm(`Delete the entire document “${record.reference}”? This cannot be undone.`)) return
@@ -76,15 +168,34 @@ export default function EditFiles({ route }) {
         <div className={styles.editorHeading}><div><p className={styles.sectionKicker}>DOCUMENT RECORD</p><h2>{record.reference}</h2></div><button className={styles.danger} disabled={busy} onClick={removeDocument}><span aria-hidden="true">×</span> Delete document</button></div>
         <form className={styles.form} onSubmit={save}>
           <div className={styles.formIntro}><h3>Metadata</h3><p>Describe this archival file. Put each author and subject on its own line.</p></div>
-          <label>Archive reference<input required value={form.reference} onChange={event => setForm({ ...form, reference: event.target.value })} /></label>
-          <label>Authors <small>One per line, as written in the record (for example “Hutchinson, Thomas”).</small><textarea rows="3" value={form.authors} onChange={event => setForm({ ...form, authors: event.target.value })} /></label>
-          <label>Subjects <small>One per line.</small><textarea rows="3" value={form.subjects} onChange={event => setForm({ ...form, subjects: event.target.value })} /></label>
-          <fieldset><legend>Year range</legend><label>From<input type="number" min="1" max="9999" value={form.year_from} onChange={event => setForm({ ...form, year_from: event.target.value })} /></label><label>To<input type="number" min="1" max="9999" value={form.year_to} onChange={event => setForm({ ...form, year_to: event.target.value })} /></label></fieldset>
+          <label>Archive reference<input required value={form.reference} onChange={event => updateForm({ reference: event.target.value })} /></label>
+          <label>Authors <small>One per line, as written in the record (for example “Hutchinson, Thomas”).</small><textarea rows="3" value={form.authors} onChange={event => updateForm({ authors: event.target.value })} /></label>
+          <label>Subjects <small>One per line.</small><textarea rows="3" value={form.subjects} onChange={event => updateForm({ subjects: event.target.value })} /></label>
+          <fieldset><legend>Year range</legend><label>From<input type="number" min="1" max="9999" value={form.year_from} onChange={event => updateForm({ year_from: event.target.value })} /></label><label>To<input type="number" min="1" max="9999" value={form.year_to} onChange={event => updateForm({ year_to: event.target.value })} /></label></fieldset>
           {notice && <p className={notice.kind === 'error' ? styles.error : styles.success} role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.text}</p>}
           <button className={styles.save} disabled={busy}>Save metadata</button>
         </form>
         <section className={styles.pages} aria-label="Document locations"><div className={styles.sectionHeading}><div><p className={styles.sectionKicker}>DOCUMENT LOCATIONS</p><h2>Places</h2></div></div><DocumentPlaces documentId={id} initial={record.locations ?? []} key={id} hideLabel /></section>
-        <section className={styles.pages}><div className={styles.sectionHeading}><div><p className={styles.sectionKicker}>IMAGE MANAGEMENT</p><h2>Scanned pages</h2></div><span className={styles.count}>{pagesRequest.data?.length ?? '—'} pages</span></div>{!pagesRequest.data ? <p role={pagesRequest.error ? 'alert' : 'status'}>{pagesRequest.error?.message || 'Loading pages…'}</p> : pagesRequest.data.length === 0 ? <p>This document has no scanned pages.</p> : <ul>{orderPages(pagesRequest.data).map(image => <li key={image.id}><div className={styles.pageInfo}><span className={styles.thumbSlot}><ProtectedImage className={styles.pageThumbnail} src={image.thumbnail_url} alt={`Thumbnail of ${pageLabel(image)}`} loading="lazy" /></span><span className={styles.pageNumber}>{pageLabel(image)}</span><label><span className={styles.srOnly}>Page label</span><input placeholder="Page label, e.g. 6–7" value={pageLabels[image.id] ?? image.page_label ?? ''} onChange={event => setPageLabels({ ...pageLabels, [image.id]: event.target.value })} /></label><button disabled={busy} onClick={() => savePageLabel(image)}>Save label</button></div><button disabled={busy} className={styles.danger} onClick={() => removePage(image)}>Delete page</button></li>)}</ul>}</section>
+        <section className={styles.pages}>
+          <div className={styles.sectionHeading}><div><p className={styles.sectionKicker}>IMAGE MANAGEMENT</p><h2>Scanned pages</h2></div><span className={styles.count}>{pagesRequest.data?.length ?? '—'} pages</span></div>
+          <p className={styles.ocrImpact}>Changing page order or deleting a page can queue OCR/PDF processing. It rebuilds the searchable PDF and reruns OCR if saved text cannot be reused. While processing runs, the current searchable PDF is unavailable.</p>
+          <div className={styles.ocrStatus} role={jobRequest.data?.status === 'failed' ? 'alert' : 'status'}>
+            <span>OCR status: {ocrStatusLabel(jobRequest.data, !jobRequest.loading, jobRequest.error)}</span>
+            {ocrActive && <span>You can’t reorder pages while OCR is running. Wait for it to finish before reordering or deleting pages.</span>}
+            {jobRequest.data?.status === 'failed' && <><span>{jobRequest.data.error || 'The OCR job failed.'}</span><button type="button" disabled={busy} onClick={retryOcr}>Retry OCR</button></>}
+            {jobRequest.error && <button type="button" onClick={jobRequest.retry}>Check status again</button>}
+          </div>
+          {!pagesRequest.data ? <p role={pagesRequest.error ? 'alert' : 'status'}>{pagesRequest.error?.message || 'Loading pages…'}</p> : pages.length === 0 ? <p>This document has no scanned pages.</p> : <>
+            <ol className={styles.pageList}>{orderedPages.map((image, index) => <li key={image.id}>
+              <div className={styles.pageInfo}><span className={styles.thumbSlot}><ProtectedImage className={styles.pageThumbnail} src={image.thumbnail_url} alt={`Thumbnail of ${displayPageLabel(image)}`} loading="lazy" /></span><span className={styles.pageNumber}>{displayPageLabel(image)}</span><label><span className={styles.srOnly}>Page label</span><input placeholder="Page label, e.g. 6–7" disabled={labelStatuses[image.id] === 'Saving…'} value={pageLabels[image.id] ?? image.page_label ?? ''} onChange={event => { setPageLabels(current => ({ ...current, [image.id]: event.target.value })); setLabelStatuses(current => ({ ...current, [image.id]: 'Unsaved · saves when you leave this field' })) }} onBlur={event => savePageLabel(image, event.currentTarget.value)} /><span className={styles.labelStatus} aria-live="polite">{labelStatuses[image.id] || 'Auto-saves when you leave this field'}</span></label>
+                <div className={styles.orderControls} aria-label={`Reorder ${displayPageLabel(image)}`}><button type="button" aria-label={`Move ${displayPageLabel(image)} earlier`} disabled={busy || labelSavePending || ocrActive || index === 0} onClick={() => movePage(image.id, -1)}>↑</button><button type="button" aria-label={`Move ${displayPageLabel(image)} later`} disabled={busy || labelSavePending || ocrActive || index === orderedPages.length - 1} onClick={() => movePage(image.id, 1)}>↓</button></div>
+              </div><button type="button" disabled={busy || labelSavePending || ocrActive} className={styles.danger} onClick={() => removePage(image)}>Delete page</button>
+            </li>)}</ol>
+            {hasUnsavedLabels && <button type="button" className={styles.saveLabels} disabled={busy} onClick={saveAllPageLabels}>Save all labels</button>}
+            {orderChanged && <button type="button" className={styles.saveOrder} disabled={busy || labelSavePending || ocrActive} onClick={savePageOrder}>Save page order</button>}
+          </>}
+          {pageNotice && <p className={pageNotice.kind === 'error' ? styles.error : styles.success} role={pageNotice.kind === 'error' ? 'alert' : 'status'}>{pageNotice.text}</p>}
+        </section>
       </>}
     </>}
   </div>

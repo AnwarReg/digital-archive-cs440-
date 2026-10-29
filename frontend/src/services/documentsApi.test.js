@@ -73,6 +73,34 @@ test('document detail rejects a missing id as not found without calling the serv
   } finally { globalThis.fetch = original }
 })
 
+test('saved page order uses one PUT with the complete image ID order', async () => {
+  const original = globalThis.fetch
+  const controller = new AbortController()
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/api/documents/12/images/order')
+    assert.equal(options.method, 'PUT')
+    assert.deepEqual(JSON.parse(options.body), { image_ids: [5, 2, 9] })
+    assert.equal(options.signal, controller.signal)
+    return { ok: true, json: async () => [{ id: 5, position: 1 }, { id: 2, position: 2 }, { id: 9, position: 3 }] }
+  }
+  try {
+    const result = await documentsApi.reorderImages('12', [5, 2, 9], { signal: controller.signal })
+    assert.deepEqual(result.map(page => page.id), [5, 2, 9])
+  } finally { globalThis.fetch = original }
+})
+
+test('OCR retry resubmits the document through complete-upload', async () => {
+  const original = globalThis.fetch
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, '/api/documents/12/complete-upload')
+    assert.equal(options.method, 'POST')
+    return { ok: true, status: 201, json: async () => ({ status: 'pending', pages_total: 3 }) }
+  }
+  try {
+    assert.deepEqual(await documentsApi.completeUpload('12'), { status: 'pending', pages_total: 3 })
+  } finally { globalThis.fetch = original }
+})
+
 test('searchable PDF fetches protected bytes with the current Clerk token', async () => {
   const original = globalThis.fetch
   const pdf = new Blob(['%PDF-1.4'], { type: 'application/pdf' })
@@ -103,6 +131,15 @@ test('the latest OCR job comes from the ocr-jobs route, and none is null', async
     assert.deepEqual(seen, ['/api/ocr-jobs/12', '/api/ocr-jobs/12'])
     globalThis.fetch = async () => ({ ok: false, status: 500 })
     await assert.rejects(documentsApi.ocrJob('12'), error => error.status === 500)
+  } finally { globalThis.fetch = original }
+})
+
+test('the OCR job route is skipped until a document is selected', async () => {
+  const original = globalThis.fetch
+  globalThis.fetch = async () => { throw new Error('fetch must not be called') }
+  try {
+    assert.equal(await documentsApi.ocrJob(null), null)
+    assert.equal(await documentsApi.ocrJob(''), null)
   } finally { globalThis.fetch = original }
 })
 
