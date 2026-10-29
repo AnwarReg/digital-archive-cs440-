@@ -52,13 +52,14 @@ before(async () => {
 })
 after(async () => { globalThis.fetch = originalFetch; await server?.close(); dom?.window.close() })
 
-test('the public site has no editor tabs, and old editor links do not open editor screens', async () => {
+test('the public site links to the protected editor page without opening editor screens itself', async () => {
   for (const hash of ['#view=upload', '#view=edit', '#view=edit&id=3']) {
     await mount(App, hash)
     try {
-      assert.deepEqual(navLabels(), ['Home', 'Browse archive', 'Places', 'Map'])
+      assert.deepEqual(navLabels(), ['Home', 'Browse archive', 'Places', 'Map', 'Editor area'])
       assert.equal(host.querySelector('h1').textContent, 'Page not found', hash)
-      assert.equal(host.querySelector('a[href*="view=upload"], a[href*="view=edit"], a[href^="/admin"]'), null, 'No editor links')
+      assert.equal(host.querySelector('nav a[href="/admin/"]')?.textContent, 'Editor area')
+      assert.equal(host.querySelector('a[href*="view=upload"], a[href*="view=edit"]'), null, 'No editor screens on the reader')
     } finally { await cleanup() }
   }
 })
