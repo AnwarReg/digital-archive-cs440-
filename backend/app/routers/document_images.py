@@ -5,7 +5,7 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.auth import ArchiveUser, require_user
+from app.auth import ArchiveUser, require_editor
 from app.schemas.document_images import DocumentImageOrder, DocumentImageRead, DocumentImageUpdate
 from app.services import document_images
 
@@ -24,6 +24,7 @@ def upload_image(
     file: UploadFile,
     position: Annotated[int, Form()],
     db: DbSession,
+    _editor: Annotated[ArchiveUser, Depends(require_editor)],
     page_label: Annotated[str | None, Form()] = None,
 ):
     return document_images.upload_image(db, document_id, file, position, page_label)
@@ -46,7 +47,7 @@ def get_image_file(
 
 @router.patch("/{document_id}/images/{image_id}", response_model=DocumentImageRead)
 def update_image(document_id: int, image_id: int, body: DocumentImageUpdate, db: DbSession,
-                 user: Annotated[ArchiveUser, Depends(require_user)]):
+                 user: Annotated[ArchiveUser, Depends(require_editor)]):
     return document_images.update_image(db, document_id, image_id, body)
 
 
@@ -60,14 +61,14 @@ def update_image(document_id: int, image_id: int, body: DocumentImageUpdate, db:
     },
 )
 def reorder_images(document_id: int, body: DocumentImageOrder, db: DbSession,
-                   user: Annotated[ArchiveUser, Depends(require_user)]):
+                   _editor: Annotated[ArchiveUser, Depends(require_editor)]):
     """Save the document's complete new page order; returns the pages in that order."""
     return document_images.reorder_images(db, document_id, body)
 
 
 @router.delete("/{document_id}/images/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_image(document_id: int, image_id: int, db: DbSession,
-                 user: Annotated[ArchiveUser, Depends(require_user)]):
+                 user: Annotated[ArchiveUser, Depends(require_editor)]):
     document_images.delete_image(db, document_id, image_id)
 
 

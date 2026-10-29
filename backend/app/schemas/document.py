@@ -70,7 +70,6 @@ class DocumentRead(DocumentBase):
     id: int
     created_at: datetime
     updated_at: datetime
-    updated_by: str | None
     locations: list[DocumentLocationRead] = Field(default_factory=list)
 
 

@@ -16,7 +16,6 @@ def test_create_document(client):
     assert body["reference"] == "MS-1"
     assert body["authors"] == ["Smith"]
     assert body["created_at"] is not None
-    assert body["updated_by"] == "editor@example.test"
     assert "deleted_at" not in body
 
 

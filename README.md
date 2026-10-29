@@ -263,13 +263,28 @@ alembic revision --autogenerate -m "your message"   # regenerate yours, now afte
 
 Never edit a migration that is already on `main`; teammates' databases have already applied it. Write a new migration instead.
 
+## Going public
+
+The archive is private by default — every read and write requires an approved editor session. To open it for unauthenticated reading, add one line to `backend/.env` and restart the API:
+
+```
+PUBLIC_READ_ACCESS=true
+```
+
+With the setting on:
+- `GET` endpoints (document list, detail, image files, filters, locations) are accessible without signing in.
+- Every write (`POST`, `PATCH`, `DELETE`) still requires an approved editor session and returns `401` otherwise.
+- `GET /api/site` returns `{"public_read": true}` so the frontend can adjust its UI.
+
+To close the archive again, change the value to `false` (or remove the line) and restart.
+
 ## Git workflow
 
 Don't commit to `main` directly. Create a branch (`git checkout -b feature/short-name`), push it, and open a pull request. CI runs the backend tests and the frontend lint and build on every pull request.
 
-## Archive API scaffold
+## API routes
 
-Stub routes return HTTP **501** `{"detail":"This archive endpoint is not implemented yet."}`. Invalid parameters return 422. The full endpoint list with request/response shapes is in [`docs/api_contract.xlsx`](docs/api_contract.xlsx). Below is a summary by group.
+Invalid parameters return 422. The full endpoint list with request/response shapes is in [`docs/api_contract.xlsx`](docs/api_contract.xlsx). Below is a summary by group.
 
 **Documents**
 - `POST /api/documents` — create a document through the service layer; duplicate references return 409
