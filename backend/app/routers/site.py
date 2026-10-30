@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 from sqlalchemy.orm import Session
 
 from app.auth import ArchiveUser, require_user
@@ -21,7 +21,7 @@ class SiteOut(BaseModel):
 
 
 class SitePatch(BaseModel):
-    public_read: bool
+    public_read: StrictBool
 
 
 def _get_or_create_config(db: Session) -> SiteConfig:
