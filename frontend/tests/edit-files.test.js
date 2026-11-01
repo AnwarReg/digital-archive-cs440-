@@ -115,3 +115,63 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
     assert.equal(button('Delete page').disabled, true)
   } finally { await cleanup() }
 })
+
+test('OCR polling survives a temporary status failure and observes completion', async () => {
+  const originalSetInterval = dom.window.setInterval
+  const originalClearInterval = dom.window.clearInterval
+  const intervals = new Map()
+  let nextIntervalId = 1
+  dom.window.setInterval = (callback, delay) => {
+    const timerId = nextIntervalId++
+    intervals.set(timerId, { callback, delay })
+    return timerId
+  }
+  dom.window.clearInterval = timerId => intervals.delete(timerId)
+
+  const pages = [{ id: 12, position: 1, page_label: null, thumbnail_url: '/page-1.jpg' }]
+  let jobReads = 0
+  await mount(async url => {
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [] })
+    if (url === '/api/documents/7/images') return response(pages)
+    if (url === '/api/ocr-jobs/7') {
+      jobReads++
+      if (jobReads === 1) return response({ status: 'pending', pages_done: 0, pages_total: 1, error: null })
+      if (jobReads === 2) return response({ detail: 'Temporary server error' }, 503)
+      return response({ status: 'done', pages_done: 1, pages_total: 1, error: null })
+    }
+    if (url === '/api/locations') return response([])
+    if (url === '/api/documents') return response({ items: [], total: 0, page: 1, page_size: 20 })
+    throw new Error(`Unexpected request: ${url}`)
+  })
+
+  try {
+    assert.equal(jobReads, 1)
+    assert.match(host.textContent, /OCR status: Queued/)
+    assert.equal(intervals.size, 1)
+    assert.equal([...intervals.values()][0].delay, 3000)
+
+    const pollOnce = async () => {
+      const timer = [...intervals.values()][0]
+      assert.ok(timer, 'OCR polling timer remains active')
+      await act(async () => {
+        timer.callback()
+        await new Promise(resolve => setTimeout(resolve, 0))
+      })
+      await settle()
+    }
+
+    await pollOnce()
+    assert.equal(jobReads, 2)
+    assert.match(host.textContent, /OCR status: Status unavailable/)
+    assert.equal(intervals.size, 1, 'temporary failure keeps polling active')
+
+    await pollOnce()
+    assert.equal(jobReads, 3)
+    assert.match(host.textContent, /OCR status: Done/)
+    assert.equal(intervals.size, 0, 'polling stops after the job completes')
+  } finally {
+    await cleanup()
+    dom.window.setInterval = originalSetInterval
+    dom.window.clearInterval = originalClearInterval
+  }
+})

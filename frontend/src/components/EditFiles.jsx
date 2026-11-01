@@ -30,6 +30,7 @@ export default function EditFiles({ route }) {
   const [notice, setNotice] = useState(null)
   const [pageNotice, setPageNotice] = useState(null)
   const [busy, setBusy] = useState(false)
+  const ocrJobWasActive = useRef(false)
   const [pageLabels, setPageLabels] = useState({})
   const [labelStatuses, setLabelStatuses] = useState({})
   const labelSavePromises = useRef(new Map())
@@ -42,7 +43,8 @@ export default function EditFiles({ route }) {
     : pages
   const savedOrder = pages.map(image => image.id)
   const orderChanged = orderedPages.length === pages.length && orderedPages.some((image, index) => image.id !== savedOrder[index])
-  const ocrActive = ['pending', 'processing'].includes(jobRequest.data?.status)
+  const currentOcrActive = ['pending', 'processing'].includes(jobRequest.data?.status)
+  const ocrActive = currentOcrActive || ((jobRequest.loading || jobRequest.error) && ocrJobWasActive.current)
   const savedLabelFor = image => savedPageLabels.current.has(image.id)
     ? savedPageLabels.current.get(image.id)
     : image.page_label ?? null
@@ -54,10 +56,13 @@ export default function EditFiles({ route }) {
     for (const image of pagesRequest.data ?? []) savedPageLabels.current.set(image.id, image.page_label ?? null)
   }, [pagesRequest.data])
   useEffect(() => {
-    if (!id || !['pending', 'processing'].includes(jobRequest.data?.status)) return undefined
+    const status = jobRequest.data?.status
+    if (['pending', 'processing'].includes(status)) ocrJobWasActive.current = true
+    else if (!jobRequest.loading && !jobRequest.error) ocrJobWasActive.current = false
+    if (!id || jobRequest.loading || !ocrJobWasActive.current) return undefined
     const timer = window.setInterval(jobRequest.retry, 3000)
     return () => window.clearInterval(timer)
-  }, [id, jobRequest.data?.status, jobRequest.retry])
+  }, [id, jobRequest.loading, jobRequest.data?.status, jobRequest.error, jobRequest.retry])
 
   async function save(event) {
     event.preventDefault(); setBusy(true); setNotice(null)
