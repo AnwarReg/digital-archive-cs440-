@@ -7,8 +7,11 @@ from typing import Annotated
 import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.db import get_db
+from app.models.site_config import SiteConfig
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -74,8 +77,10 @@ require_editor = require_user
 
 def allow_reader(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    db: Annotated[Session, Depends(get_db)],
 ) -> ArchiveUser | None:
     """Pass anonymous requests through when the archive is open; otherwise require sign-in."""
-    if settings.public_read_access:
+    config = db.query(SiteConfig).first()
+    if config and config.public_read:
         return None
     return require_user(credentials)

@@ -14,7 +14,7 @@ app = FastAPI(title="Digital Archive API")
 app.include_router(health.router, prefix="/api")
 app.include_router(site.router, prefix="/api")
 
-# Read routes: anonymous access allowed when PUBLIC_READ_ACCESS=true, auth required otherwise.
+# Read routes: anonymous access allowed when site_config.public_read is true, auth required otherwise.
 app.include_router(documents.router, prefix="/api", dependencies=[Depends(allow_reader)])
 app.include_router(filters.router, prefix="/api", dependencies=[Depends(allow_reader)])
 app.include_router(locations.router, prefix="/api", dependencies=[Depends(allow_reader)])
