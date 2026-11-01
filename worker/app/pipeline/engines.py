@@ -32,6 +32,9 @@ class FakeEngine:
     def recognize(self, image_path: Path) -> list[Line]:  # noqa: ARG002
         return parse_hocr(self._fixture)
 
+    def summarize(self, text: str) -> str:  # noqa: ARG002
+        return 'Fixture document summary.'
+
 
 def _segment_image(image_path: Path) -> list[tuple[int, int, int, int]]:
     """Find line boxes with Kraken's bundled baseline segmenter."""
@@ -162,6 +165,26 @@ class GeminiEngine:
 
     def __init__(self, api_key: str) -> None:
         self._client = OpenAI(api_key=api_key, base_url='https://openrouter.ai/api/v1')
+
+    def summarize(self, text: str) -> str:
+        """Create a cautious, short summary from the document's OCR text."""
+        response = self._client.chat.completions.create(
+            model=GEMINI_MODEL,
+            messages=[{
+                'role': 'user',
+                'content': (
+                    'Write an approximately 200-word summary of this archival document. '
+                    'Use only information supported by the transcription; do not infer '
+                    'missing names, dates, places, or events. Return only the summary.\n\n'
+                    f'Transcription:\n{text}'
+                ),
+            }],
+            max_tokens=500,
+        )
+        content = response.choices[0].message.content
+        if not content or not content.strip():
+            raise RuntimeError('Gemini returned an empty document summary')
+        return content.strip()
 
     def _transcribe(self, annotated_img: Image.Image) -> list[tuple[int, str]]:
         if annotated_img.mode not in ('RGB', 'L'):

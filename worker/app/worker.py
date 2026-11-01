@@ -132,6 +132,7 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
     pdf_path.parent.mkdir(parents=True, exist_ok=True)
     if not pdf_path.parent.resolve().is_relative_to(media_root.resolve()):
         raise ValueError("OCR output directory is outside the media mount")
+    engine = None
     with TemporaryDirectory(prefix=".ocr-", dir=pdf_path.parent) as temp_dir:
         temp = Path(temp_dir)
 
@@ -211,6 +212,26 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
         os.replace(temp / "searchable.pdf", pdf_path)
 
     # The database never points to a partially written PDF.
+    summary = None
+    if job["engine"].lower() in ("gemini", "incremental"):
+        text_rows = conn.execute(
+            "SELECT ocr_text FROM document_images WHERE document_id = %s ORDER BY position, id",
+            (job["document_id"],),
+        ).fetchall()
+        transcription = "\n\n".join(row["ocr_text"] or "" for row in text_rows).strip()
+    else:
+        transcription = ""
+    summarize = getattr(engine, "summarize", None) if engine is not None else None
+    if transcription:
+        try:
+            _ensure_document_active(conn, job["document_id"])
+            if not callable(summarize) and engine is None:
+                summarize = GeminiEngine(settings.OPENROUTER_KEY).summarize
+            if callable(summarize):
+                summary = summarize(transcription)
+        except Exception:
+            # OCR and the searchable PDF remain useful if the optional summary call fails.
+            LOG.warning("Summary generation failed for document %s", job["document_id"])
     try:
         with conn.transaction():
             document = conn.execute(
@@ -222,8 +243,8 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
                     f"Document {job['document_id']} was deleted before OCR completed"
                 )
             conn.execute(
-                "UPDATE documents SET ocr_pdf_key = %s, updated_at = now() WHERE id = %s AND deleted_at IS NULL",
-                (pdf_key, job["document_id"]),
+                "UPDATE documents SET ocr_pdf_key = %s, summary = COALESCE(%s, summary), updated_at = now() WHERE id = %s AND deleted_at IS NULL",
+                (pdf_key, summary, job["document_id"]),
             )
             conn.execute(
                 "UPDATE ocr_jobs SET status = 'done', finished_at = now(), error = NULL WHERE id = %s AND status = 'processing'",

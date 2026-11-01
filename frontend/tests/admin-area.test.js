@@ -116,3 +116,51 @@ test('moving on after a delete does not ask, even with the form still open', asy
     assert.equal(currentTab(), 'Places')
   } finally { await cleanup() }
 })
+
+test('OCR status polling resumes after a temporary status request failure', async () => {
+  const original = globalThis.fetch
+  const originalSetInterval = window.setInterval
+  const originalClearInterval = window.clearInterval
+  const record = { id: 12, reference: 'DOC-12', authors: [], subjects: [], locations: [], summary: 'OCR summary' }
+  const intervals = []
+  let jobRequests = 0
+  window.setInterval = (callback, delay) => {
+    assert.equal(delay, 3000)
+    intervals.push({ callback, active: true })
+    return intervals.length - 1
+  }
+  window.clearInterval = id => { if (intervals[id]) intervals[id].active = false }
+  globalThis.fetch = async url => {
+    if (url === '/api/documents/12') return response(record)
+    if (url === '/api/documents/12/images') return response([])
+    if (url === '/api/ocr-jobs/12') {
+      jobRequests++
+      if (jobRequests === 1) return response({ status: 'pending' })
+      if (jobRequests === 2) return { ok: false, status: 503 }
+      return response({ status: 'done' })
+    }
+    assert.fail(`Unexpected request: ${url}`)
+  }
+
+  try {
+    await mount(App, '#view=document&id=12')
+    assert.match(host.textContent, /OCR status: Queued/)
+    assert.equal(intervals.filter(timer => timer.active).length, 1)
+
+    await act(async () => { intervals.at(-1).callback(); await new Promise(resolve => setTimeout(resolve, 0)) })
+    await settle()
+    assert.match(host.textContent, /OCR status: Status unavailable/)
+    assert.equal(intervals.filter(timer => timer.active).length, 1, 'Polling stays scheduled after the temporary error')
+
+    await act(async () => { intervals.at(-1).callback(); await new Promise(resolve => setTimeout(resolve, 0)) })
+    await settle()
+    assert.match(host.textContent, /OCR status: Done/)
+    assert.match(host.textContent, /OCR summary/)
+    assert.equal(intervals.filter(timer => timer.active).length, 0, 'Polling stops once the job is done')
+  } finally {
+    await cleanup()
+    globalThis.fetch = original
+    window.setInterval = originalSetInterval
+    window.clearInterval = originalClearInterval
+  }
+})
