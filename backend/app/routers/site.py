@@ -14,7 +14,13 @@ from app.models.site_config import SiteConfig
 router = APIRouter()
 
 
+class SiteRead(BaseModel):
+    """Lean public response — only the flag anonymous callers need."""
+    public_read: bool
+
+
 class SiteOut(BaseModel):
+    """Full response including audit fields — for editors only."""
     public_read: bool
     updated_by: str | None
     updated_at: datetime | None
@@ -34,9 +40,19 @@ def _get_or_create_config(db: Session) -> SiteConfig:
     return config
 
 
-@router.get("/site", response_model=SiteOut)
+@router.get("/site", response_model=SiteRead)
 def get_site(db: Session = Depends(get_db)):
     """Public endpoint: returns whether the archive is open to unauthenticated readers."""
+    config = _get_or_create_config(db)
+    return SiteRead(public_read=config.public_read)
+
+
+@router.get("/site/config", response_model=SiteOut)
+def get_site_config(
+    user: Annotated[ArchiveUser, Depends(require_user)],
+    db: Session = Depends(get_db),
+):
+    """Editor-only endpoint: returns full site config including audit fields."""
     config = _get_or_create_config(db)
     return SiteOut(
         public_read=config.public_read,

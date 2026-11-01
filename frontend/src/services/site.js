@@ -24,6 +24,10 @@ export async function loadSite({ signal } = {}) {
   }
 }
 
+export async function getSiteConfig({ signal } = {}) {
+  return request('/site/config', { signal })
+}
+
 export async function updateSite(public_read) {
   return request('/site', { method: 'PATCH', body: { public_read } })
 }

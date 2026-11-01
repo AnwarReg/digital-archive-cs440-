@@ -4,7 +4,7 @@ import { confirmLeave } from './hooks/useLeaveWarning'
 import UploadPages from './components/UploadPages'
 import EditFiles from './components/EditFiles'
 import LocationPage, { LocationsList } from './components/LocationPage'
-import { loadSite, updateSite } from './services/site.js'
+import { getSiteConfig, updateSite } from './services/site.js'
 import styles from './App.module.css'
 
 // The editor area (/admin/) is a separate entry from the public reader, so the
@@ -22,7 +22,7 @@ export default function AdminApp() {
 
   useEffect(() => {
     const controller = new AbortController()
-    loadSite({ signal: controller.signal })
+    getSiteConfig({ signal: controller.signal })
       .then(setSite)
       .catch(err => { if (err.name !== 'AbortError') setSiteError('Could not load archive status') })
     return () => controller.abort()
