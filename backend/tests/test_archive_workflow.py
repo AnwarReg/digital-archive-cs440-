@@ -13,7 +13,7 @@ from PIL import Image
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.auth import ArchiveUser, require_user
+from app.auth import ArchiveUser, allow_reader, require_user
 from app.db import get_db
 from app.main import app
 from app.models import Document, DocumentImage, OcrJob
@@ -83,6 +83,7 @@ def archive_flow(test_engine, private_media_root):
     created_ids = []
     app.dependency_overrides[get_db] = lambda: session
     app.dependency_overrides[require_user] = lambda: ArchiveUser("workflow", "editor@example.test")
+    app.dependency_overrides[allow_reader] = lambda: ArchiveUser("workflow", "editor@example.test")
     with TestClient(app) as client:
         yield client, session, created_ids, private_media_root, test_engine.url.render_as_string(hide_password=False)
 
@@ -186,9 +187,10 @@ def test_retry_then_cancel_on_document_delete(archive_flow):
 
 def test_archive_routes_reject_missing_session_before_creating_rows(archive_flow):
     client, session, _, _, _ = archive_flow
-    # Drop only the test principal; real authentication should stop a request
+    # Drop the test principals; real authentication should stop a request
     # before document creation or media access reaches the database service.
     app.dependency_overrides.pop(require_user)
+    app.dependency_overrides.pop(allow_reader)
     reference = f"DENIED-{uuid4().hex}"
     assert client.post("/api/documents", json={"reference": reference}).status_code == 401
     assert client.get("/api/documents").status_code == 401
