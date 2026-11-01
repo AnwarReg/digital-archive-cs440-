@@ -109,6 +109,7 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPlaceChange }) {
     const updated = await locationsApi.get(location.id)
     const ordered = [...updated.images].sort((a, b) => a.position - b.position || a.id - b.id)
     setExistingPhotos(ordered)
+    setSavedPlace(current => current ? { ...current, ...updated, images: ordered } : current)
     setPhotoCaptions(current => Object.fromEntries(ordered.map(image => [
       image.id,
       image.id === savedCaptionId ? image.caption ?? '' : current[image.id] ?? image.caption ?? '',
@@ -213,12 +214,22 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPlaceChange }) {
       if (!controller.signal.aborted) setBusy(false)
     }
   }
-  function viewSavedPlace() {
-    const images = new Map((savedPlace.images || []).map(image => [image.id, image]))
+  async function viewSavedPlace() {
+    let base = savedPlace
+    try {
+      const fresh = await locationsApi.get(savedPlace.id)
+      if (fresh) {
+        base = fresh
+        setSavedPlace(fresh)
+      }
+    } catch {
+      // Keep the latest saved snapshot if the detail request is unavailable.
+    }
+    const images = new Map((base.images || []).map(image => [image.id, image]))
     photos.items.forEach(item => { if (item.image) images.set(item.image.id, item.image) })
-    const linked = new Map((savedPlace.documents || []).map(document => [document.id, document]))
+    const linked = new Map((base.documents || []).map(document => [document.id, document]))
     documents.filter(document => document.status === 'linked').forEach(({ id, reference }) => linked.set(id, { id, reference }))
-    onSave({ ...savedPlace, images: [...images.values()], documents: [...linked.values()] })
+    onSave({ ...base, images: [...images.values()], documents: [...linked.values()] })
   }
   function field(name, label, { hint, placeholder, coordinates = false, multiline = false } = {}) {
     const id = `${formId}-${name}`

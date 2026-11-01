@@ -99,6 +99,64 @@ test('edit retains every field after 409 and 422, then immediately displays a su
   } finally { await cleanup() }
 })
 
+test('partial-save recovery does not restore a photo deleted before viewing the saved place', async () => {
+  let stored = structuredClone(place)
+  let failDetailRefresh = false
+  const originalConfirm = dom.window.confirm
+  dom.window.confirm = () => true
+  globalThis.confirm = dom.window.confirm
+
+  await mount(async (url, options = {}) => {
+    if (options.method === 'PATCH') {
+      const patch = JSON.parse(options.body)
+      stored = { ...stored, ...patch }
+      failDetailRefresh = true
+      return response(stored)
+    }
+    if (options.method === 'DELETE' && url === '/api/locations/7/images/11') {
+      stored.images = stored.images.filter(image => image.id !== 11)
+      return response(null, 204)
+    }
+    if (url.startsWith('/api/documents')) return response({ items: [], total: 0 })
+    if (url === '/api/locations/7') {
+      if (failDetailRefresh) {
+        failDetailRefresh = false
+        throw new Error('Connection lost while refreshing place detail')
+      }
+      return response(stored)
+    }
+    return response(stored)
+  })
+
+  try {
+    await click(button('Edit place'))
+    await type('name', 'Saved town')
+    await submit()
+
+    assert.match(host.querySelector('[role=alert]').textContent, /Place saved.*unavailable/)
+    assert.ok(button('View saved place'))
+    const deleteButtons = [...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Delete photo')
+    assert.equal(deleteButtons.length, 2)
+
+    await click(deleteButtons[0])
+    assert.ok([...host.querySelectorAll('[role=status]')].some(node => node.textContent.includes('Photo deleted.')))
+    assert.equal([...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Delete photo').length, 1)
+
+    await click(button('View saved place'))
+
+    assert.equal(host.querySelector('form'), null)
+    assert.equal(host.querySelector('h1').textContent, 'Saved town')
+    assert.match(host.textContent, /1 photograph\b/)
+    assert.equal(host.querySelector('figure figcaption span').textContent, 'Later view')
+    assert.ok(!host.textContent.includes('Earlier view'))
+    assert.equal(host.querySelectorAll('[aria-label^="Show photograph"]').length, 0)
+  } finally {
+    dom.window.confirm = originalConfirm
+    globalThis.confirm = originalConfirm
+    await cleanup()
+  }
+})
+
 test('delete requires confirmation, supports cancellation, and returns to the places list', async () => {
   let deletes = 0
   await mount(async (_url, options) => {
