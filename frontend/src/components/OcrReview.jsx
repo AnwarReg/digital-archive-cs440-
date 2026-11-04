@@ -32,6 +32,13 @@ function PageRegion({ documentId, page, onSaved, onDirty, autoSuggest }) {
     setDirty(true)
   }
 
+  function cancelChanges() {
+    // Restore only the last saved OCR settings; the original image is untouched.
+    setRegion(page.ocr_region || full())
+    setDirty(false)
+    setError('')
+  }
+
   function applySuggestedCrop(crop) {
     setRegion(previous => ({ ...previous, crop,
       split_x: previous.split_x != null && crop[0] < previous.split_x && previous.split_x < crop[2]
@@ -73,7 +80,8 @@ function PageRegion({ documentId, page, onSaved, onDirty, autoSuggest }) {
       {region.split_x != null && <div className={styles.split} style={{ left: `${percent(region.split_x)}%` }} />}
     </div>
     {suggestedCrop && <p className={styles.hint}>Suggested paper crop removes the dark background. Check the gold outline before saving. <button type="button" onClick={() => applySuggestedCrop(suggestedCrop)}>Use suggested crop</button></p>}
-    {suggested && <p className={styles.hint}>This looks like a two-page spread. <button type="button" onClick={() => changeSplit(true)}>Try a center split</button></p>}
+    {suggested && region.split_x == null && <p className={styles.hint}>This looks like a two-page spread. <button type="button" onClick={() => changeSplit(true)}>Try a center split</button></p>}
+    {region.split_x != null && <p className={styles.hint}>OCR will read each side separately. <button type="button" onClick={() => changeSplit(false)}>Remove split</button></p>}
     <p className={styles.hint}>The outline shows what OCR will read. The original scan stays intact.</p>
     <div className={styles.controls}>
       {['Left', 'Top', 'Right', 'Bottom'].map((label, index) => <label key={label}>{label} %
@@ -88,6 +96,7 @@ function PageRegion({ documentId, page, onSaved, onDirty, autoSuggest }) {
     </div>
     <div className={styles.actions}>
       <button type="button" onClick={() => { setRegion(full()); setDirty(true) }}>Use full image</button>
+      {dirty && <button type="button" onClick={cancelChanges}>Cancel changes</button>}
       <button type="button" disabled={!dirty || !valid || saving} onClick={save}>{saving ? 'Saving…' : 'Save this image'}</button>
       {dirty && <span role="status">Unsaved changes</span>}
     </div>
