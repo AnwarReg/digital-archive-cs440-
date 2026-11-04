@@ -7,6 +7,7 @@ import DocumentPlaces from './DocumentPlaces'
 import NewDocumentForm from './NewDocumentForm'
 import { linkPlaces, sortPlaces } from '../services/places'
 import PageTray from './PageTray'
+import OcrReview from './OcrReview'
 import styles from './UploadPages.module.css'
 
 const uploadHash = id => `#${new URLSearchParams({ view: 'upload', ...(id ? { id } : {}) })}`
@@ -38,6 +39,10 @@ function UploadOutcome({ queue, documentId, retryReady = false, children }) {
       <p>{plural(counts.failed, 'image')} did not upload. The others are saved.</p>
       <button onClick={() => queue.retryFailed(documentId)}>Retry {counts.failed} failed</button>
     </div>}
+    {completion.state === 'review' && <div className={styles.notice} role="status">
+      <p>All images saved. Review their crop and split before starting text recognition.</p>
+      {children}
+    </div>}
     {completion.state === 'pending' && <p className={styles.notice} role="status">All images saved. Queuing text recognition…</p>}
     {completion.state === 'done' && <div className={styles.success} role="status">
       <p><strong>All images saved.</strong> Text recognition is queued (status: {completion.job?.status ?? 'pending'}).</p>
@@ -47,10 +52,10 @@ function UploadOutcome({ queue, documentId, retryReady = false, children }) {
       <p>The images are saved, but text recognition could not be queued: {completion.error.message}</p>
       <button onClick={() => queue.finish(documentId)}>Try again</button>
     </div>}
-    {/* Every chosen image was already stored: queuing OCR again is the uploader's call. */}
+    {/* A resumed upload still needs the same crop review as new images. */}
     {allSaved && !busy && !counts.uploaded && completion.state === 'idle' && <div className={styles.notice}>
       <p>Every chosen image is already stored on this document.</p>
-      <button onClick={() => queue.finish(documentId)}>Start text recognition</button>
+      <p>Review its images below before starting text recognition.</p>
     </div>}
   </>
 }
@@ -133,7 +138,7 @@ function NewDocument({ onReset }) {
         </div>}
         {created && <UploadOutcome queue={queue} documentId={created.id} retryReady>
           <p className={styles.nextSteps}>
-            <a className={styles.primaryLink} href={documentHash(created.id)}>View document →</a>
+            <a className={styles.primaryLink} href={uploadHash(created.id)}>Review images →</a>
             <button onClick={onReset}>Create another document</button>
             <a href={uploadHash(created.id)}>Add more images</a>
           </p>
@@ -185,6 +190,9 @@ function ExistingDocument({ id }) {
       </section>
       <PageTray queue={queue} heading="New images" />
     </div>
+    {pagesRequest.data?.length > 0 && !activeJob && !queue.busy && <OcrReview
+      documentId={id} pages={pagesRequest.data} jobStatus={jobRequest.data?.status}
+      onSaved={() => { pagesRequest.retry(); jobRequest.retry() }} onStarted={jobRequest.retry} />}
   </div>
 }
 

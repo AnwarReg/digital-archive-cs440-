@@ -61,8 +61,22 @@ def _center_gutter(image: Image.Image) -> int | None:
     return gutter * image.width // width
 
 
-def page_regions(image: Image.Image) -> list[Box]:
+def page_regions(image: Image.Image, selection: dict | None = None) -> list[Box]:
     """Return one or two OCR regions in the original upright pixel space."""
+    if selection is not None:
+        # Editor choices are fractions so preview and OCR image resolutions
+        # can differ without moving the selected edges.
+        left, top, right, bottom = selection['crop']
+        bounds = (int(left * image.width), int(top * image.height),
+                  min(image.width, round(right * image.width)),
+                  min(image.height, round(bottom * image.height)))
+        split = selection['split_x']
+        if split is None:
+            return [bounds]
+        seam = round(split * image.width)
+        return [(bounds[0], bounds[1], seam, bounds[3]),
+                (seam, bounds[1], bounds[2], bounds[3])]
+
     bounds = _paper_bounds(image)
     cropped = image.crop(bounds)
     gutter = _center_gutter(cropped)

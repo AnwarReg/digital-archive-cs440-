@@ -214,6 +214,7 @@ class GeminiEngine:
 
     def __init__(self, api_key: str) -> None:
         self._client = OpenAI(api_key=api_key, base_url='https://openrouter.ai/api/v1')
+        self.ocr_region: dict | None = None
 
     def summarize(self, text: str) -> str:
         """Create a cautious, short summary from the document's OCR text."""
@@ -311,12 +312,12 @@ class GeminiEngine:
     def recognize(self, image_path: Path) -> list[Line]:
         with Image.open(image_path) as raw:
             img = ImageOps.exif_transpose(raw)
-        if not settings.OCR_PREPARE_PAGES:
+        if self.ocr_region is None and not settings.OCR_PREPARE_PAGES:
             return self._recognize_region(image_path, img, (0, 0))
 
         # Temporary crops give the model one page at a time. No prepared image
         # is published or substituted for the archive's original scan.
-        regions = page_regions(img)
+        regions = page_regions(img, self.ocr_region)
         print(f'  [prepare] {len(regions)} OCR region(s) on original image')
         result = []
         with tempfile.TemporaryDirectory(prefix='archive-ocr-') as staging:

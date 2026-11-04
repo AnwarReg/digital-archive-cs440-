@@ -22,3 +22,12 @@ def test_dark_background_and_binding_produce_two_regions():
 def test_single_landscape_page_is_not_split():
     image = Image.new('RGB', (800, 460), '#eee7d7')
     assert page_regions(image) == [(0, 0, 800, 460)]
+
+
+def test_editor_crop_and_split_override_automatic_detection():
+    image = Image.new('RGB', (800, 400), '#eee7d7')
+    selection = {'crop': [0.1, 0.05, 0.9, 0.95], 'split_x': 0.5}
+    assert page_regions(image, selection) == [
+        (80, 20, 400, 380),
+        (400, 20, 720, 380),
+    ]

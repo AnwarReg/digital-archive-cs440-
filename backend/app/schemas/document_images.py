@@ -1,11 +1,28 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 
 class DocumentImageUpdate(BaseModel):
     position: int | None = None
     page_label: str | None = None
+
+
+class OcrRegion(BaseModel):
+    """Fractions of the upright scan, shared by the editor preview and worker."""
+
+    model_config = ConfigDict(extra="forbid")
+    crop: tuple[float, float, float, float]
+    split_x: float | None = None
+
+    @model_validator(mode="after")
+    def valid_geometry(self):
+        left, top, right, bottom = self.crop
+        if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+            raise ValueError("crop must be a rectangle inside the image")
+        if self.split_x is not None and not left < self.split_x < right:
+            raise ValueError("split must fall inside the crop")
+        return self
 
 
 class DocumentImageOrder(BaseModel):
@@ -32,6 +49,7 @@ class DocumentImageRead(BaseModel):
     position: int
     page_label: str | None
     ocr_text: str | None
+    ocr_region: dict | None
     created_at: datetime
 
     @computed_field

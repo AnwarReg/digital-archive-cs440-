@@ -81,7 +81,8 @@ export function useUploadQueue({ onSettled } = {}) {
     catch (failure) { setCompletion({ state: 'error', error: failure }) }
   }
 
-  // Send the planned items five at a time, then queue OCR once every image is stored.
+  // Send the planned items five at a time. The editor reviews the stored
+  // scans before explicitly starting OCR from the document screen.
   async function send(documentId, queue, signal) {
     let failures = 0
     await runPool(queue, async item => {
@@ -102,8 +103,7 @@ export function useUploadQueue({ onSettled } = {}) {
     }, { signal, limit: queue.some(item => extensionOf(item.file.name) === 'nef') ? 1 : undefined })
     if (signal.aborted) return
     onSettled?.()
-    // OCR is queued only when this session stored new images and nothing is left failing.
-    if (failures === 0 && uploadedCount.current > 0) await finish(documentId)
+    if (failures === 0 && uploadedCount.current > 0) setCompletion({ state: 'review' })
   }
 
   // Lock the tray in the same click that starts a run, and create the run's controller before

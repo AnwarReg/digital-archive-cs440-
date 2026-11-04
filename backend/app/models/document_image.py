@@ -29,7 +29,10 @@ class DocumentImage(Base):
     image_key: Mapped[str]
     thumbnail_key: Mapped[str]
     ocr_text: Mapped[str | None] = mapped_column(Text)
-    ocr_lines: Mapped[list[dict] | None] = mapped_column(JSONB)
+    # SQL NULL means OCR has not saved positions. JSON `null` looks the same
+    # in Python but is missed by the queue's `IS NULL` check.
+    ocr_lines: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
+    ocr_region: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
