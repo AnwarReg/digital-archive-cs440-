@@ -90,6 +90,43 @@ def test_gemini_uses_segmented_boxes_without_debug_file(tmp_path, monkeypatch):
     assert not (tmp_path / 'debug').exists()
 
 
+def test_prepared_spread_restores_line_positions_on_original_scan(tmp_path, monkeypatch):
+    from PIL import ImageDraw
+
+    image = tmp_path / 'spread.png'
+    scan = Image.new('RGB', (800, 460), '#202020')
+    draw = ImageDraw.Draw(scan)
+    draw.rectangle((60, 35, 389, 425), fill='#eee7d7')
+    draw.rectangle((411, 35, 740, 425), fill='#eee7d7')
+    scan.save(image)
+    monkeypatch.setattr(engines.settings, 'OCR_PREPARE_PAGES', True)
+    monkeypatch.setattr(engines.settings, 'OCR_SAVE_DEBUG_IMAGES', False)
+    monkeypatch.setattr(engines, '_segment_image', lambda _path: [(20, 25, 150, 60)])
+    engine = GeminiEngine('test-key')
+    calls = iter([[(0, 'Left page')], [(0, 'Right page')]])
+    monkeypatch.setattr(engine, '_transcribe', lambda _image: next(calls))
+
+    lines = engine.recognize(image)
+
+    assert len(lines) == 2
+    assert lines[0].words[0].text == 'Left'
+    assert lines[1].words[0].text == 'Right'
+    assert lines[0].bbox[0] < 389 < lines[1].bbox[0]
+    assert all(0 <= x0 < x1 <= 800 and 0 <= y0 < y1 <= 460 for x0, y0, x1, y1 in [line.bbox for line in lines])
+
+    # Both transcriptions must stay on the one PDF page containing the
+    # original spread, even though OCR used two temporary images.
+    from pypdf import PdfReader
+    from app.pipeline.build import rebuild_pdf
+
+    pdf = tmp_path / 'spread.pdf'
+    rebuild_pdf([image], [lines], pdf, 72, engines.settings.FONT_PATH)
+    reader = PdfReader(pdf)
+    assert len(reader.pages) == 1
+    text = reader.pages[0].extract_text()
+    assert 'Left page' in ' '.join(text.split()) and 'Right page' in ' '.join(text.split())
+
+
 # ---------------------------------------------------------------------------
 # _validate_ocr_output — structural validation tests
 # ---------------------------------------------------------------------------

@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from app.config import settings
 from app.pipeline.hocr import Line, Word, parse_hocr
+from app.pipeline.prepare import page_regions
 
 _DEFAULT_FIXTURE = (
     Path(__file__).parent.parent.parent / 'tests' / 'fixtures' / 'sample.hocr'
@@ -262,10 +263,7 @@ class GeminiEngine:
             )
         return _parse_numbered_lines(content)
 
-    def recognize(self, image_path: Path) -> list[Line]:
-        with Image.open(image_path) as raw:
-            img = ImageOps.exif_transpose(raw)
-
+    def _recognize_region(self, image_path: Path, img: Image.Image, offset: tuple[int, int]) -> list[Line]:
         # Kraken detects line geometry only; Gemini supplies every transcribed word.
         print('  [Kraken] running segmentation...')
         lines = _filter_small_lines([Line(bbox=box) for box in _segment_image(image_path)])
@@ -294,10 +292,37 @@ class GeminiEngine:
         result = []
         for idx, text in numbered_pairs:
             if 0 <= idx < len(lines):
-                words = _split_line_into_words(text, lines[idx].bbox)
+                local_box = lines[idx].bbox
+                words = _split_line_into_words(text, local_box)
                 if words:
-                    result.append(Line(bbox=lines[idx].bbox, words=words))
+                    # Restore coordinates to the full scan before saving OCR
+                    # lines; the PDF still displays that original full image.
+                    dx, dy = offset
+                    box = (local_box[0] + dx, local_box[1] + dy, local_box[2] + dx, local_box[3] + dy)
+                    shifted = [Word(word.text, (word.bbox[0] + dx, word.bbox[1] + dy,
+                                                 word.bbox[2] + dx, word.bbox[3] + dy), word.space_before)
+                               for word in words]
+                    result.append(Line(bbox=box, words=shifted))
             else:
                 print(f'  [merge] region {idx + 1} out of range (have {len(lines)}), skipping')
         print(f'  [merge] {len(result)} line(s) ready for PDF layer')
+        return result
+
+    def recognize(self, image_path: Path) -> list[Line]:
+        with Image.open(image_path) as raw:
+            img = ImageOps.exif_transpose(raw)
+        if not settings.OCR_PREPARE_PAGES:
+            return self._recognize_region(image_path, img, (0, 0))
+
+        # Temporary crops give the model one page at a time. No prepared image
+        # is published or substituted for the archive's original scan.
+        regions = page_regions(img)
+        print(f'  [prepare] {len(regions)} OCR region(s) on original image')
+        result = []
+        with tempfile.TemporaryDirectory(prefix='archive-ocr-') as staging:
+            for number, (left, top, right, bottom) in enumerate(regions, start=1):
+                cropped = img.crop((left, top, right, bottom))
+                path = Path(staging) / f'region-{number}.png'
+                cropped.save(path)
+                result.extend(self._recognize_region(path, cropped, (left, top)))
         return result
