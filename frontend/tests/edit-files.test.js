@@ -1,0 +1,177 @@
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { JSDOM } from 'jsdom'
+import { createServer } from 'vite'
+import react from '@vitejs/plugin-react'
+
+let server, React, createRoot, act, EditFiles, root, host, dom
+const originalFetch = globalThis.fetch
+const confirmMessages = []
+const response = (body, status = 200) => ({ ok: status < 400, status, json: async () => structuredClone(body) })
+const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
+const button = text => [...host.querySelectorAll('button')].find(node => node.textContent.trim() === text)
+async function click(node) {
+  assert.ok(node, 'Expected control exists')
+  await act(async () => node.click())
+  await settle()
+}
+async function mount(fetcher) {
+  globalThis.fetch = fetcher
+  host = document.createElement('div'); document.body.append(host)
+  root = createRoot(host)
+  await act(async () => root.render(React.createElement(EditFiles, { route: { id: '7' } })))
+  await settle()
+}
+async function cleanup() { await act(async () => root.unmount()); host.remove() }
+
+before(async () => {
+  dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
+  for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event']) globalThis[name] = dom.window[name]
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  dom.window.confirm = message => { confirmMessages.push(message); return true }
+  React = await import('react'); ({ act } = React); ({ createRoot } = await import('react-dom/client'))
+  server = await createServer({ configFile: false, plugins: [react()], server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
+  ;({ default: EditFiles } = await server.ssrLoadModule('/src/components/EditFiles.jsx'))
+})
+after(async () => { globalThis.fetch = originalFetch; await server?.close(); dom?.window.close() })
+
+test('edit files saves a full page reorder once and retries failed OCR', async () => {
+  confirmMessages.length = 0
+  let pages = [
+    { id: 12, position: 1, page_label: null, thumbnail_url: '/page-1.jpg' },
+    { id: 13, position: 2, page_label: null, thumbnail_url: '/page-2.jpg' },
+  ]
+  let job = { status: 'failed', pages_done: 0, pages_total: 2, error: 'Temporary OCR failure' }
+  const requests = []
+  await mount(async (url, options = {}) => {
+    requests.push([url, options.method || 'GET', options.body])
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [] })
+    if (url === '/api/documents/7/images') return response(pages)
+    if (url === '/api/ocr-jobs/7') return response(job)
+    if (url === '/api/locations') return response([])
+    if (url === '/api/documents') return response({ items: [], total: 0, page: 1, page_size: 20 })
+    if (url.startsWith('/api/documents/7/images/') && options.method === 'PATCH') {
+      const imageId = Number(url.split('/').at(-1))
+      const page = pages.find(item => item.id === imageId)
+      Object.assign(page, JSON.parse(options.body))
+      return response(page)
+    }
+    if (url === '/api/documents/7/images/order' && options.method === 'PUT') {
+      const ids = JSON.parse(options.body).image_ids
+      pages = ids.map((id, index) => ({ ...pages.find(page => page.id === id), position: index + 1 }))
+      return response(pages)
+    }
+    if (url === '/api/documents/7/complete-upload' && options.method === 'POST') {
+      job = { status: 'pending', pages_done: 0, pages_total: pages.length, error: null }
+      return response(job, 201)
+    }
+    throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
+  })
+  try {
+    assert.match(host.textContent, /Changing page order or deleting a page can queue OCR\/PDF processing/)
+    const initialDocumentReads = requests.filter(([url, method]) => url === '/api/documents/7' && method === 'GET').length
+    const initialPageReads = requests.filter(([url, method]) => url === '/api/documents/7/images' && method === 'GET').length
+    const label = host.querySelector('input[placeholder="Page label, e.g. 6–7"]')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(label, 'Cover')
+      label.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    })
+    assert.match(host.textContent, /Unsaved · saves when you leave this field/)
+    await act(async () => label.dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true })))
+    await settle()
+    assert.ok(requests.some(([url, method, body]) => url === '/api/documents/7/images/12' && method === 'PATCH' && JSON.parse(body).page_label === 'Cover'))
+    assert.equal(requests.filter(([url, method]) => url === '/api/documents/7' && method === 'GET').length, initialDocumentReads)
+    assert.equal(requests.filter(([url, method]) => url === '/api/documents/7/images' && method === 'GET').length, initialPageReads)
+    assert.match(host.textContent, /Saved/)
+    assert.equal(button('Save label'), undefined)
+
+    const labels = host.querySelectorAll('input[placeholder="Page label, e.g. 6–7"]')
+    await act(async () => {
+      for (const [input, value] of [[labels[0], 'Front cover'], [labels[1], 'Endpaper']]) {
+        Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(input, value)
+        input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+      }
+    })
+    await click(button('Save all labels'))
+    assert.deepEqual(requests.filter(([url, method]) => method === 'PATCH' && url.includes('/images/')).map(([url, , body]) => [url.split('/').at(-1), JSON.parse(body).page_label]), [
+      ['12', 'Cover'], ['12', 'Front cover'], ['13', 'Endpaper'],
+    ])
+    assert.match(host.textContent, /All page labels saved/)
+
+    await click(host.querySelector('[aria-label="Move Front cover later"]'))
+    await click(button('Save page order'))
+    assert.match(confirmMessages.at(-1), /OCR\/PDF processing.*searchable PDF/)
+    const orderRequests = requests.filter(([, method, path]) => method === 'PUT' && path)
+    assert.equal(orderRequests.length, 1)
+    const put = requests.find(([url, method]) => url === '/api/documents/7/images/order' && method === 'PUT')
+    assert.deepEqual(JSON.parse(put[2]), { image_ids: [13, 12] })
+
+    assert.ok(button('Retry OCR'))
+    await click(button('Retry OCR'))
+    assert.ok(requests.some(([url, method]) => url === '/api/documents/7/complete-upload' && method === 'POST'))
+    assert.match(host.textContent, /OCR status: Queued/)
+    assert.match(host.textContent, /You can’t reorder pages while OCR is running/)
+    assert.equal(host.querySelector('[aria-label="Move Endpaper later"]').disabled, true)
+    assert.equal(button('Delete page').disabled, true)
+  } finally { await cleanup() }
+})
+
+test('OCR polling survives a temporary status failure and observes completion', async () => {
+  const originalSetInterval = dom.window.setInterval
+  const originalClearInterval = dom.window.clearInterval
+  const intervals = new Map()
+  let nextIntervalId = 1
+  dom.window.setInterval = (callback, delay) => {
+    const timerId = nextIntervalId++
+    intervals.set(timerId, { callback, delay })
+    return timerId
+  }
+  dom.window.clearInterval = timerId => intervals.delete(timerId)
+
+  const pages = [{ id: 12, position: 1, page_label: null, thumbnail_url: '/page-1.jpg' }]
+  let jobReads = 0
+  await mount(async url => {
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [] })
+    if (url === '/api/documents/7/images') return response(pages)
+    if (url === '/api/ocr-jobs/7') {
+      jobReads++
+      if (jobReads === 1) return response({ status: 'pending', pages_done: 0, pages_total: 1, error: null })
+      if (jobReads === 2) return response({ detail: 'Temporary server error' }, 503)
+      return response({ status: 'done', pages_done: 1, pages_total: 1, error: null })
+    }
+    if (url === '/api/locations') return response([])
+    if (url === '/api/documents') return response({ items: [], total: 0, page: 1, page_size: 20 })
+    throw new Error(`Unexpected request: ${url}`)
+  })
+
+  try {
+    assert.equal(jobReads, 1)
+    assert.match(host.textContent, /OCR status: Queued/)
+    assert.equal(intervals.size, 1)
+    assert.equal([...intervals.values()][0].delay, 3000)
+
+    const pollOnce = async () => {
+      const timer = [...intervals.values()][0]
+      assert.ok(timer, 'OCR polling timer remains active')
+      await act(async () => {
+        timer.callback()
+        await new Promise(resolve => setTimeout(resolve, 0))
+      })
+      await settle()
+    }
+
+    await pollOnce()
+    assert.equal(jobReads, 2)
+    assert.match(host.textContent, /OCR status: Status unavailable/)
+    assert.equal(intervals.size, 1, 'temporary failure keeps polling active')
+
+    await pollOnce()
+    assert.equal(jobReads, 3)
+    assert.match(host.textContent, /OCR status: Done/)
+    assert.equal(intervals.size, 0, 'polling stops after the job completes')
+  } finally {
+    await cleanup()
+    dom.window.setInterval = originalSetInterval
+    dom.window.clearInterval = originalClearInterval
+  }
+})
