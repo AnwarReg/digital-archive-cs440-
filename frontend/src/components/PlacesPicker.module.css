@@ -39,7 +39,7 @@
 .newPlaceActions{display:flex;gap:10px}
 .save{background:var(--red);color:var(--white);border-color:var(--red)}
 .save:hover:not(:disabled){background:var(--red-dark)}
-.coordinateLookup{display:grid;justify-items:start;gap:7px}
+.coordinateLookup{display:grid;justify-items:start;gap:7px;margin-top:18px}
 .coordinateLookup>button{padding:8px 12px;border-color:var(--gold-soft);color:var(--red);background:rgba(231,221,196,.35);font-size:12px}
 .coordinateLookup>button:hover:not(:disabled){background:rgba(231,221,196,.75)}
 .attribution{margin:0;font-size:11px;color:var(--muted)}

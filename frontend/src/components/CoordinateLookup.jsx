@@ -30,7 +30,6 @@ export default function CoordinateLookup({ place, onSelect, disabled = false }) 
     <button type="button" disabled={disabled || loading || !query} onClick={find}>
       {loading ? 'Finding places…' : 'Find coordinates'}
     </button>
-    <p className={styles.attribution}>Search by {query ? `“${query}”` : 'modern name or place name and region'} using <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>.</p>
     {error && <p className={styles.error} role="alert">{error}</p>}
     {matches && (matches.length === 0
       ? <p className={styles.hint} role="status">No matches found. Try a more specific name.</p>

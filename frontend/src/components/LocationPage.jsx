@@ -196,8 +196,8 @@ function LocationForm({ location, onSave, onCancel, onDelete }) {
         {field('latitude', 'Latitude', { coordinates: true, placeholder: 'e.g. 5.175', hint: 'Between -90 and 90.' })}
         {field('longitude', 'Longitude', { coordinates: true, placeholder: 'e.g. -1.126', hint: 'Between -180 and 180.' })}
       </div>
-    </fieldset>
     <CoordinateLookup place={draft} disabled={busy || Boolean(savedPlace)} onSelect={({ latitude, longitude }) => setDraft(d => ({ ...d, latitude: String(latitude), longitude: String(longitude) }))} />
+    </fieldset>
     <fieldset disabled={busy} className={styles.formSection} aria-describedby={`${formId}-documents-hint`}>
       <legend>Linked documents <span className={styles.optional}>Optional</span></legend>
       <p id={`${formId}-documents-hint`} className={styles.sectionHint}>Choose the archival documents associated with this place. You can select multiple records across searches and pages.</p>
