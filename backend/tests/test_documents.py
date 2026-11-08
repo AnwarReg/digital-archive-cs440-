@@ -48,6 +48,17 @@ def test_get_missing_document_returns_404(client):
     assert res.status_code == 404
 
 
+def test_get_document_returns_saved_ocr_summary(client, db_session):
+    document = Document(reference="SUMMARY-READY", summary="A summary of the archival writing.")
+    db_session.add(document)
+    db_session.commit()
+
+    response = client.get(f"/api/documents/{document.id}")
+
+    assert response.status_code == 200
+    assert response.json()["summary"] == document.summary
+
+
 def test_get_soft_deleted_document_returns_404(client, db_session):
     doc = Document(reference="MS-3", deleted_at=datetime.now(timezone.utc))
     db_session.add(doc)

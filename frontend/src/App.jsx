@@ -364,10 +364,10 @@ function Document({ route }) {
       <div className={styles.detailActions}>
         <a className={`${styles.outlineButton} ${styles.compactOutlineButton}`} href={backHref}><span aria-hidden="true">← </span><span>Back to results</span></a>
         <div className={styles.pdfDownloadGroup}>
-          <p className={styles.pdfStatus} role="status">OCR status: {ocrStatusLabel(pdfJobRequest.data, !pdfJobRequest.loading, pdfJobRequest.error)}
+          {!pdfReady && <p className={styles.pdfStatus} role="status">OCR status: {ocrStatusLabel(pdfJobRequest.data, !pdfJobRequest.loading, pdfJobRequest.error)}
             {(pdfJobRequest.error || ['pending', 'processing'].includes(pdfJobRequest.data?.status)) &&
               <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
-          </p>
+          </p>}
           {pdfJobRequest.data?.status === 'failed' && pdfJobRequest.data.error &&
             <p className={styles.pdfStatus} role="alert">OCR error: {pdfJobRequest.data.error}</p>}
           <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading || !pdfReady}>
