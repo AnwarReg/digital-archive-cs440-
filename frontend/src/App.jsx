@@ -103,7 +103,7 @@ function Search({ route, large = false }) {
 }
 function Home({ route }) {
   return <>
-    <HomeShowcase initialQuery={route.q || ''} />
+    <HomeShowcase initialQuery={route.q || ''} navigation={<SiteNav items={NAV_ITEMS} view="home" />} />
   </>
 }
 function Browse({ route }) {
@@ -202,7 +202,6 @@ function Browse({ route }) {
               }}>Clear filters</button>
             </div>
           </form>
-          <p className={browseStyles.filterNote}>Search includes document details and available transcribed text.</p>
         </div>
       </aside>
       <section className={browseStyles.resultsArea} aria-label="Search results">
@@ -259,7 +258,6 @@ function PlacesOfFile({ locations }) {
     <h3 id="places-heading" className={styles.cardLabel}>Places of this file</h3>
     <ul>{locations.map(location => {
       const place = details[location.id]
-      const hasCoordinates = place?.latitude != null && place?.longitude != null
       const meta = [place?.kind, place?.region, place?.modern_name && `today ${place.modern_name}`].filter(Boolean).join(' · ')
       return <li key={location.id} className={styles.place}>
         <a className={styles.placeChip} href={href({ view: 'location', id: location.id })} aria-describedby={`place-card-${location.id}`}>
@@ -268,15 +266,10 @@ function PlacesOfFile({ locations }) {
         <div className={styles.placeCard} id={`place-card-${location.id}`} role="tooltip">
           <strong>{location.name}</strong>
           {meta && <span>{meta}</span>}
-<div className={`${styles.placeMap} ${hasCoordinates ? '' : styles.placeMapUnavailable}`}>
-  {hasCoordinates
-    ? <PinIcon />
-    : <small>{place
-      ? 'Not on the map yet · Coordinates have not been added'
-      : detailsError
-        ? 'Place details could not be loaded'
-        : 'Loading place details…'}</small>}
-  {hasCoordinates && <small>Map preview arrives with the Map view</small>}
+<div className={styles.associatedPhoto}>
+  {place?.thumbnail
+    ? <Thumbnail key={place.thumbnail} src={place.thumbnail.replace(/([?&])variant=thumbnail(?=&|$)/, '$1variant=full')} alt={`Photograph of ${location.name}`} className={styles.associatedPhotoImage} />
+    : <small>{place ? 'No photograph added yet' : detailsError ? 'Place details could not be loaded' : 'Loading place photograph…'}</small>}
 </div>
 <a href={href({ view: 'location', id: location.id })} tabIndex={-1}>Open location →</a>
         </div>
@@ -369,12 +362,12 @@ function Document({ route }) {
         {selected && <p className={styles.detailSubtitle}>{pageSubtitle(selected, record.reference)}</p>}
       </div>
       <div className={styles.detailActions}>
-        <a className={`${styles.outlineButton} ${styles.compactOutlineButton}`} href={backHref}><span aria-hidden="true">← </span><span>Back to<br />results</span></a>
+        <a className={`${styles.outlineButton} ${styles.compactOutlineButton}`} href={backHref}><span aria-hidden="true">← </span><span>Back to results</span></a>
         <div className={styles.pdfDownloadGroup}>
-          <p className={styles.pdfStatus} role="status">OCR status: {ocrStatusLabel(pdfJobRequest.data, !pdfJobRequest.loading, pdfJobRequest.error)}
+          {!pdfReady && <p className={styles.pdfStatus} role="status">OCR status: {ocrStatusLabel(pdfJobRequest.data, !pdfJobRequest.loading, pdfJobRequest.error)}
             {(pdfJobRequest.error || ['pending', 'processing'].includes(pdfJobRequest.data?.status)) &&
               <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
-          </p>
+          </p>}
           {pdfJobRequest.data?.status === 'failed' && pdfJobRequest.data.error &&
             <p className={styles.pdfStatus} role="alert">OCR error: {pdfJobRequest.data.error}</p>}
           <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading || !pdfReady}>
@@ -438,5 +431,5 @@ export default function App() {
   }, [])
   useEffect(() => { document.title = `${route.view === 'document' ? 'Document viewer · ' : route.view === 'browse' ? 'Browse archive · ' : route.view === 'location' || route.view === 'locations' ? 'Places · ' : route.view === 'map' ? 'Map · ' : ''}Trans-Atlantic Slave Trade | A Digital Archive` }, [route.view])
   const view = route.view || 'home'
-  return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><header className={styles.header}><a className={styles.brand} href={href({ view: 'home' })}><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>A Digital Archive</small></span></a><span className={styles.headerNote}>A collection for research<br />and historical inquiry</span></header><SiteNav items={NAV_ITEMS} view={view === 'location' ? 'locations' : view} /><main id="main-content" tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} /> : view === 'locations' ? <LocationsList /> : view === 'map' ? <Suspense fallback={<p className={styles.notice} role="status">Opening the map…</p>}><MapPage route={route} /></Suspense> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><footer className={styles.footer}><strong>Trans-Atlantic Slave Trade</strong><p>CS 440 · Professor Traut & project team</p></footer></>
+  return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><header className={styles.header}><a className={styles.brand} href={href({ view: 'home' })}><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>A Digital Archive</small></span></a></header>{view !== 'home' && <SiteNav items={NAV_ITEMS} view={view === 'location' ? 'locations' : view} />}<main id="main-content" tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} /> : view === 'locations' ? <LocationsList /> : view === 'map' ? <Suspense fallback={<p className={styles.notice} role="status">Opening the map…</p>}><MapPage route={route} /></Suspense> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><footer className={styles.footer}><div className={styles.footerIdentity}><strong>Trans-Atlantic Slave Trade</strong><p>A Digital Archive</p><p>CS 440 · Professor Traut & project team</p></div><nav className={styles.footerLinks} aria-label="Footer navigation">{NAV_ITEMS.filter(([key]) => key !== 'editor').map(([key, label, path]) => <a key={key} href={path || href({ view: key })}>{label}</a>)}</nav></footer></>
 }

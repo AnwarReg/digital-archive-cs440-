@@ -8,7 +8,7 @@ let server, React, createRoot, act, App, AdminApp, root, host, dom
 const originalFetch = globalThis.fetch
 const response = body => ({ ok: true, status: 200, json: async () => structuredClone(body) })
 const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
-const navLabels = () => [...host.querySelectorAll('nav a')].map(link => link.textContent)
+const navLabels = () => [...host.querySelectorAll('nav:not([aria-label="Footer navigation"]) a')].map(link => link.textContent)
 const currentTab = () => host.querySelector('nav a[aria-current=page]')?.textContent
 const button = text => [...host.querySelectorAll('button')].find(node => node.textContent.trim() === text)
 async function click(node) { assert.ok(node, 'Expected control exists'); await act(async () => node.click()); await settle() }
@@ -154,7 +154,8 @@ test('OCR status polling resumes after a temporary status request failure', asyn
 
     await act(async () => { intervals.at(-1).callback(); await new Promise(resolve => setTimeout(resolve, 0)) })
     await settle()
-    assert.match(host.textContent, /OCR status: Done/)
+    assert.doesNotMatch(host.textContent, /OCR status: Done/)
+    assert.equal(button('↓ Download searchable PDF').disabled, false)
     assert.match(host.textContent, /OCR summary/)
     assert.equal(intervals.filter(timer => timer.active).length, 0, 'Polling stops once the job is done')
   } finally {
