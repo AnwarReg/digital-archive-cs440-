@@ -16,7 +16,8 @@ export WORKER_IMAGE="ghcr.io/$owner/digital-archive-worker:$tag"
 # normal stack, so the same release updates all three application images.
 docker compose pull
 docker compose up -d --wait db
-docker compose run --rm --no-deps api alembic upgrade head
+# Keep Compose from consuming the remaining release script sent over SSH stdin.
+docker compose run --rm --no-deps api alembic upgrade head </dev/null
 docker compose up -d --wait
 
 # Keep future Compose runs on this release, including host backup restarts.
