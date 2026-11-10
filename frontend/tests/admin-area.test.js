@@ -165,3 +165,25 @@ test('OCR status polling resumes after a temporary status request failure', asyn
     window.clearInterval = originalClearInterval
   }
 })
+
+test('reader displays corrected transcript and explains why the PDF is unavailable', async () => {
+  const oldResizeObserver = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} }
+  dom.window.HTMLElement.prototype.scrollTo = () => {}
+  const oldFetch = globalThis.fetch
+  globalThis.fetch = async url => {
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [], summary: null })
+    if (url === '/api/documents/7/images') return response([{ id: 12, document_id: 7, filename: 'cover.jpg', position: 1, page_label: 'Cover', ocr_text: 'Corrected voyage\nA second line', ocr_corrected: true, thumbnail_url: '/cover.jpg' }])
+    if (url === '/api/ocr-jobs/7') return response({ status: 'done', pages_done: 1, pages_total: 1 })
+    return { ok: false, status: 404 }
+  }
+  try {
+    await mount(App, '#view=document&id=7')
+    await settle()
+    assert.match(host.querySelector('[aria-labelledby="reader-transcript-heading"]').textContent, /Corrected voyage\nA second line/)
+    assert.match(host.textContent, /Corrected by an archive editor/)
+    assert.match(host.textContent, /Searchable PDF unavailable after transcript corrections/)
+    assert.equal(button('↓ Download searchable PDF').disabled, true)
+    assert.equal(host.querySelector('textarea'), null)
+  } finally { await cleanup(); globalThis.fetch = oldFetch; globalThis.ResizeObserver = oldResizeObserver }
+})

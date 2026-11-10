@@ -277,3 +277,19 @@ def test_process_job_records_blank_page(tmp_path, monkeypatch):
 def test_sqlalchemy_database_url_is_accepted(monkeypatch):
     monkeypatch.setattr(worker.settings, "DATABASE_URL", "postgresql+psycopg://archive:pw@db:5432/archive")
     assert worker._database_url() == "postgresql://archive:pw@db:5432/archive"
+
+
+@pytest.mark.parametrize("engine", ["gemini", "incremental", "pdf_rebuild"])
+def test_corrected_pages_are_never_recognized_or_published_as_stale_pdf(tmp_path, monkeypatch, engine):
+    media = tmp_path / "media"
+    media.mkdir()
+    Image.new("RGB", (100, 100), "white").save(media / "page.png")
+    connection = _Connection("unused", rows=[{
+        "id": 11, "image_key": "page.png", "ocr_lines": [], "ocr_corrected": True,
+    }])
+    monkeypatch.setattr(worker, "GeminiEngine", lambda _key: (_ for _ in ()).throw(AssertionError("Corrected page must not call OCR")))
+    worker._process_job(connection, {"id": 9, "document_id": 7, "engine": engine, "pages_total": 1}, media)
+    assert not any("UPDATE document_images" in sql for sql, _ in connection.writes)
+    assert any("UPDATE documents" in sql and params[0] is None for sql, params in connection.writes)
+    assert not (media / "ocr" / "7" / "searchable-9.pdf").exists()
+    assert any("status = 'done'" in sql for sql, _ in connection.writes)

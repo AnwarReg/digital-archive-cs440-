@@ -231,3 +231,42 @@ test('photo tray validates each file, arranges captioned uploads after existing 
     URL.createObjectURL = oldCreate; URL.revokeObjectURL = oldRevoke
   }
 })
+
+test('saved location photos delete with confirmation, retain failures, and update cover and empty state', async () => {
+  const stored = structuredClone(place)
+  let fail = true, deletes = 0
+  const originalConfirm = dom.window.confirm
+  dom.window.confirm = () => true
+  await mount(async (url, options = {}) => {
+    if (options.method === 'DELETE') {
+      deletes++
+      if (fail) return response(null, 503)
+      stored.images = stored.images.filter(photo => !url.endsWith(`/${photo.id}`))
+      return response(null, 204)
+    }
+    return response(stored)
+  })
+  try {
+    await click(button('Edit place'))
+    assert.match(host.textContent, /Saved photographs · 2/)
+    const selected = () => host.querySelector('[aria-label="Saved location photos"] [aria-pressed=true]')
+    assert.equal(selected().getAttribute('aria-label'), 'Preview Earlier view')
+    dom.window.confirm = () => false
+    await click(button('Delete selected photo'))
+    assert.equal(deletes, 0)
+    dom.window.confirm = () => true
+    await click(button('Delete selected photo'))
+    assert.match(host.textContent, /Photo was not deleted.*Retry Delete selected photo/)
+    assert.equal(selected().getAttribute('aria-label'), 'Preview Earlier view')
+    fail = false
+    await click(button('Delete selected photo'))
+    assert.match(host.textContent, /Saved photographs · 1/)
+    assert.equal(selected().getAttribute('aria-label'), 'Preview Later view')
+    await click(button('Cancel editing'))
+    assert.equal(host.querySelector('figure figcaption span').textContent, 'Later view')
+    await click(button('Edit place'))
+    await click(button('Delete selected photo'))
+    assert.match(host.textContent, /Saved photographs · 0/)
+    assert.match(host.textContent, /No saved photos/)
+  } finally { dom.window.confirm = originalConfirm; await cleanup() }
+})

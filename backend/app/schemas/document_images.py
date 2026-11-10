@@ -8,6 +8,14 @@ class DocumentImageUpdate(BaseModel):
     page_label: str | None = None
 
 
+class TranscriptUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Empty text is a valid correction for a blank page; null is not.
+    ocr_text: str = Field(max_length=200_000)
+    expected_text: str | None = Field(max_length=200_000)
+
+
 class DocumentImageOrder(BaseModel):
     """The document's complete new page order, first page first."""
 
@@ -32,6 +40,7 @@ class DocumentImageRead(BaseModel):
     position: int
     page_label: str | None
     ocr_text: str | None
+    ocr_corrected: bool
     created_at: datetime
 
     @computed_field
