@@ -66,8 +66,8 @@ def _save_derivatives(source: Image.Image, box: list[int], document_id: int) -> 
     return keys
 
 
-def _queue_change(db: Session, document: Document) -> str | None:
-    # A pending job describes the old page set; replace it after the new rows flush.
+def _invalidate_recognition(db: Session, document: Document) -> str | None:
+    # Editors prepare all page images first; OCR starts only when they request it.
     old_pdf_key = document.ocr_pdf_key
     document.ocr_pdf_key = None
     document.summary = None
@@ -77,12 +77,6 @@ def _queue_change(db: Session, document: Document) -> str | None:
         job.status = "cancelled"
         job.error = "Page image changed before OCR started."
         job.finished_at = func.now()
-    db.flush()
-    count = db.scalar(select(func.count()).select_from(DocumentImage).where(
-        DocumentImage.document_id == document.id
-    ))
-    if count:
-        ocr_jobs.queue_pdf_refresh(db, document.id, count)
     return old_pdf_key
 
 
@@ -112,7 +106,7 @@ def crop_image(db: Session, document_id: int, image_id: int, data: ImageCrop) ->
         image.crop_box = box
         image.image_key, image.thumbnail_key = staged
         image.ocr_text = image.ocr_lines = None
-        old_pdf_key = _queue_change(db, document)
+        old_pdf_key = _invalidate_recognition(db, document)
         db.commit()
     except Exception:
         db.rollback()
@@ -136,7 +130,7 @@ def undo_crop(db: Session, document_id: int, image_id: int) -> DocumentImage:
         image.image_key, image.thumbnail_key = staged
         image.crop_box = image.crop_base_box
         image.ocr_text = image.ocr_lines = None
-        old_pdf_key = _queue_change(db, document)
+        old_pdf_key = _invalidate_recognition(db, document)
         db.commit()
     except Exception:
         db.rollback()
@@ -184,7 +178,7 @@ def split_image(db: Session, document_id: int, image_id: int, data: ImageSplit) 
         db.add_all(children)
         db.flush()
         _renumber(db, pages[:index] + children + pages[index + 1:])
-        old_pdf_key = _queue_change(db, document)
+        old_pdf_key = _invalidate_recognition(db, document)
         db.commit()
     except Exception:
         db.rollback()
@@ -230,7 +224,7 @@ def undo_split(db: Session, document_id: int, image_id: int) -> DocumentImage:
         ordered = [page for page in pages if page not in siblings]
         ordered.insert(index, restored)
         _renumber(db, ordered)
-        old_pdf_key = _queue_change(db, document)
+        old_pdf_key = _invalidate_recognition(db, document)
         db.commit()
     except Exception:
         db.rollback()

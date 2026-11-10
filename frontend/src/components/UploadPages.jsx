@@ -23,7 +23,7 @@ function Notice({ request, children }) {
   return children ? <div className={styles.notice} role="alert">{children}</div> : null
 }
 
-// What happened once uploading started: retry what failed, and report text recognition.
+// What happened once uploading started: retry failed files and direct editors to page preparation.
 // `retryReady` offers to start again when the run stopped before any image was sent (for example,
 // the document was created but the server could not list its images), keeping the chosen order.
 function UploadOutcome({ queue, documentId, retryReady = false, children }) {
@@ -38,19 +38,15 @@ function UploadOutcome({ queue, documentId, retryReady = false, children }) {
       <p>{plural(counts.failed, 'image')} did not upload. The others are saved.</p>
       <button onClick={() => queue.retryFailed(documentId)}>Retry {counts.failed} failed</button>
     </div>}
-    {completion.state === 'pending' && <p className={styles.notice} role="status">All images saved. Queuing text recognition…</p>}
-    {completion.state === 'done' && <div className={styles.success} role="status">
-      <p><strong>All images saved.</strong> Text recognition is queued (status: {completion.job?.status ?? 'pending'}).</p>
+    {completion.state === 'saved' && <div className={styles.success} role="status">
+      <p><strong>All images saved.</strong> Review crops and splits in Edit files, then start text recognition there.</p>
+      <a href={`#view=edit&id=${documentId}`}>Review and prepare pages →</a>
       {children}
     </div>}
-    {completion.state === 'error' && <div className={styles.notice} role="alert">
-      <p>The images are saved, but text recognition could not be queued: {completion.error.message}</p>
-      <button onClick={() => queue.finish(documentId)}>Try again</button>
-    </div>}
-    {/* Every chosen image was already stored: queuing OCR again is the uploader's call. */}
+    {/* Existing uploads can be reviewed without starting recognition prematurely. */}
     {allSaved && !busy && !counts.uploaded && completion.state === 'idle' && <div className={styles.notice}>
       <p>Every chosen image is already stored on this document.</p>
-      <button onClick={() => queue.finish(documentId)}>Start text recognition</button>
+      <a href={`#view=edit&id=${documentId}`}>Review and prepare pages →</a>
     </div>}
   </>
 }

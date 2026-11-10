@@ -54,7 +54,7 @@ def test_split_creates_two_active_pages_and_undo_restores_source(client, db_sess
             assert image.size == (50, 60)
             pixel = image.getpixel((25, 30))
             assert (pixel[0] > pixel[2]) == (color == "red")
-    assert len(db_session.scalars(select(OcrJob).where(OcrJob.document_id == document.id)).all()) == 1
+    assert len(db_session.scalars(select(OcrJob).where(OcrJob.document_id == document.id)).all()) == 0
 
     response = client.post(f"/api/documents/{document.id}/images/{halves[0]['id']}/undo-split")
     assert response.status_code == 200, response.text
@@ -65,6 +65,11 @@ def test_split_creates_two_active_pages_and_undo_restores_source(client, db_sess
         assert image.size == (100, 60)
     assert private_media_root.joinpath(source_key).is_file()
     assert len(client.get(f"/api/documents/{document.id}/images").json()) == 1
+    # OCR starts only after the editor confirms the final page arrangement.
+    assert not db_session.scalars(select(OcrJob).where(OcrJob.document_id == document.id)).all()
+    queued = client.post(f"/api/documents/{document.id}/complete-upload")
+    assert queued.status_code == 201
+    assert queued.json()["status"] == "pending"
 
 
 def test_crop_and_undo_keep_uploaded_original(client, db_session, private_media_root):

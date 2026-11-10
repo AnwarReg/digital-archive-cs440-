@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { documentsApi } from '../services/documentsApi'
-import { completeUpload, uploadPage } from '../services/uploadApi'
+import { uploadPage } from '../services/uploadApi'
 import { acceptFiles, canPreview, createRunLock, describeActiveJob, extensionOf, hasUnsavedUploads, isActiveJob, moveItem, pageStem, planUploads, runPool, sortByName } from '../services/uploadQueue'
 import { useLeaveWarning } from './useLeaveWarning'
 
@@ -75,13 +75,7 @@ export function useUploadQueue({ onSettled } = {}) {
     uploadedCount.current = 0
   }
 
-  async function finish(documentId) {
-    setCompletion({ state: 'pending' })
-    try { setCompletion({ state: 'done', job: await completeUpload(documentId) }) }
-    catch (failure) { setCompletion({ state: 'error', error: failure }) }
-  }
-
-  // Send the planned items five at a time, then queue OCR once every image is stored.
+  // Save the arranged images first; editors start OCR after crop and split review.
   async function send(documentId, queue, signal) {
     let failures = 0
     await runPool(queue, async item => {
@@ -102,8 +96,7 @@ export function useUploadQueue({ onSettled } = {}) {
     }, { signal, limit: queue.some(item => extensionOf(item.file.name) === 'nef') ? 1 : undefined })
     if (signal.aborted) return
     onSettled?.()
-    // OCR is queued only when this session stored new images and nothing is left failing.
-    if (failures === 0 && uploadedCount.current > 0) await finish(documentId)
+    if (failures === 0 && uploadedCount.current > 0) setCompletion({ state: 'saved' })
   }
 
   // Lock the tray in the same click that starts a run, and create the run's controller before
@@ -124,7 +117,7 @@ export function useUploadQueue({ onSettled } = {}) {
   }
 
   // Positions are planned against what the server holds right now, which is also how a resume works.
-  // The caller has claimed the lock; it is released here once the run (including OCR queuing) ends.
+  // The caller has claimed the lock; release it after all file uploads settle.
   async function plan(documentId, list, signal, keep) {
     try {
       const [stored, job] = await Promise.all([
@@ -178,7 +171,7 @@ export function useUploadQueue({ onSettled } = {}) {
     items, skipped, busy, error, completion, counts,
     // The arrangement can change until the first upload starts.
     editable: !busy && items.every(item => item.status === 'ready'),
-    add, remove, clear, finish,
+    add, remove, clear,
     move: (key, to) => dispatch({ type: 'move', key, to }),
     sort: () => dispatch({ type: 'sort' }),
     upload, retryFailed,

@@ -49,6 +49,7 @@ export default function EditFiles({ route }) {
   const currentOcrActive = ['pending', 'processing'].includes(jobRequest.data?.status)
   const ocrActive = currentOcrActive || ((jobRequest.loading || jobRequest.error) && ocrJobWasActive.current)
   const ocrProcessing = jobRequest.data?.status === 'processing' || ((jobRequest.loading || jobRequest.error) && ocrJobWasActive.current)
+  const needsRecognition = pages.some(page => page.ocr_text == null) || !jobRequest.data || ['failed', 'cancelled'].includes(jobRequest.data.status)
   const savedLabelFor = image => savedPageLabels.current.has(image.id)
     ? savedPageLabels.current.get(image.id)
     : image.page_label ?? null
@@ -67,6 +68,10 @@ export default function EditFiles({ route }) {
     const timer = window.setInterval(jobRequest.retry, 3000)
     return () => window.clearInterval(timer)
   }, [id, jobRequest.loading, jobRequest.data?.status, jobRequest.error, jobRequest.retry])
+  useEffect(() => {
+    // The OCR worker updates page text separately from the job status response.
+    if (jobRequest.data?.status === 'done') pagesRequest.retry()
+  }, [jobRequest.data?.status, pagesRequest.retry])
 
   async function save(event) {
     event.preventDefault(); setBusy(true); setNotice(null)
@@ -94,7 +99,7 @@ export default function EditFiles({ route }) {
       else await documentsApi.cropImage(id, image.id, value)
       setEditingImageId(null)
       setPageOrder(null)
-      setPageNotice({ kind: 'success', text: kind === 'split' ? 'Image split into two pages. OCR is queued.' : 'Crop saved. OCR is queued.' })
+      setPageNotice({ kind: 'success', text: kind === 'split' ? 'Image split into two pages. Start OCR when the pages are ready.' : 'Crop saved. Start OCR when the pages are ready.' })
       setRefresh(current => current + 1)
     } catch (error) { setPageNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
   }
@@ -110,7 +115,7 @@ export default function EditFiles({ route }) {
       else await documentsApi.undoCrop(id, image.id)
       setEditingImageId(null)
       setPageOrder(null)
-      setPageNotice({ kind: 'success', text: 'Image edit undone. OCR is queued.' })
+      setPageNotice({ kind: 'success', text: 'Image edit undone. Start OCR when the pages are ready.' })
       setRefresh(current => current + 1)
     } catch (error) { setPageNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
   }
@@ -171,12 +176,12 @@ export default function EditFiles({ route }) {
       setRefresh(value => value + 1)
     } catch (error) { setPageNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
   }
-  async function retryOcr() {
+  async function startOcr() {
     if (busy) return
     setBusy(true); setPageNotice(null)
     try {
       await documentsApi.completeUpload(id)
-      setPageNotice({ kind: 'success', text: 'OCR retry queued.' })
+      setPageNotice({ kind: 'success', text: 'Text recognition queued.' })
       setRefresh(value => value + 1)
     } catch (error) { setPageNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
   }
@@ -215,11 +220,12 @@ export default function EditFiles({ route }) {
         <section className={styles.pages} aria-label="Document locations"><div className={styles.sectionHeading}><div><p className={styles.sectionKicker}>DOCUMENT LOCATIONS</p><h2>Places</h2></div></div><DocumentPlaces documentId={id} initial={record.locations ?? []} key={id} hideLabel /></section>
         <section className={styles.pages}>
           <div className={styles.sectionHeading}><div><p className={styles.sectionKicker}>IMAGE MANAGEMENT</p><h2>Scanned pages</h2></div><span className={styles.count}>{pagesRequest.data?.length ?? '—'} pages</span></div>
-          <p className={styles.ocrImpact}>Changing page images, order, or deleting a page can queue OCR/PDF processing. While processing runs, the current searchable PDF is unavailable.</p>
+          <p className={styles.ocrImpact}>Prepare crops, splits, and page order first. When the pages are ready, start text recognition below. Image changes remove an outdated searchable PDF until recognition runs again.</p>
           <div className={styles.ocrStatus} role={jobRequest.data?.status === 'failed' ? 'alert' : 'status'}>
-            <span>OCR status: {ocrStatusLabel(jobRequest.data, !jobRequest.loading, jobRequest.error)}</span>
+            <span>OCR status: {needsRecognition && !ocrActive && pages.length ? 'Pages need text recognition' : ocrStatusLabel(jobRequest.data, !jobRequest.loading, jobRequest.error)}</span>
             {ocrActive && <span>Page order and deletion wait for OCR to finish. Crop and split remain available while OCR is queued.</span>}
-            {jobRequest.data?.status === 'failed' && <><span>{jobRequest.data.error || 'The OCR job failed.'}</span><button type="button" disabled={busy} onClick={retryOcr}>Retry OCR</button></>}
+            {jobRequest.data?.status === 'failed' && <span>{jobRequest.data.error || 'The OCR job failed.'}</span>}
+            {pages.length > 0 && needsRecognition && !ocrActive && <button type="button" disabled={busy || labelSavePending} onClick={startOcr}>Start text recognition</button>}
             {jobRequest.error && <button type="button" onClick={jobRequest.retry}>Check status again</button>}
           </div>
           {!pagesRequest.data ? <p role={pagesRequest.error ? 'alert' : 'status'}>{pagesRequest.error?.message || 'Loading pages…'}</p> : pages.length === 0 ? <p>This document has no scanned pages.</p> : <>

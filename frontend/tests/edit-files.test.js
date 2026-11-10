@@ -68,7 +68,7 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
     throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
   })
   try {
-    assert.match(host.textContent, /Changing page images, order, or deleting a page can queue OCR\/PDF processing/)
+    assert.match(host.textContent, /Prepare crops, splits, and page order first/)
     const initialDocumentReads = requests.filter(([url, method]) => url === '/api/documents/7' && method === 'GET').length
     const initialPageReads = requests.filter(([url, method]) => url === '/api/documents/7/images' && method === 'GET').length
     const label = host.querySelector('input[placeholder="Page label, e.g. 6–7"]')
@@ -106,8 +106,8 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
     const put = requests.find(([url, method]) => url === '/api/documents/7/images/order' && method === 'PUT')
     assert.deepEqual(JSON.parse(put[2]), { image_ids: [13, 12] })
 
-    assert.ok(button('Retry OCR'))
-    await click(button('Retry OCR'))
+    assert.ok(button('Start text recognition'))
+    await click(button('Start text recognition'))
     assert.ok(requests.some(([url, method]) => url === '/api/documents/7/complete-upload' && method === 'POST'))
     assert.match(host.textContent, /OCR status: Queued/)
     assert.match(host.textContent, /Page order and deletion wait for OCR to finish/)
@@ -118,17 +118,15 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
 
 test('editor splits a page and offers undo on the new halves', async () => {
   let pages = [{ id: 12, filename: 'spread', position: 1, page_label: null, thumbnail_url: '/page-1.jpg', crop_box: null, crop_base_box: null, split_id: null }]
-  let jobStatus = 'done'
   const requests = []
   await mount(async (url, options = {}) => {
     requests.push([url, options.method || 'GET', options.body])
     if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [] })
     if (url === '/api/documents/7/images') return response(pages)
-    if (url === '/api/ocr-jobs/7') return response({ status: jobStatus, pages_done: jobStatus === 'done' ? pages.length : 0, pages_total: pages.length })
+    if (url === '/api/ocr-jobs/7') return response({ status: 'done', pages_done: pages.length, pages_total: pages.length })
     if (url === '/api/locations') return response([])
     if (url === '/api/documents') return response({ items: [], total: 0, page: 1, page_size: 20 })
     if (url === '/api/documents/7/images/12/split' && options.method === 'POST') {
-      jobStatus = 'pending'
       pages = [
         { ...pages[0], id: 13, filename: 'spread-left', split_id: 'pair', split_side: 'left', crop_box: [0, 0, 50, 60] },
         { ...pages[0], id: 14, filename: 'spread-right', position: 2, split_id: 'pair', split_side: 'right', crop_box: [50, 0, 100, 60] },
@@ -145,6 +143,7 @@ test('editor splits a page and offers undo on the new halves', async () => {
     assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/split'))[2]), { fraction: 0.5 })
     assert.equal([...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Undo split').length, 2)
     assert.equal(button('Undo split').disabled, false)
+    assert.ok(button('Start text recognition'))
   } finally { await cleanup() }
 })
 
@@ -169,6 +168,7 @@ test('OCR polling survives a temporary status failure and observes completion', 
       jobReads++
       if (jobReads === 1) return response({ status: 'pending', pages_done: 0, pages_total: 1, error: null })
       if (jobReads === 2) return response({ detail: 'Temporary server error' }, 503)
+      pages[0].ocr_text = 'Recognized text'
       return response({ status: 'done', pages_done: 1, pages_total: 1, error: null })
     }
     if (url === '/api/locations') return response([])
