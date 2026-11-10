@@ -6,6 +6,7 @@ import { parseLines } from '../services/documentForm'
 import { orderPages } from '../services/documentPages'
 import { ocrStatusLabel } from '../services/ocrStatus'
 import ProtectedImage from './ProtectedImage'
+import PageImageEditor from './PageImageEditor'
 import DocumentPlaces from './DocumentPlaces'
 import styles from './EditFiles.module.css'
 
@@ -30,6 +31,7 @@ export default function EditFiles({ route }) {
       : emptyForm
   const [notice, setNotice] = useState(null)
   const [pageNotice, setPageNotice] = useState(null)
+  const [editingImageId, setEditingImageId] = useState(null)
   const [busy, setBusy] = useState(false)
   const ocrJobWasActive = useRef(false)
   const [pageLabels, setPageLabels] = useState({})
@@ -82,6 +84,34 @@ export default function EditFiles({ route }) {
     setBusy(true); setPageNotice(null)
     try { await documentsApi.deleteImage(id, image.id); setPageNotice({ kind: 'success', text: 'Page deleted.' }); setRefresh(value => value + 1) }
     catch (error) { setPageNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
+  }
+  async function applyImageEdit(kind, image, value) {
+    if (busy || labelSavePending || ocrActive) return
+    setBusy(true); setPageNotice(null)
+    try {
+      if (kind === 'split') await documentsApi.splitImage(id, image.id, value)
+      else await documentsApi.cropImage(id, image.id, value)
+      setEditingImageId(null)
+      setPageOrder(null)
+      setPageNotice({ kind: 'success', text: kind === 'split' ? 'Image split into two pages. OCR is queued.' : 'Crop saved. OCR is queued.' })
+      setRefresh(current => current + 1)
+    } catch (error) { setPageNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
+  }
+  async function undoImageEdit(kind, image) {
+    if (busy || labelSavePending || ocrActive) return
+    const warning = kind === 'split'
+      ? 'Restore the original page? The two split pages, their labels, order, and OCR will be replaced.'
+      : 'Restore this page before its crop? Its current OCR will be replaced.'
+    if (!window.confirm(warning)) return
+    setBusy(true); setPageNotice(null)
+    try {
+      if (kind === 'split') await documentsApi.undoSplit(id, image.id)
+      else await documentsApi.undoCrop(id, image.id)
+      setEditingImageId(null)
+      setPageOrder(null)
+      setPageNotice({ kind: 'success', text: 'Image edit undone. OCR is queued.' })
+      setRefresh(current => current + 1)
+    } catch (error) { setPageNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
   }
   function savePageLabel(image, value) {
     const normalized = value.trim() || null
@@ -158,7 +188,7 @@ export default function EditFiles({ route }) {
 
   return <div className={styles.page}>
     <p className={styles.eyebrow}>ARCHIVE MANAGEMENT</p><h1>Edit files</h1>
-    <p className={styles.lead}>Choose a document to update its metadata or remove individual scanned pages.</p>
+    <p className={styles.lead}>Choose a document to update its metadata, edit scanned pages, or remove pages.</p>
     {!id ? <section className={styles.catalog} aria-label="Choose a document">
       <div className={styles.sectionHeading}><div><p className={styles.sectionKicker}>COLLECTION</p><h2>Choose a document</h2></div><span className={styles.count}>{listing.data?.total ?? '—'} files</span></div>
       <form className={styles.search} onSubmit={event => { event.preventDefault(); setSearch(query.trim()); setPageNumber(1) }}>
@@ -184,10 +214,10 @@ export default function EditFiles({ route }) {
         <section className={styles.pages} aria-label="Document locations"><div className={styles.sectionHeading}><div><p className={styles.sectionKicker}>DOCUMENT LOCATIONS</p><h2>Places</h2></div></div><DocumentPlaces documentId={id} initial={record.locations ?? []} key={id} hideLabel /></section>
         <section className={styles.pages}>
           <div className={styles.sectionHeading}><div><p className={styles.sectionKicker}>IMAGE MANAGEMENT</p><h2>Scanned pages</h2></div><span className={styles.count}>{pagesRequest.data?.length ?? '—'} pages</span></div>
-          <p className={styles.ocrImpact}>Changing page order or deleting a page can queue OCR/PDF processing. It rebuilds the searchable PDF and reruns OCR if saved text cannot be reused. While processing runs, the current searchable PDF is unavailable.</p>
+          <p className={styles.ocrImpact}>Changing page images, order, or deleting a page can queue OCR/PDF processing. While processing runs, the current searchable PDF is unavailable.</p>
           <div className={styles.ocrStatus} role={jobRequest.data?.status === 'failed' ? 'alert' : 'status'}>
             <span>OCR status: {ocrStatusLabel(jobRequest.data, !jobRequest.loading, jobRequest.error)}</span>
-            {ocrActive && <span>You can’t reorder pages while OCR is running. Wait for it to finish before reordering or deleting pages.</span>}
+            {ocrActive && <span>You can’t edit pages while OCR is running. Wait for it to finish before changing page images, order, or deletion.</span>}
             {jobRequest.data?.status === 'failed' && <><span>{jobRequest.data.error || 'The OCR job failed.'}</span><button type="button" disabled={busy} onClick={retryOcr}>Retry OCR</button></>}
             {jobRequest.error && <button type="button" onClick={jobRequest.retry}>Check status again</button>}
           </div>
@@ -195,7 +225,13 @@ export default function EditFiles({ route }) {
             <ol className={styles.pageList}>{orderedPages.map((image, index) => <li key={image.id}>
               <div className={styles.pageInfo}><span className={styles.thumbSlot}><ProtectedImage className={styles.pageThumbnail} src={image.thumbnail_url} alt={`Thumbnail of ${displayPageLabel(image)}`} loading="lazy" /></span><span className={styles.pageNumber}>{displayPageLabel(image)}</span><label><span className={styles.srOnly}>Page label</span><input placeholder="Page label, e.g. 6–7" disabled={labelStatuses[image.id] === 'Saving…'} value={pageLabels[image.id] ?? image.page_label ?? ''} onChange={event => { setPageLabels(current => ({ ...current, [image.id]: event.target.value })); setLabelStatuses(current => ({ ...current, [image.id]: 'Unsaved · saves when you leave this field' })) }} onBlur={event => savePageLabel(image, event.currentTarget.value)} /><span className={styles.labelStatus} aria-live="polite">{labelStatuses[image.id] || 'Auto-saves when you leave this field'}</span></label>
                 <div className={styles.orderControls} aria-label={`Reorder ${displayPageLabel(image)}`}><button type="button" aria-label={`Move ${displayPageLabel(image)} earlier`} disabled={busy || labelSavePending || ocrActive || index === 0} onClick={() => movePage(image.id, -1)}>↑</button><button type="button" aria-label={`Move ${displayPageLabel(image)} later`} disabled={busy || labelSavePending || ocrActive || index === orderedPages.length - 1} onClick={() => movePage(image.id, 1)}>↓</button></div>
-              </div><button type="button" disabled={busy || labelSavePending || ocrActive} className={styles.danger} onClick={() => removePage(image)}>Delete page</button>
+              </div><div className={styles.imageActions}>
+                <button type="button" disabled={busy || labelSavePending || ocrActive} onClick={() => setEditingImageId(current => current === image.id ? null : image.id)}>Crop / split</button>
+                {image.crop_box && JSON.stringify(image.crop_box) !== JSON.stringify(image.crop_base_box) && <button type="button" disabled={busy || labelSavePending || ocrActive} onClick={() => undoImageEdit('crop', image)}>Undo crop</button>}
+                {image.split_id && pages.filter(page => page.split_id === image.split_id).length === 2 && <button type="button" disabled={busy || labelSavePending || ocrActive} onClick={() => undoImageEdit('split', image)}>Undo split</button>}
+                <button type="button" disabled={busy || labelSavePending || ocrActive} className={styles.danger} onClick={() => removePage(image)}>Delete page</button>
+              </div>
+              {editingImageId === image.id && <PageImageEditor key={image.id} documentId={id} image={image} busy={busy} onApply={applyImageEdit} onClose={() => setEditingImageId(null)} />}
             </li>)}</ol>
             {hasUnsavedLabels && <button type="button" className={styles.saveLabels} disabled={busy} onClick={saveAllPageLabels}>Save all labels</button>}
             {orderChanged && <button type="button" className={styles.saveOrder} disabled={busy || labelSavePending || ocrActive} onClick={savePageOrder}>Save page order</button>}

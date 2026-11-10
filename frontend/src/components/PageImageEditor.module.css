@@ -1,0 +1,12 @@
+.editor{display:grid;gap:14px;padding:18px;background:#f6f0e4;border:1px solid #cfc3a8}
+.mode,.actions,.edges{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.mode label,.edges label,.slider{display:flex;align-items:center;gap:7px;font-size:13px}
+.preview{position:relative;display:inline-block;justify-self:start;max-width:100%;line-height:0;background:#28251f}
+.preview img{display:block;max-width:100%;max-height:460px;width:auto;height:auto}
+.splitLine{position:absolute;top:0;bottom:0;width:3px;background:#f5c84a;box-shadow:0 0 0 1px #28251f}
+.cropOutline{position:absolute;box-sizing:border-box;border:3px solid #f5c84a;box-shadow:0 0 0 1px #28251f}
+.slider{display:grid;justify-items:start}
+.slider input{width:min(420px,100%)}
+.edges input{width:68px;padding:6px}
+.editor p{margin:0;font-size:12px;line-height:1.5}
+.actions button{padding:9px 14px}

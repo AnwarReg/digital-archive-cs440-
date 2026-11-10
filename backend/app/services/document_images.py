@@ -355,7 +355,9 @@ def delete_image(db: Session, document_id: int, image_id: int) -> None:
     # saved OCR lines and does not generate a new summary, so invalidate the old
     # one here rather than letting publication preserve a summary for deleted text.
     document.summary = None
-    keys = (image.original_key, image.image_key, image.thumbnail_key)
+    # Split halves share one archived source; delete it only with the last page.
+    source_key = image.original_key
+    keys = (image.image_key, image.thumbnail_key)
     db.delete(image)
     document.ocr_pdf_key = None
     for job in job_rows:
@@ -363,6 +365,12 @@ def delete_image(db: Session, document_id: int, image_id: int) -> None:
         job.error = "Page deleted before OCR completed."
         job.finished_at = func.now()
     db.flush()
+    source_in_use = db.scalar(select(func.count()).select_from(DocumentImage).where(
+        DocumentImage.document_id == document_id,
+        DocumentImage.original_key == source_key,
+    ))
+    if not source_in_use:
+        keys += (source_key,)
     # Keep page numbers continuous (1..N); the remaining pages keep their order.
     remaining = list(db.scalars(
         select(DocumentImage)

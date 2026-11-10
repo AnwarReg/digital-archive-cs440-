@@ -28,6 +28,13 @@ class DocumentImage(Base):
     original_key: Mapped[str]
     image_key: Mapped[str]
     thumbnail_key: Mapped[str]
+    crop_box: Mapped[list[int] | None] = mapped_column(JSONB)
+    crop_base_box: Mapped[list[int] | None] = mapped_column(JSONB)
+    split_id: Mapped[str | None]
+    split_side: Mapped[str | None]
+    split_source_filename: Mapped[str | None]
+    split_source_page_label: Mapped[str | None]
+    split_source_box: Mapped[list[int] | None] = mapped_column(JSONB)
     ocr_text: Mapped[str | None] = mapped_column(Text)
     ocr_lines: Mapped[list[dict] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(

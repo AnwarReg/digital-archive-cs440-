@@ -49,6 +49,10 @@ export const documentsApi = {
   // Fetch protected PDF bytes with Clerk's token instead of exposing the filesystem key.
   searchablePdf: (id, options = {}) => request(documentPath(id, '/searchable-pdf'), { ...options, blob: true }),
   updateImage: (documentId, imageId, payload, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}`), { ...options, method: 'PATCH', body: payload }),
+  cropImage: (documentId, imageId, box) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/crop`), { method: 'POST', body: box }),
+  undoCrop: (documentId, imageId) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/undo-crop`), { method: 'POST' }),
+  splitImage: (documentId, imageId, fraction) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/split`), { method: 'POST', body: { fraction } }),
+  undoSplit: (documentId, imageId) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/undo-split`), { method: 'POST' }),
   deleteImage: (documentId, imageId, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}`), { ...options, method: 'DELETE' }),
   // The complete ordered page ID list is saved atomically by the page-order endpoint.
   reorderImages: (documentId, imageIds, options = {}) => request(documentPath(documentId, '/images/order'), { ...options, method: 'PUT', body: { image_ids: imageIds } }),

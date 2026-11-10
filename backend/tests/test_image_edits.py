@@ -1,0 +1,100 @@
+import io
+
+from PIL import Image
+from sqlalchemy import select
+
+from app.models import Document, DocumentImage, OcrJob
+
+
+def _upload(client, document_id):
+    # Two colors make a real split distinguishable from duplicated page images.
+    source = Image.new("RGB", (100, 60), "red")
+    source.paste("blue", (50, 0, 100, 60))
+    raw = io.BytesIO()
+    source.save(raw, format="PNG")
+    raw.seek(0)
+    response = client.post(
+        f"/api/documents/{document_id}/images",
+        files={"file": ("spread.png", raw, "image/png")},
+        data={"position": "1"},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_split_creates_two_active_pages_and_undo_restores_source(client, db_session, private_media_root):
+    document = Document(reference="SPLIT-1")
+    db_session.add(document)
+    db_session.commit()
+    original = _upload(client, document.id)
+    original_row = db_session.get(DocumentImage, original["id"])
+    source_key = original_row.original_key
+    original_row.ocr_text = "Old combined transcription"
+    old_pdf = private_media_root / "ocr" / str(document.id) / "searchable-old.pdf"
+    old_pdf.parent.mkdir(parents=True)
+    old_pdf.write_bytes(b"%PDF-1.4 old")
+    document.ocr_pdf_key = f"ocr/{document.id}/{old_pdf.name}"
+    db_session.commit()
+
+    response = client.post(f"/api/documents/{document.id}/images/{original['id']}/split", json={"fraction": 0.5})
+    assert response.status_code == 200, response.text
+    halves = response.json()
+    assert [page["position"] for page in halves] == [1, 2]
+    assert [page["split_side"] for page in halves] == ["left", "right"]
+    assert len({page["split_id"] for page in halves}) == 1
+    assert client.get(f"/api/documents/{document.id}/images").json() == halves
+    assert all(page["ocr_text"] is None for page in halves)
+    assert not old_pdf.exists()
+    db_session.refresh(document)
+    assert document.ocr_pdf_key is None
+    assert private_media_root.joinpath(source_key).is_file()
+    for page, color in zip(halves, ("red", "blue")):
+        row = db_session.get(DocumentImage, page["id"])
+        with Image.open(private_media_root / row.image_key) as image:
+            assert image.size == (50, 60)
+            pixel = image.getpixel((25, 30))
+            assert (pixel[0] > pixel[2]) == (color == "red")
+    assert len(db_session.scalars(select(OcrJob).where(OcrJob.document_id == document.id)).all()) == 1
+
+    response = client.post(f"/api/documents/{document.id}/images/{halves[0]['id']}/undo-split")
+    assert response.status_code == 200, response.text
+    restored = response.json()
+    assert restored["filename"] == "spread"
+    assert restored["split_id"] is None
+    with Image.open(private_media_root / db_session.get(DocumentImage, restored["id"]).image_key) as image:
+        assert image.size == (100, 60)
+    assert private_media_root.joinpath(source_key).is_file()
+    assert len(client.get(f"/api/documents/{document.id}/images").json()) == 1
+
+
+def test_crop_and_undo_keep_uploaded_original(client, db_session, private_media_root):
+    document = Document(reference="CROP-1")
+    db_session.add(document)
+    db_session.commit()
+    original = _upload(client, document.id)
+    source_key = db_session.get(DocumentImage, original["id"]).original_key
+
+    response = client.post(f"/api/documents/{document.id}/images/{original['id']}/crop",
+                           json={"left": 0, "top": 0, "right": 0.5, "bottom": 1})
+    assert response.status_code == 200, response.text
+    cropped = response.json()
+    assert cropped["crop_box"] == [0, 0, 50, 60]
+    with Image.open(private_media_root / db_session.get(DocumentImage, original["id"]).image_key) as image:
+        assert image.size == (50, 60)
+
+    response = client.post(f"/api/documents/{document.id}/images/{original['id']}/undo-crop")
+    assert response.status_code == 200, response.text
+    assert response.json()["crop_box"] is None
+    assert private_media_root.joinpath(source_key).is_file()
+
+
+def test_deleting_one_split_half_keeps_shared_source(client, db_session, private_media_root):
+    document = Document(reference="SPLIT-DELETE")
+    db_session.add(document)
+    db_session.commit()
+    original = _upload(client, document.id)
+    source_key = db_session.get(DocumentImage, original["id"]).original_key
+    halves = client.post(f"/api/documents/{document.id}/images/{original['id']}/split", json={"fraction": 0.5}).json()
+    assert client.delete(f"/api/documents/{document.id}/images/{halves[0]['id']}").status_code == 204
+    assert private_media_root.joinpath(source_key).is_file()
+    assert client.post(f"/api/documents/{document.id}/images/{halves[1]['id']}/undo-split").status_code == 409

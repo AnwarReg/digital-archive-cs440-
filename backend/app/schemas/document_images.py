@@ -8,6 +8,19 @@ class DocumentImageUpdate(BaseModel):
     page_label: str | None = None
 
 
+class ImageCrop(BaseModel):
+    # Fractions refer to the unchanged uploaded source, not a scaled browser preview.
+    left: float = Field(ge=0, lt=1)
+    top: float = Field(ge=0, lt=1)
+    right: float = Field(gt=0, le=1)
+    bottom: float = Field(gt=0, le=1)
+
+
+class ImageSplit(BaseModel):
+    # The editor defaults to the center but may move the dividing line.
+    fraction: float = Field(gt=0, lt=1)
+
+
 class DocumentImageOrder(BaseModel):
     """The document's complete new page order, first page first."""
 
@@ -32,6 +45,10 @@ class DocumentImageRead(BaseModel):
     position: int
     page_label: str | None
     ocr_text: str | None
+    crop_box: list[int] | None
+    crop_base_box: list[int] | None
+    split_id: str | None
+    split_side: str | None
     created_at: datetime
 
     @computed_field
