@@ -110,7 +110,7 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
     await click(button('Retry OCR'))
     assert.ok(requests.some(([url, method]) => url === '/api/documents/7/complete-upload' && method === 'POST'))
     assert.match(host.textContent, /OCR status: Queued/)
-    assert.match(host.textContent, /You can’t edit pages while OCR is running/)
+    assert.match(host.textContent, /Page order and deletion wait for OCR to finish/)
     assert.equal(host.querySelector('[aria-label="Move Endpaper later"]').disabled, true)
     assert.equal(button('Delete page').disabled, true)
   } finally { await cleanup() }
@@ -118,15 +118,17 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
 
 test('editor splits a page and offers undo on the new halves', async () => {
   let pages = [{ id: 12, filename: 'spread', position: 1, page_label: null, thumbnail_url: '/page-1.jpg', crop_box: null, crop_base_box: null, split_id: null }]
+  let jobStatus = 'done'
   const requests = []
   await mount(async (url, options = {}) => {
     requests.push([url, options.method || 'GET', options.body])
     if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [] })
     if (url === '/api/documents/7/images') return response(pages)
-    if (url === '/api/ocr-jobs/7') return response({ status: 'done', pages_done: pages.length, pages_total: pages.length })
+    if (url === '/api/ocr-jobs/7') return response({ status: jobStatus, pages_done: jobStatus === 'done' ? pages.length : 0, pages_total: pages.length })
     if (url === '/api/locations') return response([])
     if (url === '/api/documents') return response({ items: [], total: 0, page: 1, page_size: 20 })
     if (url === '/api/documents/7/images/12/split' && options.method === 'POST') {
+      jobStatus = 'pending'
       pages = [
         { ...pages[0], id: 13, filename: 'spread-left', split_id: 'pair', split_side: 'left', crop_box: [0, 0, 50, 60] },
         { ...pages[0], id: 14, filename: 'spread-right', position: 2, split_id: 'pair', split_side: 'right', crop_box: [50, 0, 100, 60] },
@@ -142,6 +144,7 @@ test('editor splits a page and offers undo on the new halves', async () => {
     await click(button('Create two pages'))
     assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/split'))[2]), { fraction: 0.5 })
     assert.equal([...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Undo split').length, 2)
+    assert.equal(button('Undo split').disabled, false)
   } finally { await cleanup() }
 })
 
