@@ -15,11 +15,11 @@ async function click(node) {
   await act(async () => node.click())
   await settle()
 }
-async function mount(fetcher) {
+async function mount(fetcher, route = { id: '7' }) {
   globalThis.fetch = fetcher
   host = document.createElement('div'); document.body.append(host)
   root = createRoot(host)
-  await act(async () => root.render(React.createElement(EditFiles, { route: { id: '7' } })))
+  await act(async () => root.render(React.createElement(EditFiles, { route })))
   await settle()
 }
 async function cleanup() { await act(async () => root.unmount()); host.remove() }
@@ -34,6 +34,32 @@ before(async () => {
   ;({ default: EditFiles } = await server.ssrLoadModule('/src/components/EditFiles.jsx'))
 })
 after(async () => { globalThis.fetch = originalFetch; await server?.close(); dom?.window.close() })
+
+test('the document list can delete a record without opening it', async () => {
+  const requests = []
+  let items = [{ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [] }]
+  await mount(async (url, options = {}) => {
+    requests.push([url, options.method || 'GET'])
+    if (url.startsWith('/api/documents?')) return response({ items, total: items.length, page: 1, page_size: 20 })
+    if (url === '/api/documents/7' && options.method === 'DELETE') {
+      items = []
+      return response(null, 204)
+    }
+    throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
+  }, {})
+  try {
+    dom.window.confirm = message => { confirmMessages.push(message); return false }
+    await click(host.querySelector('[aria-label="Delete document ARCHIVE/7"]'))
+    assert.match(confirmMessages.at(-1), /ARCHIVE\/7/)
+    assert.equal(requests.filter(([, method]) => method === 'DELETE').length, 0)
+
+    dom.window.confirm = message => { confirmMessages.push(message); return true }
+    await click(host.querySelector('[aria-label="Delete document ARCHIVE/7"]'))
+    assert.equal(requests.filter(([, method]) => method === 'DELETE').length, 1)
+    assert.match(host.textContent, /Document “ARCHIVE\/7” deleted/)
+    assert.match(host.textContent, /No documents found/)
+  } finally { await cleanup() }
+})
 
 test('edit files saves a full page reorder once and retries failed OCR', async () => {
   confirmMessages.length = 0

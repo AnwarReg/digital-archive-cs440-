@@ -14,6 +14,8 @@ If an upload fails after the document record is created, the record remains and 
 
 Document deletion is a **soft delete**. The backend sets `documents.deleted_at` and hides that row from the document list and detail endpoints. It also clears the published PDF key and cancels pending OCR work. The row and its image records remain in the database for history. A new document with the same reference is a separate record with a new ID; it does not recover or overwrite the deleted record or its images.
 
+An editor can delete a document either from its Edit files detail page or directly from the Edit files document list. Both actions confirm the reference and call the same delete endpoint. The list refreshes after a successful deletion and displays an error if the request fails.
+
 Before the fix, PostgreSQL enforced a unique constraint on `documents.reference` across **all** rows. This included rows with `deleted_at` set. Consequently, the editor could correctly show “No documents yet” while creating a document with the reference of a deleted row returned HTTP 409, “A document with this reference already exists.” The frontend's active-document lookup could not offer that hidden row as an upload destination. This was a database constraint issue, not an upload retry issue.
 
 The local incident exposed one more diagnostic trap: Docker contained both `archive` and `archive_main_local`. The running backend was connected to `archive_main_local`; an initial check of `archive` found a visible `T 70/30` and led to the wrong conclusion. Checking the backend's active database showed deleted `T 70/30` rows and no visible document. When investigating a mismatch between the editor and SQL, confirm the database used by the running backend before interpreting its rows.

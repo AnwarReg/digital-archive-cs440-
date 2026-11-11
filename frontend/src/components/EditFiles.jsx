@@ -30,6 +30,8 @@ export default function EditFiles({ route }) {
       ? { reference: record.reference, authors: record.authors.join('\n'), subjects: record.subjects.join('\n'), year_from: record.year_from ?? '', year_to: record.year_to ?? '' }
       : emptyForm
   const [notice, setNotice] = useState(null)
+  const [listNotice, setListNotice] = useState(null)
+  const [listBusyId, setListBusyId] = useState(null)
   const [pageNotice, setPageNotice] = useState(null)
   const [editingImageId, setEditingImageId] = useState(null)
   const [savedImageEdit, setSavedImageEdit] = useState(null)
@@ -197,6 +199,20 @@ export default function EditFiles({ route }) {
     catch (error) { setNotice({ kind: 'error', text: error.message }); setBusy(false) }
   }
 
+  async function removeListedDocument(item) {
+    if (listBusyId !== null) return
+    if (!window.confirm(`Delete the entire document “${item.reference}”? It will disappear from the archive and cannot be restored in the editor.`)) return
+    setListBusyId(item.id); setListNotice(null)
+    try {
+      await documentsApi.delete(item.id)
+      setListNotice({ kind: 'success', text: `Document “${item.reference}” deleted.` })
+      // Move back when the final item on a later page is removed.
+      if (listing.data?.items.length === 1 && pageNumber > 1) setPageNumber(pageNumber - 1)
+      else setRefresh(value => value + 1)
+    } catch (error) { setListNotice({ kind: 'error', text: error.message }) }
+    finally { setListBusyId(null) }
+  }
+
   return <div className={styles.page}>
     <p className={styles.eyebrow}>ARCHIVE MANAGEMENT</p><h1>Edit files</h1>
     <p className={styles.lead}>Choose a document to update its metadata, edit scanned pages, or remove pages.</p>
@@ -205,8 +221,9 @@ export default function EditFiles({ route }) {
       <form className={styles.search} onSubmit={event => { event.preventDefault(); setSearch(query.trim()); setPageNumber(1) }}>
         <label className={styles.srOnly} htmlFor="edit-search">Find a document</label><div><span className={styles.searchIcon} aria-hidden="true">⌕</span><input id="edit-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search references and metadata" /><button type="submit">Search archive <span aria-hidden="true">→</span></button></div>
       </form>
+      {listNotice && <p className={listNotice.kind === 'error' ? styles.error : styles.success} role={listNotice.kind === 'error' ? 'alert' : 'status'}>{listNotice.text}</p>}
       {!listing.data ? <p role={listing.error ? 'alert' : 'status'}>{listing.error?.message || 'Loading documents…'} {listing.error && <button onClick={listing.retry}>Try again</button>}</p> : listing.data.items.length === 0 ? <p>No documents found.</p> : <>
-        <ul className={styles.list}>{listing.data.items.map(item => <li key={item.id}><span className={styles.fileMark} aria-hidden="true">D</span><div className={styles.fileSummary}><strong>{item.reference}</strong><span>{item.authors.join(', ') || 'No author recorded'} <i aria-hidden="true">·</i> {item.subjects.length ? item.subjects.join(', ') : 'No subjects recorded'}</span></div><a href={`#view=edit&id=${item.id}`}>Edit file <span aria-hidden="true">→</span></a></li>)}</ul>
+        <ul className={styles.list}>{listing.data.items.map(item => <li key={item.id}><span className={styles.fileMark} aria-hidden="true">D</span><div className={styles.fileSummary}><strong>{item.reference}</strong><span>{item.authors.join(', ') || 'No author recorded'} <i aria-hidden="true">·</i> {item.subjects.length ? item.subjects.join(', ') : 'No subjects recorded'}</span></div><a href={`#view=edit&id=${item.id}`}>Edit file <span aria-hidden="true">→</span></a><button type="button" className={styles.danger} aria-label={`Delete document ${item.reference}`} disabled={listBusyId !== null} onClick={() => removeListedDocument(item)}>{listBusyId === item.id ? 'Deleting…' : 'Delete'}</button></li>)}</ul>
         <nav className={styles.pagination}><button disabled={pageNumber <= 1} onClick={() => setPageNumber(pageNumber - 1)}>← Previous</button><span>Page {listing.data.page} of {Math.max(1, Math.ceil(listing.data.total / listing.data.page_size))}</span><button disabled={pageNumber * listing.data.page_size >= listing.data.total} onClick={() => setPageNumber(pageNumber + 1)}>Next →</button></nav>
       </>}
     </section> : <>
