@@ -1,0 +1,136 @@
+"""Whole-page reading with example pages. Synthetic pages and a fake client only."""
+
+from types import SimpleNamespace
+
+import pytest
+from PIL import Image
+
+from app.pipeline import engines
+from app.pipeline.engines import GeminiEngine, _align_text_to_boxes, _example_messages, _parse_page_lines
+
+
+class FakeClient:
+    """Records every request and answers with a fixed transcription."""
+
+    def __init__(self, answer):
+        self.requests = []
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+        self._answer = answer
+
+    def _create(self, **request):
+        self.requests.append(request)
+        choice = SimpleNamespace(message=SimpleNamespace(content=self._answer), finish_reason='stop')
+        return SimpleNamespace(choices=[choice], usage=None)
+
+
+def page(path, size=(400, 200)):
+    Image.new('RGB', size, 'white').save(path)
+    return path
+
+
+@pytest.fixture
+def engine_with(tmp_path, monkeypatch):
+    monkeypatch.setattr(engines.settings, 'OCR_READING', 'whole_page')
+    monkeypatch.setattr(engines.settings, 'OCR_EXAMPLES_DIR', tmp_path / 'examples')
+
+    def make(answer, boxes):
+        monkeypatch.setattr(engines, '_segment_image', lambda _path: boxes)
+        engine = GeminiEngine('test-key')
+        engine._client = FakeClient(answer)
+        return engine
+    return make
+
+
+# --- matching text lines to Kraken's boxes -----------------------------------------
+
+def test_one_text_line_per_box_in_order():
+    boxes = [(0, 0, 300, 20), (0, 30, 300, 50), (0, 60, 150, 80)]
+    texts = ['six barrels of salt and two', 'bolts of cloth for the use', 'of the fort']
+    assert _align_text_to_boxes(texts, boxes) == [(0, texts[0]), (1, texts[1]), (2, texts[2])]
+
+
+def test_a_stray_mark_box_stays_empty():
+    boxes = [(0, 0, 300, 20), (0, 25, 20, 40), (0, 50, 300, 70)]   # the middle box is a smudge
+    texts = ['six barrels of salt and two', 'bolts of cloth for the use']
+    assert _align_text_to_boxes(texts, boxes) == [(0, texts[0]), (2, texts[1])]
+
+
+def test_an_extra_text_line_joins_the_box_before_it():
+    boxes = [(0, 0, 300, 20), (0, 30, 300, 50)]
+    texts = ['six barrels of salt', 'and two', 'bolts of cloth for the use']
+    assert _align_text_to_boxes(texts, boxes) == [(0, 'six barrels of salt and two'), (1, texts[2])]
+
+
+def test_nothing_to_align():
+    assert _align_text_to_boxes([], [(0, 0, 10, 10)]) == []
+    assert _align_text_to_boxes(['text'], []) == []
+
+
+def test_a_paragraph_is_spread_over_the_lines_by_width():
+    boxes = [(0, 0, 200, 20), (0, 30, 200, 50), (0, 60, 100, 80)]
+    paragraph = ['aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj']
+    pairs = engines._place_text(paragraph, boxes)
+    assert [box for box, _ in pairs] == [0, 1, 2]
+    assert ' '.join(text for _, text in pairs) == paragraph[0]           # every word, in order
+    assert len(pairs[0][1]) > len(pairs[2][1])                            # the wider line holds more
+
+
+def test_line_by_line_answers_are_matched_not_spread():
+    boxes = [(0, 0, 300, 20), (0, 30, 300, 50)]
+    texts = ['six barrels of salt', 'two bolts of cloth']
+    assert engines._place_text(texts, boxes) == [(0, texts[0]), (1, texts[1])]
+
+
+def test_page_lines_drop_blank_lines_and_control_characters():
+    assert _parse_page_lines('six barrels\n\n  of salt\x07 \n') == ['six barrels', 'of salt']
+
+
+# --- example pages ------------------------------------------------------------------
+
+def test_examples_are_pages_with_their_transcriptions(tmp_path):
+    for name in ('A', 'B', 'C'):
+        page(tmp_path / f'{name}.jpg')
+        (tmp_path / f'{name}.txt').write_text(f'text {name}\n')
+    page(tmp_path / 'untranscribed.jpg')
+
+    messages = _example_messages(tmp_path, 2)
+    assert [m['role'] for m in messages] == ['user', 'assistant', 'user', 'assistant']
+    assert [m['content'] for m in messages if m['role'] == 'assistant'] == ['text A', 'text B']
+
+
+def test_no_examples_without_the_folder_or_with_count_zero(tmp_path):
+    assert _example_messages(tmp_path / 'missing', 4) == []
+    page(tmp_path / 'A.jpg')
+    (tmp_path / 'A.txt').write_text('text')
+    assert _example_messages(tmp_path, 0) == []
+
+
+# --- the engine ----------------------------------------------------------------------
+
+def test_reads_the_clean_page_after_the_examples(tmp_path, engine_with):
+    examples = tmp_path / 'examples'
+    examples.mkdir()
+    page(examples / 'A.jpg')
+    (examples / 'A.txt').write_text('an example')
+    engine = engine_with('six barrels of salt\nof the fort', [(10, 10, 390, 40), (10, 60, 200, 90)])
+
+    lines = engine.recognize(page(tmp_path / 'page.png'))
+
+    assert [' '.join(w.text for w in line.words) for line in lines] == ['six barrels of salt', 'of the fort']
+    assert lines[1].bbox == (10, 60, 200, 90)
+    request = engine._client.requests[0]
+    assert request['temperature'] == 0
+    assert [m['role'] for m in request['messages']] == ['user', 'assistant', 'user']
+
+
+def test_blank_page_skips_the_model(tmp_path, engine_with):
+    engine = engine_with('unused', [])
+    assert engine.recognize(page(tmp_path / 'page.png')) == []
+    assert engine._client.requests == []
+
+
+@pytest.mark.parametrize('answer', ['\n \n', 'a\nb\n.'])
+def test_empty_or_junk_answers_are_rejected(tmp_path, engine_with, answer):
+    engine = engine_with(answer, [(10, 10, 390, 40)])
+    with pytest.raises((ValueError, RuntimeError)):
+        engine.recognize(page(tmp_path / 'page.png'))

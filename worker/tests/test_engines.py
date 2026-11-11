@@ -10,6 +10,12 @@ from app.pipeline.engines import FakeEngine, GeminiEngine
 FIXTURE_HOCR = Path(__file__).parent / 'fixtures' / 'sample.hocr'
 
 
+@pytest.fixture(autouse=True)
+def numbered_box_reading(monkeypatch):
+    # These tests cover the numbered-box method; test_whole_page.py covers the default.
+    monkeypatch.setattr(engines.settings, 'OCR_READING', 'numbered_boxes')
+
+
 def test_fake_engine_returns_lines(tmp_path):
     engine = FakeEngine(fixture_hocr=FIXTURE_HOCR)
     fake_image = tmp_path / 'page.png'

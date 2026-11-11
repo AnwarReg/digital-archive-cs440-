@@ -38,6 +38,32 @@ starts with the normal deployment Compose stack; test with synthetic images firs
 For local development, the root `docker-compose.yml` runs it under the `ocr` profile
 (see "OCR worker" in the root README).
 
+## How a page is read
+
+By default (`OCR_READING=whole_page`) Gemini reads the clean page, then each of its
+text lines is matched to one of Kraken's line boxes, so the searchable PDF still puts
+the text over the handwriting. Before each page Gemini sees up to `OCR_EXAMPLE_COUNT`
+(default 4) earlier pages with their correct transcriptions (few-shot examples). On
+the team's first 5 hand-transcribed pages this lowered errors from 14.7% to 5.8% of
+characters and 25.8% to 11.2% of words, compared with the numbered-box method.
+
+The examples are pairs `NAME.jpg` + `NAME.txt` (a single page and its transcription,
+following the team's transcription guide) in `OCR_EXAMPLES_DIR`. Compose mounts the
+git-ignored `data/ocr-examples/` there. They are archive data: keep them out of the
+repository, and remember that they are sent to OpenRouter with every page. Pages full
+of abbreviations and lists made better examples than plain prose. Without examples
+the worker still reads whole pages.
+
+Gemini copies the examples' layout: with examples written in paragraphs it answers in
+paragraphs, and the words are then spread over Kraken's lines in proportion to each
+line's width (close to, but not exactly, where they were written). Examples written
+one line per page line keep the exact line matching.
+
+`OCR_READING=numbered_boxes` restores the earlier method, where Gemini transcribes
+numbered boxes drawn on the page.
+
+## Tests
+
 For local tests, install `requirements-dev.txt` and run `pytest` from `worker/`.
 The tests use a fake OCR engine and synthetic images, not an API key or real
 archive files.
