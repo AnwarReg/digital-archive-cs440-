@@ -28,7 +28,7 @@ function Notice({ request, children }) {
 // What happened once uploading started: retry failed files and direct editors to page preparation.
 // `retryReady` offers to start again when the run stopped before any image was sent (for example,
 // the document was created but the server could not list its images), keeping the chosen order.
-function UploadOutcome({ queue, documentId, retryReady = false, children }) {
+function UploadOutcome({ queue, retryReady = false, children }) {
   const { counts, completion, busy, items } = queue
   const allSaved = items.length > 0 && (counts.uploaded || 0) + (counts.existing || 0) === items.length
   return <>
@@ -41,14 +41,13 @@ function UploadOutcome({ queue, documentId, retryReady = false, children }) {
       <button onClick={() => queue.retryFailed(documentId)}>Retry {counts.failed} failed</button>
     </div>}
     {completion.state === 'saved' && <div className={styles.success} role="status">
-      <p><strong>All images saved.</strong> Review crops and splits in Edit files, then start text recognition there.</p>
-      <a href={`#view=edit&id=${documentId}`}>Review and prepare pages →</a>
+      <p><strong>All images saved.</strong> Review the resulting pages below. You can adjust them and start text recognition on this screen.</p>
       {children}
     </div>}
     {/* Existing uploads can be reviewed without starting recognition prematurely. */}
     {allSaved && !busy && !counts.uploaded && completion.state === 'idle' && <div className={styles.notice}>
       <p>Every chosen image is already stored on this document.</p>
-      <a href={`#view=edit&id=${documentId}`}>Review and prepare pages →</a>
+      <p>Review the resulting pages below before starting text recognition.</p>
     </div>}
   </>
 }
@@ -91,16 +90,18 @@ function StoredPagePreparation({ documentId, disabled = false }) {
 
   return <section className={styles.preparation} aria-label="Prepare uploaded pages">
     <h2>Review uploaded pages</h2>
-    <p>Adjust any page, including NEF images decoded by the server. Start text recognition only when the pages are ready.</p>
+    <p>These are the images readers and the searchable PDF will use. Adjust any page, including NEF images decoded by the server, before starting text recognition.</p>
     {pagesRequest.loading ? <p>Loading pages…</p> : pagesRequest.error ? <p role="alert">{pagesRequest.error.message}</p> : pages.map(page => <div key={page.id} className={styles.preparedPage}>
-      <ProtectedImage src={page.thumbnail_url} alt={`Thumbnail of ${page.filename}`} />
-      <span>{page.filename}</span>
+      <figure><ProtectedImage src={`/api/documents/${documentId}/images/${page.id}/file?variant=full`} alt={`Final page ${page.filename}`} /><figcaption>{page.position}. {page.filename}</figcaption></figure>
       <button type="button" disabled={busy || processing} onClick={() => setEditing(current => current === page.id ? null : page.id)}>Crop / split</button>
       {page.crop_box && JSON.stringify(page.crop_box) !== JSON.stringify(page.crop_base_box) && <button type="button" disabled={busy || processing} onClick={() => undo('crop', page)}>Undo crop</button>}
       {page.split_id && pages.filter(other => other.split_id === page.split_id).length === 2 && <button type="button" disabled={busy || processing} onClick={() => undo('split', page)}>Undo split</button>}
       {editing === page.id && <PageImageEditor documentId={documentId} image={page} onApply={apply} onClose={() => setEditing(null)} busy={busy} />}
     </div>)}
-    {pages.length > 0 && !active && <button type="button" disabled={busy || disabled} onClick={start}>Start text recognition</button>}
+    {pages.length > 0 && !active && <div className={styles.startRecognition}>
+      <p>When every displayed page looks right, start text recognition. This uses the external OCR API.</p>
+      <button type="button" disabled={busy || disabled || editing !== null} onClick={start}>Start text recognition</button>
+    </div>}
     {active && <p role="status">Text recognition is {jobRequest.data.status}.</p>}
     {error && <p role="alert">{error}</p>}
   </section>
@@ -182,7 +183,7 @@ function NewDocument({ onReset }) {
           <p>{plural(placeResult.failed.length, 'place')} could not be linked: {placeResult.failed.map(failure => failure.place.name).join(', ')}. {placeResult.failed[0].message}</p>
           <button onClick={retryPlaces}>Retry linking</button>
         </div>}
-        {created && <UploadOutcome queue={queue} documentId={created.id} retryReady>
+        {created && <UploadOutcome queue={queue} retryReady>
           <p className={styles.nextSteps}>
             <a className={styles.primaryLink} href={documentHash(created.id)}>View document →</a>
             <button onClick={onReset}>Create another document</button>
@@ -228,7 +229,7 @@ function ExistingDocument({ id }) {
           <button onClick={jobRequest.retry}>Check again</button>
         </div>}
         {ready > 0 && queue.editable && <button className={styles.primary} disabled={activeJob} onClick={() => queue.upload(id)}>Upload {plural(ready, 'image')}</button>}
-        <UploadOutcome queue={queue} documentId={id}>
+        <UploadOutcome queue={queue}>
           <p className={styles.nextSteps}>
             <a className={styles.primaryLink} href={documentHash(id)}>View document →</a>
             <button onClick={queue.clear}>Add more images</button>
