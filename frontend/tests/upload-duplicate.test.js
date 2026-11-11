@@ -122,7 +122,7 @@ test('saving an adjustment keeps the upload editor open and can switch images', 
   }
 })
 
-test('uploaded split pages expose OCR on Add documents before and after page review', async () => {
+test('uploaded split pages expose one OCR action on Add documents', async () => {
   const requests = []
   globalThis.fetch = async (url, options = {}) => {
     requests.push([url, options.method || 'GET'])
@@ -144,7 +144,7 @@ test('uploaded split pages expose OCR on Add documents before and after page rev
     const review = host.querySelector('#upload-page-review')
     assert.ok(review, 'review stays on the Add documents screen')
     const startButtons = [...review.querySelectorAll('button')].filter(button => button.textContent === 'Start text recognition')
-    assert.equal(startButtons.length, 2)
+    assert.equal(startButtons.length, 1)
     assert.ok(startButtons[0].compareDocumentPosition(review.querySelector('figure')) & Node.DOCUMENT_POSITION_FOLLOWING)
     assert.match(review.textContent, /DSC_0205-left/)
     assert.match(review.textContent, /DSC_0205-right/)

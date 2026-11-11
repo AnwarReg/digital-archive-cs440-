@@ -67,8 +67,8 @@ function StoredPagePreparation({ documentId, disabled = false }) {
   const processing = disabled || jobRequest.data?.status === 'processing'
   const active = isActiveJob(jobRequest.data)
 
-  // Keep the OCR choice beside the review heading as well as after the final page.
-  // Full-size split pages can make the bottom control several screens away.
+  // Keep the OCR choice beside the review heading; full-size split pages can
+  // make a control after the final page several screens away.
   const recognitionAction = pages.length > 0 && !active && !jobRequest.loading && <div className={styles.startRecognition}>
     <p>When every displayed page looks right, start text recognition. This uses the external OCR API.</p>
     <button type="button" disabled={busy || disabled || editing !== null} onClick={start}>Start text recognition</button>
@@ -118,7 +118,6 @@ function StoredPagePreparation({ documentId, disabled = false }) {
         onPrevious={index > 0 ? () => setEditing(pages[index - 1].id) : null}
         onNext={index < pages.length - 1 ? () => setEditing(pages[index + 1].id) : null} busy={busy} />}
     </div>)}
-    {recognitionAction}
     {active && <p role="status">Text recognition is {jobRequest.data.status}.</p>}
     {error && <p role="alert">{error}</p>}
   </section>
