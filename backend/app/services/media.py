@@ -3,6 +3,7 @@ from io import BytesIO
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 import logging
+import shutil
 import warnings
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -57,6 +58,20 @@ def remove_searchable_pdf(key: str | None, document_id: int) -> None:
         except OSError:
             # The database is committed, so report an orphan for later cleanup.
             logging.getLogger(__name__).warning("Could not remove superseded OCR PDF %s", path, exc_info=True)
+
+
+def remove_document_media(document_id: int) -> None:
+    root = storage_root()
+    if not root.is_dir():
+        raise MediaError(503, "Media storage is unavailable")
+    for category in ("documents", "ocr"):
+        parent = root / category
+        folder = parent / str(document_id)
+        if not folder.exists() and not folder.is_symlink():
+            continue
+        if parent.is_symlink() or folder.is_symlink() or folder.resolve().parent != parent.resolve():
+            raise MediaError(500, "Document media path is unsafe")
+        shutil.rmtree(folder)
 
 
 def decode_photo(stream: BinaryIO, content_type: str | None) -> Image.Image:
