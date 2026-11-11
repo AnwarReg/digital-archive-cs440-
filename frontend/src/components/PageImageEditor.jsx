@@ -79,7 +79,7 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initialC
     </>}
     <p>The uploaded original stays saved. The displayed page, OCR, and PDF use the edited image.</p>
     {savedMessage && !dirty && <p role="status">{savedMessage}</p>}
-    <div className={styles.actions}><button type="submit" disabled={busy || (mode === 'split' ? !!image.split_id : !validCrop)}>{sourceUrl ? 'Save adjustment' : mode === 'split' ? 'Create two pages' : 'Save crop'}</button><button type="button" onClick={onClose} disabled={busy}>Close editor</button></div>
+    <div className={styles.actions}><button type="submit" disabled={busy || (mode === 'split' ? !!image.split_id : !validCrop)}>{sourceUrl ? 'Save adjustment' : mode === 'split' ? 'Create two pages' : 'Save crop'}</button></div>
     {(onPrevious || onNext) && <div className={styles.actions} aria-label="Switch image">
       <button type="button" onClick={onPrevious} disabled={busy || !onPrevious}>← Previous image</button>
       <button type="button" onClick={onNext} disabled={busy || !onNext}>Next image →</button>
