@@ -5,6 +5,9 @@
 .brandMark{flex:none;width:76px;height:76px;padding:0;border:1px solid var(--red);border-radius:50%;display:grid;place-items:center;position:relative;font-family:var(--serif);font-size:25px;letter-spacing:1px;color:var(--red)}
 .brandMark::after{content:"";position:absolute;inset:5px;border:1px solid var(--red);border-radius:50%;opacity:.45}
 .headerNote{font-family:var(--serif);font-style:italic;font-size:16px;line-height:1.7;color:var(--muted);text-align:right}
+.visibilityStatus{font-size:13px;color:var(--muted);white-space:nowrap}
+.visibilityStatus button{padding:4px 10px;font-size:12px;letter-spacing:.4px}
+.siteError{font-size:12px;color:var(--red)}
 /* Nav reads as ink on paper, divided from the page by a gold rule. */
 .nav{position:relative;max-width:var(--shell);margin:auto;padding:0 calc(5% - 24px);display:flex;gap:0;border-top:1px solid var(--stone);border-bottom:1px solid var(--gold)}
 /* A single rule that slides between tabs; position is measured in Nav(). */
