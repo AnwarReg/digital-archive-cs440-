@@ -121,3 +121,36 @@ test('saving an adjustment keeps the upload editor open and can switch images', 
     URL.revokeObjectURL = revokeObjectURL
   }
 })
+
+test('uploaded split pages expose OCR on Add documents before and after page review', async () => {
+  const requests = []
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push([url, options.method || 'GET'])
+    if (url === '/api/documents/9') return response({ id: 9, reference: 'T 70/30', authors: [], subjects: [], locations: [] })
+    if (url === '/api/documents/9/images') return response([
+      { id: 10, filename: 'DSC_0205-left', position: 1, split_id: 'pair' },
+      { id: 11, filename: 'DSC_0205-right', position: 2, split_id: 'pair' },
+    ])
+    if (url === '/api/ocr-jobs/9') return response({}, 404)
+    if (url === '/api/locations') return response([])
+    if (url.includes('/file?variant=full')) return response({}, 404)
+    throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
+  }
+  host = document.createElement('div'); document.body.append(host)
+  root = createRoot(host)
+  await act(async () => root.render(React.createElement(UploadPages, { route: { id: '9' } })))
+  await settle()
+  try {
+    const review = host.querySelector('#upload-page-review')
+    assert.ok(review, 'review stays on the Add documents screen')
+    const startButtons = [...review.querySelectorAll('button')].filter(button => button.textContent === 'Start text recognition')
+    assert.equal(startButtons.length, 2)
+    assert.ok(startButtons[0].compareDocumentPosition(review.querySelector('figure')) & Node.DOCUMENT_POSITION_FOLLOWING)
+    assert.match(review.textContent, /DSC_0205-left/)
+    assert.match(review.textContent, /DSC_0205-right/)
+    assert.equal(requests.filter(([, method]) => method === 'POST').length, 0, 'review does not start OCR automatically')
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})

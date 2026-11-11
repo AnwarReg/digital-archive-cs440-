@@ -42,6 +42,9 @@ function UploadOutcome({ queue, documentId, retryReady = false, children }) {
     </div>}
     {completion.state === 'saved' && <div className={styles.success} role="status">
       <p><strong>All images saved.</strong> Review the resulting pages below. You can adjust them and start text recognition on this screen.</p>
+      <button type="button" onClick={() => document.getElementById('upload-page-review')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}>
+        Review saved pages and start text recognition ↓
+      </button>
       {children}
     </div>}
     {/* Existing uploads can be reviewed without starting recognition prematurely. */}
@@ -63,6 +66,13 @@ function StoredPagePreparation({ documentId, disabled = false }) {
   const pages = pagesRequest.data || []
   const processing = disabled || jobRequest.data?.status === 'processing'
   const active = isActiveJob(jobRequest.data)
+
+  // Keep the OCR choice beside the review heading as well as after the final page.
+  // Full-size split pages can make the bottom control several screens away.
+  const recognitionAction = pages.length > 0 && !active && !jobRequest.loading && <div className={styles.startRecognition}>
+    <p>When every displayed page looks right, start text recognition. This uses the external OCR API.</p>
+    <button type="button" disabled={busy || disabled || editing !== null} onClick={start}>Start text recognition</button>
+  </div>
 
   async function apply(kind, page, value) {
     setBusy(true); setError('')
@@ -94,9 +104,10 @@ function StoredPagePreparation({ documentId, disabled = false }) {
     catch (failure) { setError(failure.message) } finally { setBusy(false) }
   }
 
-  return <section className={styles.preparation} aria-label="Prepare uploaded pages">
+  return <section id="upload-page-review" className={styles.preparation} aria-label="Prepare uploaded pages">
     <h2>Review uploaded pages</h2>
     <p>These are the images readers and the searchable PDF will use. Adjust any page, including NEF images decoded by the server, before starting text recognition.</p>
+    {recognitionAction}
     {pagesRequest.loading ? <p>Loading pages…</p> : pagesRequest.error ? <p role="alert">{pagesRequest.error.message}</p> : pages.map((page, index) => <div key={page.id} className={styles.preparedPage}>
       <figure><ProtectedImage src={`/api/documents/${documentId}/images/${page.id}/file?variant=full`} alt={`Final page ${page.filename}`} /><figcaption>{page.position}. {page.filename}</figcaption></figure>
       <button type="button" disabled={busy || processing} onClick={() => setEditing(current => current === page.id ? null : page.id)}>Crop / split</button>
@@ -107,10 +118,7 @@ function StoredPagePreparation({ documentId, disabled = false }) {
         onPrevious={index > 0 ? () => setEditing(pages[index - 1].id) : null}
         onNext={index < pages.length - 1 ? () => setEditing(pages[index + 1].id) : null} busy={busy} />}
     </div>)}
-    {pages.length > 0 && !active && <div className={styles.startRecognition}>
-      <p>When every displayed page looks right, start text recognition. This uses the external OCR API.</p>
-      <button type="button" disabled={busy || disabled || editing !== null} onClick={start}>Start text recognition</button>
-    </div>}
+    {recognitionAction}
     {active && <p role="status">Text recognition is {jobRequest.data.status}.</p>}
     {error && <p role="alert">{error}</p>}
   </section>
