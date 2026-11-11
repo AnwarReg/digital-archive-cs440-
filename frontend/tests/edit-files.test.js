@@ -139,6 +139,10 @@ test('editor splits a page and offers undo on the new halves', async () => {
   try {
     await click(button('Crop / split'))
     assert.match(host.textContent, /Split position: 50%/)
+    await click(button('× Close editor'))
+    assert.equal(host.querySelector('form[aria-label="Edit image spread"]'), null)
+    assert.equal(requests.filter(([, method]) => method === 'POST').length, 0, 'closing a draft sends no edit')
+    await click(button('Crop / split'))
     await click(button('Create two pages'))
     assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/split'))[2]), { fraction: 0.5 })
     assert.equal([...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Undo split').length, 2)

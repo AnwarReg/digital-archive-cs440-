@@ -52,6 +52,10 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initialC
   const label = image.filename || image.file?.name || 'page'
   const splitLeft = sourceUrl ? box.left + (box.right - box.left) * fraction / 100 : fraction
   return <form className={styles.editor} onSubmit={submit} aria-label={`Edit image ${label}`}>
+    <div className={styles.header}>
+      <strong>Adjust {label}</strong>
+      <button type="button" onClick={onClose} disabled={busy}>× Close editor</button>
+    </div>
     <div className={styles.mode}>
       <label><input type="radio" name="image-edit-mode" checked={mode === 'split'} onChange={() => { setMode('split'); setDirty(true) }} disabled={busy || !!image.split_id} />Split into two pages</label>
       <label><input type="radio" name="image-edit-mode" checked={mode === 'crop'} onChange={() => { setMode('crop'); setDirty(true) }} disabled={busy} />Crop this page</label>
@@ -75,7 +79,7 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initialC
     </>}
     <p>The uploaded original stays saved. The displayed page, OCR, and PDF use the edited image.</p>
     {savedMessage && !dirty && <p role="status">{savedMessage}</p>}
-    <div className={styles.actions}><button type="submit" disabled={busy || (mode === 'split' ? !!image.split_id : !validCrop)}>{sourceUrl ? 'Save adjustment' : mode === 'split' ? 'Create two pages' : 'Save crop'}</button><button type="button" onClick={onClose} disabled={busy}>Cancel</button></div>
+    <div className={styles.actions}><button type="submit" disabled={busy || (mode === 'split' ? !!image.split_id : !validCrop)}>{sourceUrl ? 'Save adjustment' : mode === 'split' ? 'Create two pages' : 'Save crop'}</button><button type="button" onClick={onClose} disabled={busy}>Close editor</button></div>
     {(onPrevious || onNext) && <div className={styles.actions} aria-label="Switch image">
       <button type="button" onClick={onPrevious} disabled={busy || !onPrevious}>← Previous image</button>
       <button type="button" onClick={onNext} disabled={busy || !onNext}>Next image →</button>
