@@ -28,7 +28,7 @@ function Notice({ request, children }) {
 // What happened once uploading started: retry failed files and direct editors to page preparation.
 // `retryReady` offers to start again when the run stopped before any image was sent (for example,
 // the document was created but the server could not list its images), keeping the chosen order.
-function UploadOutcome({ queue, retryReady = false, children }) {
+function UploadOutcome({ queue, documentId, retryReady = false, children }) {
   const { counts, completion, busy, items } = queue
   const allSaved = items.length > 0 && (counts.uploaded || 0) + (counts.existing || 0) === items.length
   return <>
@@ -128,6 +128,8 @@ function ExistingDocumentPicker() {
 function NewDocument({ onReset }) {
   const queue = useUploadQueue()
   const [created, setCreated] = useState(null)
+  const [duplicate, setDuplicate] = useState(null)
+  const [usingExisting, setUsingExisting] = useState(false)
   const [places, setPlaces] = useState([])
   const [placeResult, setPlaceResult] = useState(null)
   const count = queue.items.length
@@ -144,17 +146,40 @@ function NewDocument({ onReset }) {
   // With images chosen, creating the document is part of the upload run, so the tray is locked
   // from the click onwards and the images sent are exactly the ones shown at that moment.
   async function create(payload) {
-    if (!count) {
-      const document = await documentsApi.create(payload)
-      setCreated(document)
-      return linkChosen(document)
+    setDuplicate(null)
+    try {
+      if (!count) {
+        const document = await documentsApi.create(payload)
+        setCreated(document)
+        return linkChosen(document)
+      }
+      await queue.upload(async () => {
+        const document = await documentsApi.create(payload)
+        setCreated(document)
+        await linkChosen(document)
+        return document.id
+      })
+    } catch (failure) {
+      // A duplicate reference can be an older document that is outside the current view.
+      // Offer its exact record so the selected images can be added without choosing them again.
+      if (failure.status === 409) {
+        try {
+          const result = await documentsApi.list({ q: payload.reference, page: 1, page_size: 100 })
+          setDuplicate(result.items.find(item => item.reference === payload.reference) || null)
+        } catch { setDuplicate(null) }
+      }
+      throw failure
     }
-    await queue.upload(async () => {
-      const document = await documentsApi.create(payload)
-      setCreated(document)
-      await linkChosen(document)
-      return document.id
-    })
+  }
+
+  async function addToDuplicate() {
+    if (!duplicate) return
+    const document = duplicate
+    setDuplicate(null)
+    setUsingExisting(true)
+    setCreated(document)
+    await linkChosen(document)
+    if (count) await queue.upload(document.id)
   }
 
   return <div className={styles.page}>
@@ -164,10 +189,10 @@ function NewDocument({ onReset }) {
     <div className={styles.workspace}>
       <section aria-label="Document details">
         {created ? <div className={styles.success} role="status">
-          <p><strong>Document created:</strong> {created.reference}</p>
+          <p><strong>{usingExisting ? 'Existing document:' : 'Document created:'}</strong> {created.reference}</p>
           {placeResult?.linked.length > 0 && <p>Places: {placeResult.linked.map(place => place.name).join(', ')}</p>}
           {!count && <>
-            <p>It has no images yet.</p>
+            <p>{usingExisting ? 'You can add more images to this document.' : 'It has no images yet.'}</p>
             <p className={styles.nextSteps}>
               <a className={styles.primaryLink} href={documentHash(created.id)}>View document →</a>
               <button onClick={onReset}>Create another document</button>
@@ -179,11 +204,15 @@ function NewDocument({ onReset }) {
           onAddPlace={place => setPlaces(current => sortPlaces([...current, place]))}
           onRemovePlace={place => setPlaces(current => current.filter(chosen => chosen.id !== place.id))}
           submitLabel={count ? `Create document and upload ${plural(count, 'image')}` : 'Create document'} />}
+        {duplicate && !created && <div className={styles.notice} role="status">
+          <p><strong>{duplicate.reference}</strong> is already in the archive. {count ? `You can add the selected ${plural(count, 'image')} to it.` : 'Open it to add images.'}</p>
+          <button type="button" onClick={addToDuplicate}>{count ? `Add ${plural(count, 'image')} to existing document` : 'Open existing document'}</button>
+        </div>}
         {placeResult?.failed.length > 0 && <div className={styles.notice} role="alert">
           <p>{plural(placeResult.failed.length, 'place')} could not be linked: {placeResult.failed.map(failure => failure.place.name).join(', ')}. {placeResult.failed[0].message}</p>
           <button onClick={retryPlaces}>Retry linking</button>
         </div>}
-        {created && <UploadOutcome queue={queue} retryReady>
+        {created && <UploadOutcome queue={queue} documentId={created.id} retryReady>
           <p className={styles.nextSteps}>
             <a className={styles.primaryLink} href={documentHash(created.id)}>View document →</a>
             <button onClick={onReset}>Create another document</button>
@@ -229,7 +258,7 @@ function ExistingDocument({ id }) {
           <button onClick={jobRequest.retry}>Check again</button>
         </div>}
         {ready > 0 && queue.editable && <button className={styles.primary} disabled={activeJob} onClick={() => queue.upload(id)}>Upload {plural(ready, 'image')}</button>}
-        <UploadOutcome queue={queue}>
+        <UploadOutcome queue={queue} documentId={id}>
           <p className={styles.nextSteps}>
             <a className={styles.primaryLink} href={documentHash(id)}>View document →</a>
             <button onClick={queue.clear}>Add more images</button>

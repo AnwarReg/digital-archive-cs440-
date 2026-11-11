@@ -1,0 +1,83 @@
+import { after, before, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { JSDOM } from 'jsdom'
+import { createServer } from 'vite'
+import react from '@vitejs/plugin-react'
+
+let server, React, act, createRoot, UploadPages, dom, root, host
+const originalFetch = globalThis.fetch
+const originalXHR = globalThis.XMLHttpRequest
+const originalFormData = globalThis.FormData
+const existing = { id: 1, reference: 'T 70/30', authors: [], subjects: [], locations: [] }
+const response = (body, status = 200) => ({ ok: status < 400, status, json: async () => body })
+const settle = async () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+
+before(async () => {
+  dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/admin/' })
+  for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'File']) globalThis[name] = dom.window[name]
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  React = await import('react'); ({ act } = React); ({ createRoot } = await import('react-dom/client'))
+  server = await createServer({ configFile: false, plugins: [react()], server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
+  ;({ default: UploadPages } = await server.ssrLoadModule('/src/components/UploadPages.jsx'))
+})
+after(async () => {
+  globalThis.fetch = originalFetch
+  globalThis.XMLHttpRequest = originalXHR
+  globalThis.FormData = originalFormData
+  await server?.close(); dom?.window.close()
+})
+
+test('a duplicate reference offers the saved document and uploads the selected image there', async () => {
+  const requests = []
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push([url, options.method || 'GET'])
+    if (url === '/api/locations') return response([])
+    if (url.startsWith('/api/documents?')) return response({ items: [existing], total: 1 })
+    if (url === '/api/documents' && options.method === 'POST') return response({}, 409)
+    if (url === '/api/documents/1/images') return response([
+      { id: 1, filename: 'DSC_0359', position: 1 },
+      { id: 2, filename: 'DSC_0363_flipped', position: 2 },
+    ])
+    if (url === '/api/ocr-jobs/1') return response({}, 404)
+    throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
+  }
+  globalThis.FormData = class { append() {} }
+  globalThis.XMLHttpRequest = class {
+    upload = {}
+    open(method, url) { requests.push([url, method]) }
+    setRequestHeader() {}
+    send() {
+      this.status = 201
+      this.responseText = JSON.stringify({ id: 3, filename: 'DSC_0205', position: 3 })
+      this.onload()
+    }
+  }
+  host = document.createElement('div'); document.body.append(host)
+  root = createRoot(host)
+  await act(async () => root.render(React.createElement(UploadPages, { route: {} })))
+  await settle()
+  try {
+    // Keep the chosen scan in the tray when document creation reports the conflict.
+    const imageInput = host.querySelector('input[type="file"]')
+    Object.defineProperty(imageInput, 'files', { configurable: true, value: [new File(['scan'], 'DSC_0205.nef')] })
+    await act(async () => imageInput.dispatchEvent(new Event('change', { bubbles: true })))
+    const reference = host.querySelector('input[type="text"]')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(reference, 'T 70/30')
+      reference.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+    assert.match(host.textContent, /T 70\/30 is already in the archive/)
+    assert.match(host.textContent, /DSC_0205\.nef/)
+    const reuse = [...host.querySelectorAll('button')].find(button => button.textContent.includes('to existing document'))
+    assert.ok(reuse)
+    await act(async () => reuse.click())
+    await settle()
+    assert.ok(requests.some(([url, method]) => url === '/api/documents/1/images' && method === 'POST'))
+    assert.equal(requests.filter(([url, method]) => url === '/api/documents' && method === 'POST').length, 1)
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
