@@ -81,3 +81,43 @@ test('a duplicate reference offers the saved document and uploads the selected i
     host.remove()
   }
 })
+
+test('saving an adjustment keeps the upload editor open and can switch images', async () => {
+  const createObjectURL = URL.createObjectURL
+  const revokeObjectURL = URL.revokeObjectURL
+  URL.createObjectURL = file => `blob:${file.name}`
+  URL.revokeObjectURL = () => {}
+  globalThis.fetch = async url => {
+    if (url === '/api/locations') return response([])
+    if (url.startsWith('/api/documents?')) return response({ items: [], total: 0 })
+    throw new Error(`Unexpected request: GET ${url}`)
+  }
+  host = document.createElement('div'); document.body.append(host)
+  root = createRoot(host)
+  await act(async () => root.render(React.createElement(UploadPages, { route: {} })))
+  await settle()
+  try {
+    const imageInput = host.querySelector('input[type="file"]')
+    Object.defineProperty(imageInput, 'files', { configurable: true, value: [
+      new File(['left'], 'first.jpg'), new File(['right'], 'second.jpg'),
+    ] })
+    await act(async () => imageInput.dispatchEvent(new Event('change', { bubbles: true })))
+    const cropButtons = [...host.querySelectorAll('button')].filter(button => button.textContent === 'Crop / split')
+    await act(async () => cropButtons[0].click())
+    const split = host.querySelector('input[type="radio"][value="split"]') || host.querySelector('input[type="radio"]')
+    await act(async () => split.click())
+    const save = [...host.querySelectorAll('button')].find(button => button.textContent === 'Save adjustment')
+    await act(async () => save.click())
+    await settle()
+    assert.ok(host.querySelector('form[aria-label="Edit image first.jpg"]'))
+    assert.match(host.textContent, /Adjustment saved/)
+    const next = [...host.querySelectorAll('button')].find(button => button.textContent === 'Next image →')
+    await act(async () => next.click())
+    assert.ok(host.querySelector('form[aria-label="Edit image second.jpg"]'))
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    URL.createObjectURL = createObjectURL
+    URL.revokeObjectURL = revokeObjectURL
+  }
+})

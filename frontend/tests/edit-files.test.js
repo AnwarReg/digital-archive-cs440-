@@ -143,6 +143,9 @@ test('editor splits a page and offers undo on the new halves', async () => {
     assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/split'))[2]), { fraction: 0.5 })
     assert.equal([...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Undo split').length, 2)
     assert.equal(button('Undo split').disabled, false)
+    assert.ok(host.querySelector('form[aria-label="Edit image spread-left"]'), 'saving keeps the image editor open')
+    await click(button('Next image →'))
+    assert.ok(host.querySelector('form[aria-label="Edit image spread-right"]'), 'the next page opens without closing the editor first')
     assert.ok(button('Start text recognition'))
   } finally { await cleanup() }
 })

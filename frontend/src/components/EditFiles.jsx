@@ -32,6 +32,7 @@ export default function EditFiles({ route }) {
   const [notice, setNotice] = useState(null)
   const [pageNotice, setPageNotice] = useState(null)
   const [editingImageId, setEditingImageId] = useState(null)
+  const [savedImageEdit, setSavedImageEdit] = useState(null)
   const [busy, setBusy] = useState(false)
   const ocrJobWasActive = useRef(false)
   const [pageLabels, setPageLabels] = useState({})
@@ -95,13 +96,17 @@ export default function EditFiles({ route }) {
     if (busy || labelSavePending || ocrProcessing) return
     setBusy(true); setPageNotice(null)
     try {
-      if (kind === 'split') await documentsApi.splitImage(id, image.id, value)
-      else await documentsApi.cropImage(id, image.id, value)
-      setEditingImageId(null)
+      const result = kind === 'split'
+        ? await documentsApi.splitImage(id, image.id, value)
+        : await documentsApi.cropImage(id, image.id, value)
+      const nextId = kind === 'split' ? result[0].id : image.id
+      setEditingImageId(nextId)
+      setSavedImageEdit({ id: nextId, message: kind === 'split' ? 'Split saved. Review the two pages, then continue.' : 'Crop saved. Continue here or switch to another page.' })
       setPageOrder(null)
       setPageNotice({ kind: 'success', text: kind === 'split' ? 'Image split into two pages. Start OCR when the pages are ready.' : 'Crop saved. Start OCR when the pages are ready.' })
       setRefresh(current => current + 1)
-    } catch (error) { setPageNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
+      return true
+    } catch (error) { setPageNotice({ kind: 'error', text: error.message }); return false } finally { setBusy(false) }
   }
   async function undoImageEdit(kind, image) {
     if (busy || labelSavePending || ocrProcessing) return
@@ -238,7 +243,10 @@ export default function EditFiles({ route }) {
                 {image.split_id && pages.filter(page => page.split_id === image.split_id).length === 2 && <button type="button" disabled={busy || labelSavePending || ocrProcessing} onClick={() => undoImageEdit('split', image)}>Undo split</button>}
                 <button type="button" disabled={busy || labelSavePending || ocrActive} className={styles.danger} onClick={() => removePage(image)}>Delete page</button>
               </div>
-              {editingImageId === image.id && <PageImageEditor key={image.id} documentId={id} image={image} busy={busy} onApply={applyImageEdit} onClose={() => setEditingImageId(null)} />}
+              {editingImageId === image.id && <PageImageEditor key={`${image.id}:${image.image_key}`} documentId={id} image={image} busy={busy} onApply={applyImageEdit} onClose={() => setEditingImageId(null)}
+                savedMessage={savedImageEdit?.id === image.id ? savedImageEdit.message : null}
+                onPrevious={index > 0 ? () => setEditingImageId(orderedPages[index - 1].id) : null}
+                onNext={index < orderedPages.length - 1 ? () => setEditingImageId(orderedPages[index + 1].id) : null} />}
             </li>)}</ol>
             {hasUnsavedLabels && <button type="button" className={styles.saveLabels} disabled={busy} onClick={saveAllPageLabels}>Save all labels</button>}
             {orderChanged && <button type="button" className={styles.saveOrder} disabled={busy || labelSavePending || ocrActive} onClick={savePageOrder}>Save page order</button>}

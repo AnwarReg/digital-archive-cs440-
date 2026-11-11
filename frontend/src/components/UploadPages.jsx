@@ -55,6 +55,7 @@ function UploadOutcome({ queue, documentId, retryReady = false, children }) {
 function StoredPagePreparation({ documentId, disabled = false }) {
   const [refresh, setRefresh] = useState(0)
   const [editing, setEditing] = useState(null)
+  const [savedEdit, setSavedEdit] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const pagesRequest = useArchive('images', documentId, refresh)
@@ -66,10 +67,15 @@ function StoredPagePreparation({ documentId, disabled = false }) {
   async function apply(kind, page, value) {
     setBusy(true); setError('')
     try {
-      if (kind === 'crop') await documentsApi.cropImage(documentId, page.id, value)
-      else await documentsApi.splitImage(documentId, page.id, value)
-      setEditing(null); setRefresh(current => current + 1)
-    } catch (failure) { setError(failure.message) } finally { setBusy(false) }
+      const result = kind === 'crop'
+        ? await documentsApi.cropImage(documentId, page.id, value)
+        : await documentsApi.splitImage(documentId, page.id, value)
+      const nextId = kind === 'split' ? result[0].id : page.id
+      setEditing(nextId)
+      setSavedEdit({ id: nextId, message: kind === 'split' ? 'Split saved. Review the two pages, then continue.' : 'Crop saved. Continue here or switch to another page.' })
+      setRefresh(current => current + 1)
+      return true
+    } catch (failure) { setError(failure.message); return false } finally { setBusy(false) }
   }
 
   async function undo(kind, page) {
@@ -91,12 +97,15 @@ function StoredPagePreparation({ documentId, disabled = false }) {
   return <section className={styles.preparation} aria-label="Prepare uploaded pages">
     <h2>Review uploaded pages</h2>
     <p>These are the images readers and the searchable PDF will use. Adjust any page, including NEF images decoded by the server, before starting text recognition.</p>
-    {pagesRequest.loading ? <p>Loading pages…</p> : pagesRequest.error ? <p role="alert">{pagesRequest.error.message}</p> : pages.map(page => <div key={page.id} className={styles.preparedPage}>
+    {pagesRequest.loading ? <p>Loading pages…</p> : pagesRequest.error ? <p role="alert">{pagesRequest.error.message}</p> : pages.map((page, index) => <div key={page.id} className={styles.preparedPage}>
       <figure><ProtectedImage src={`/api/documents/${documentId}/images/${page.id}/file?variant=full`} alt={`Final page ${page.filename}`} /><figcaption>{page.position}. {page.filename}</figcaption></figure>
       <button type="button" disabled={busy || processing} onClick={() => setEditing(current => current === page.id ? null : page.id)}>Crop / split</button>
       {page.crop_box && JSON.stringify(page.crop_box) !== JSON.stringify(page.crop_base_box) && <button type="button" disabled={busy || processing} onClick={() => undo('crop', page)}>Undo crop</button>}
       {page.split_id && pages.filter(other => other.split_id === page.split_id).length === 2 && <button type="button" disabled={busy || processing} onClick={() => undo('split', page)}>Undo split</button>}
-      {editing === page.id && <PageImageEditor documentId={documentId} image={page} onApply={apply} onClose={() => setEditing(null)} busy={busy} />}
+      {editing === page.id && <PageImageEditor key={`${page.id}:${page.image_key}`} documentId={documentId} image={page} onApply={apply} onClose={() => setEditing(null)}
+        savedMessage={savedEdit?.id === page.id ? savedEdit.message : null}
+        onPrevious={index > 0 ? () => setEditing(pages[index - 1].id) : null}
+        onNext={index < pages.length - 1 ? () => setEditing(pages[index + 1].id) : null} busy={busy} />}
     </div>)}
     {pages.length > 0 && !active && <div className={styles.startRecognition}>
       <p>When every displayed page looks right, start text recognition. This uses the external OCR API.</p>

@@ -250,6 +250,20 @@ def test_create_duplicate_reference_returns_conflict(client):
     assert duplicate.json()["detail"] == "A document with this reference already exists."
 
 
+def test_deleted_document_reference_can_be_reused(client, db_session):
+    original = client.post("/api/documents", json={"reference": "REUSE-DELETED"})
+    assert original.status_code == 201
+    original_id = original.json()["id"]
+
+    assert client.delete(f"/api/documents/{original_id}").status_code == 204
+    replacement = client.post("/api/documents", json={"reference": "REUSE-DELETED"})
+
+    assert replacement.status_code == 201
+    assert replacement.json()["id"] != original_id
+    assert db_session.get(Document, original_id).deleted_at is not None
+    assert [item["reference"] for item in client.get("/api/documents").json()["items"]] == ["REUSE-DELETED"]
+
+
 def test_list_documents_is_paginated_and_excludes_soft_deleted(client, db_session):
     for index in range(8):
         db_session.add(Document(reference=f"LIST-{index:02d}"))

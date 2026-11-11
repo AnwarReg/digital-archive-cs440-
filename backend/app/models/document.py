@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, String, Text, func
+from sqlalchemy import CheckConstraint, DateTime, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -11,10 +11,14 @@ class Document(Base):
     """One archival item (e.g. a letter or a ledger), described by its metadata."""
 
     __tablename__ = "documents"
-    __table_args__ = (CheckConstraint("year_to >= year_from", name="year_range"),)
+    __table_args__ = (
+        CheckConstraint("year_to >= year_from", name="year_range"),
+        # Deleted records stay available for history, but their references can be reused.
+        Index("uq_documents_active_reference", "reference", unique=True, postgresql_where=text("deleted_at IS NULL")),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    reference: Mapped[str] = mapped_column(unique=True)
+    reference: Mapped[str] = mapped_column()
     authors: Mapped[list[str]] = mapped_column(
         ARRAY(String), default=list, server_default="{}"
     )

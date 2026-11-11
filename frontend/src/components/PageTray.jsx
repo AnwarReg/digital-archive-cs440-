@@ -60,6 +60,7 @@ export default function PageTray({ queue, heading = 'Images', captions = false }
   const [dropping, setDropping] = useState(false)
   const [viewing, setViewing] = useState(null)
   const [preparing, setPreparing] = useState(null)
+  const [savedAdjustment, setSavedAdjustment] = useState(null)
   const { items, editable, counts } = queue
   const saved = (counts.uploaded || 0) + (counts.existing || 0)
   const started = items.some(item => item.status !== 'ready')
@@ -103,7 +104,10 @@ export default function PageTray({ queue, heading = 'Images', captions = false }
       key={preparing} image={items.find(item => item.key === preparing)} sourceUrl={items.find(item => item.key === preparing).url}
       initialCrop={items.find(item => item.key === preparing).preparation?.crop}
       initialSplit={items.find(item => item.key === preparing).preparation?.split}
-      onApply={(kind, item, value) => { queue.prepare(item.key, kind, value); setPreparing(null) }}
+      onApply={(kind, item, value) => { queue.prepare(item.key, kind, value); setSavedAdjustment({ key: item.key, message: 'Adjustment saved. Continue here or switch to another image.' }); return true }}
+      savedMessage={savedAdjustment?.key === preparing ? savedAdjustment.message : null}
+      onPrevious={items.findIndex(item => item.key === preparing) > 0 ? () => setPreparing(items[items.findIndex(item => item.key === preparing) - 1].key) : null}
+      onNext={items.findIndex(item => item.key === preparing) < items.length - 1 ? () => setPreparing(items[items.findIndex(item => item.key === preparing) + 1].key) : null}
       onClose={() => setPreparing(null)} busy={queue.busy} />}
     {viewing && <ImagePreview queue={queue} itemKey={viewing} onShow={setViewing} onClose={() => setViewing(null)} itemLabel={captions ? 'Photo' : 'Page'} />}
   </div>

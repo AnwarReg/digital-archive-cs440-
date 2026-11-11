@@ -37,7 +37,7 @@ def create_document(db: Session, payload: DocumentCreate, updated_by: str) -> Do
     except IntegrityError:
         db.rollback()
         duplicate = db.scalar(
-            select(Document.id).where(Document.reference == payload.reference)
+            select(Document.id).where(Document.reference == payload.reference, Document.deleted_at.is_(None))
         )
         if duplicate is not None:
             raise DuplicateDocumentReferenceError(payload.reference) from None
@@ -78,6 +78,7 @@ def update_document(
             select(Document.id).where(
                 Document.reference == validated.reference,
                 Document.id != document_id,
+                Document.deleted_at.is_(None),
             )
         )
         if duplicate is not None:
