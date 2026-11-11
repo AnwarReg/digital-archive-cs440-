@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { ACCEPT_ATTRIBUTE, extensionOf } from '../services/uploadQueue'
 import ImagePreview from './ImagePreview'
+import PageImageEditor from './PageImageEditor'
 import styles from './UploadPages.module.css'
 
 const STATUS_LABELS = { queued: 'Waiting', uploading: 'Uploading', uploaded: 'Uploaded', existing: 'Already uploaded', failed: 'Failed' }
 const TILE = 'application/x-archive-tile'
 const hasFiles = event => [...event.dataTransfer.types].includes('Files')
 
-function Tile({ item, index, total, queue, dragging, onDragStart, onDragEnd, onDropAt, onOpen, captions }) {
+function Tile({ item, index, total, queue, dragging, onDragStart, onDragEnd, onDropAt, onOpen, onPrepare, captions }) {
   const [over, setOver] = useState(false)
   const name = item.file.name
   const editable = queue.editable
@@ -36,6 +37,7 @@ function Tile({ item, index, total, queue, dragging, onDragStart, onDragEnd, onD
       </span>}
     </div>
     <span className={styles.fileName} title={name}>{name}</span>
+    {(item.preparation?.crop || item.preparation?.split) && <span className={styles.preparationState}>Prepared: {[item.preparation.crop && 'crop', item.preparation.split && 'split'].filter(Boolean).join(' + ')}</span>}
     {captions && <label className={styles.photoCaption}>Caption (optional)
       <input type="text" value={item.caption || ''} disabled={!editable} aria-label={`Caption for ${name}`}
         onChange={event => queue.caption(item.key, event.target.value)} />
@@ -43,6 +45,8 @@ function Tile({ item, index, total, queue, dragging, onDragStart, onDragEnd, onD
     {item.status !== 'ready' && <progress max="100" value={percent} aria-label={`Upload progress for ${name}`} />}
     {item.error && <span className={styles.tileError}>{item.error}</span>}
     {editable && <div className={styles.tileControls}>
+      {item.url && <button type="button" onClick={onPrepare}>Crop / split</button>}
+      {(item.preparation?.crop || item.preparation?.split) && <button type="button" onClick={() => queue.clearPreparation(item.key)}>Clear adjustments</button>}
       <button type="button" aria-label={`Move ${name} earlier`} disabled={index === 0} onClick={() => queue.move(item.key, index - 1)}>←</button>
       <button type="button" aria-label={`Move ${name} later`} disabled={index === total - 1} onClick={() => queue.move(item.key, index + 1)}>→</button>
       <button type="button" aria-label={`Remove ${name}`} onClick={() => queue.remove(item.key)}>×</button>
@@ -55,6 +59,7 @@ export default function PageTray({ queue, heading = 'Images', captions = false }
   const [dragKey, setDragKey] = useState(null)
   const [dropping, setDropping] = useState(false)
   const [viewing, setViewing] = useState(null)
+  const [preparing, setPreparing] = useState(null)
   const { items, editable, counts } = queue
   const saved = (counts.uploaded || 0) + (counts.existing || 0)
   const started = items.some(item => item.status !== 'ready')
@@ -92,8 +97,14 @@ export default function PageTray({ queue, heading = 'Images', captions = false }
         queue={queue} dragging={dragKey === item.key}
         onDragStart={setDragKey} onDragEnd={() => setDragKey(null)}
         onDropAt={(key, to) => { if (key) queue.move(key, to); setDragKey(null) }}
-        onOpen={() => setViewing(item.key)} captions={captions} />)}</ol>
+        onOpen={() => setViewing(item.key)} onPrepare={() => setPreparing(item.key)} captions={captions} />)}</ol>
     </>}
+    {preparing && items.find(item => item.key === preparing)?.url && <PageImageEditor
+      key={preparing} image={items.find(item => item.key === preparing)} sourceUrl={items.find(item => item.key === preparing).url}
+      initialCrop={items.find(item => item.key === preparing).preparation?.crop}
+      initialSplit={items.find(item => item.key === preparing).preparation?.split}
+      onApply={(kind, item, value) => { queue.prepare(item.key, kind, value); setPreparing(null) }}
+      onClose={() => setPreparing(null)} busy={queue.busy} />}
     {viewing && <ImagePreview queue={queue} itemKey={viewing} onShow={setViewing} onClose={() => setViewing(null)} itemLabel={captions ? 'Photo' : 'Page'} />}
   </div>
 }

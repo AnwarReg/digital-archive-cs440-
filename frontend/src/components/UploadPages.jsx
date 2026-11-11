@@ -7,6 +7,8 @@ import DocumentPlaces from './DocumentPlaces'
 import NewDocumentForm from './NewDocumentForm'
 import { linkPlaces, sortPlaces } from '../services/places'
 import PageTray from './PageTray'
+import PageImageEditor from './PageImageEditor'
+import ProtectedImage from './ProtectedImage'
 import styles from './UploadPages.module.css'
 
 const uploadHash = id => `#${new URLSearchParams({ view: 'upload', ...(id ? { id } : {}) })}`
@@ -49,6 +51,59 @@ function UploadOutcome({ queue, documentId, retryReady = false, children }) {
       <a href={`#view=edit&id=${documentId}`}>Review and prepare pages →</a>
     </div>}
   </>
+}
+
+function StoredPagePreparation({ documentId, disabled = false }) {
+  const [refresh, setRefresh] = useState(0)
+  const [editing, setEditing] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const pagesRequest = useArchive('images', documentId, refresh)
+  const jobRequest = useArchive('ocrJob', documentId, refresh)
+  const pages = pagesRequest.data || []
+  const processing = disabled || jobRequest.data?.status === 'processing'
+  const active = isActiveJob(jobRequest.data)
+
+  async function apply(kind, page, value) {
+    setBusy(true); setError('')
+    try {
+      if (kind === 'crop') await documentsApi.cropImage(documentId, page.id, value)
+      else await documentsApi.splitImage(documentId, page.id, value)
+      setEditing(null); setRefresh(current => current + 1)
+    } catch (failure) { setError(failure.message) } finally { setBusy(false) }
+  }
+
+  async function undo(kind, page) {
+    if (!window.confirm(`Undo this ${kind}? OCR for the changed pages will need to run again.`)) return
+    setBusy(true); setError('')
+    try {
+      if (kind === 'crop') await documentsApi.undoCrop(documentId, page.id)
+      else await documentsApi.undoSplit(documentId, page.id)
+      setRefresh(current => current + 1)
+    } catch (failure) { setError(failure.message) } finally { setBusy(false) }
+  }
+
+  async function start() {
+    setBusy(true); setError('')
+    try { await documentsApi.completeUpload(documentId); setRefresh(current => current + 1) }
+    catch (failure) { setError(failure.message) } finally { setBusy(false) }
+  }
+
+  return <section className={styles.preparation} aria-label="Prepare uploaded pages">
+    <h2>Review uploaded pages</h2>
+    <p>Adjust any page, including NEF images decoded by the server. Start text recognition only when the pages are ready.</p>
+    {pagesRequest.loading ? <p>Loading pages…</p> : pagesRequest.error ? <p role="alert">{pagesRequest.error.message}</p> : pages.map(page => <div key={page.id} className={styles.preparedPage}>
+      <ProtectedImage src={page.thumbnail_url} alt={`Thumbnail of ${page.filename}`} />
+      <span>{page.filename}</span>
+      <button type="button" disabled={busy || processing} onClick={() => setEditing(current => current === page.id ? null : page.id)}>Crop / split</button>
+      {page.crop_box && JSON.stringify(page.crop_box) !== JSON.stringify(page.crop_base_box) && <button type="button" disabled={busy || processing} onClick={() => undo('crop', page)}>Undo crop</button>}
+      {page.split_id && pages.filter(other => other.split_id === page.split_id).length === 2 && <button type="button" disabled={busy || processing} onClick={() => undo('split', page)}>Undo split</button>}
+      {editing === page.id && <PageImageEditor documentId={documentId} image={page} onApply={apply} onClose={() => setEditing(null)} busy={busy} />}
+    </div>)}
+    {pages.length > 0 && !active && <button type="button" disabled={busy || disabled} onClick={start}>Start text recognition</button>}
+    {active && <p role="status">Text recognition is {jobRequest.data.status}.</p>}
+    {error && <p role="alert">{error}</p>}
+  </section>
 }
 
 function ExistingDocumentPicker() {
@@ -136,6 +191,7 @@ function NewDocument({ onReset }) {
         </UploadOutcome>}
       </section>
       <PageTray queue={queue} />
+      {created && queue.completion.state === 'saved' && <StoredPagePreparation documentId={created.id} />}
     </div>
     <ExistingDocumentPicker />
   </div>
@@ -180,6 +236,8 @@ function ExistingDocument({ id }) {
         </UploadOutcome>
       </section>
       <PageTray queue={queue} heading="New images" />
+      {(pagesRequest.data?.length > 0 || queue.completion.state === 'saved') && <StoredPagePreparation
+        key={`${id}-${queue.completion.state}-${queue.counts.uploaded || 0}`} documentId={id} disabled={queue.busy} />}
     </div>
   </div>
 }
