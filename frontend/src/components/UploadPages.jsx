@@ -152,7 +152,8 @@ function NewDocument({ onReset }) {
 
 function ExistingDocument({ id }) {
   const documentRequest = useArchive('get', id)
-  const pagesRequest = useArchive('images', id)
+  // Saving one image refreshes the list without unmounting drafts on the other images.
+  const pagesRequest = useArchive('images', id, 0, { retainData: true })
   const jobRequest = useArchive('ocrJob', id)
   const queue = useUploadQueue({ onSettled: () => { pagesRequest.retry(); jobRequest.retry() } })
   const record = documentRequest.data
@@ -190,8 +191,10 @@ function ExistingDocument({ id }) {
       </section>
       <PageTray queue={queue} heading="New images" />
     </div>
-    {pagesRequest.data?.length > 0 && !activeJob && !queue.busy && <OcrReview
+    {/* Keep drafts mounted while an upload or OCR job temporarily pauses editing. */}
+    {pagesRequest.data?.length > 0 && <OcrReview
       documentId={id} pages={pagesRequest.data} jobStatus={jobRequest.data?.status}
+      locked={activeJob || queue.busy}
       onSaved={() => { pagesRequest.retry(); jobRequest.retry() }} onStarted={jobRequest.retry} />}
   </div>
 }
