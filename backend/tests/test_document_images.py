@@ -734,3 +734,55 @@ def test_delete_renumbers_zero_based_pages(client, document, fake_image):
     first, second, third = (_upload(client, document, fake_image, position=n) for n in (0, 1, 2))
     assert client.delete(f"/api/documents/{document.id}/images/{second}").status_code == 204
     assert _listed(client, document) == [(first, 1), (third, 2)]
+
+
+@pytest.mark.parametrize("text", ["Corrected harbour register", ""])
+def test_transcript_persists_and_invalidates_derived_content(client, db_session, document, fake_image, private_media_root, text):
+    page = client.post(f"/api/documents/{document.id}/images", files={"file": ("page.jpg", fake_image, "image/jpeg")}, data={"position": 1}).json()
+    image = db_session.get(DocumentImage, page["id"])
+    image.ocr_text = "Wrong text"
+    image.ocr_lines = [{"bbox": [0, 0, 10, 10], "words": []}]
+    document.summary = "Stale summary"
+    pdf = private_media_root / "ocr" / str(document.id) / "searchable-old.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"old")
+    document.ocr_pdf_key = f"ocr/{document.id}/{pdf.name}"
+    db_session.commit()
+    path = f"/api/documents/{document.id}/images/{image.id}/transcript"
+    result = client.put(path, json={"ocr_text": text, "expected_text": "Wrong text"})
+    assert result.status_code == 200, result.text
+    db_session.expire_all()
+    assert client.get(f"/api/documents/{document.id}/images").json()[0]["ocr_text"] == text
+    assert client.get(f"/api/documents/{document.id}").json()["summary"] is None
+    assert client.get(f"/api/documents/{document.id}/searchable-pdf").status_code == 404
+    assert image.ocr_corrected and image.ocr_lines == []
+    assert not pdf.exists()
+    # Future retries treat the corrected page as complete, never as missing OCR.
+    job = client.post(f"/api/documents/{document.id}/complete-upload").json()
+    assert job["engine"] == "pdf_rebuild"
+
+
+@pytest.mark.parametrize("job_status", ["pending", "processing"])
+def test_transcript_rejects_active_ocr(client, db_session, document, fake_image, job_status):
+    page = client.post(f"/api/documents/{document.id}/images", files={"file": ("page.jpg", fake_image, "image/jpeg")}, data={"position": 1}).json()
+    db_session.add(OcrJob(document_id=document.id, engine="gemini", status=job_status, pages_total=1, pages_done=0))
+    db_session.commit()
+    result = client.put(f"/api/documents/{document.id}/images/{page['id']}/transcript", json={"ocr_text": "Draft", "expected_text": None})
+    assert result.status_code == 409
+    assert db_session.get(DocumentImage, page["id"]).ocr_text is None
+
+
+def test_transcript_validates_target_and_detects_stale_edits(client, db_session, document, fake_image):
+    page = client.post(f"/api/documents/{document.id}/images", files={"file": ("page.jpg", fake_image, "image/jpeg")}, data={"position": 1}).json()
+    path = f"/api/documents/{document.id}/images/{page['id']}/transcript"
+    payload = {"ocr_text": "Correction", "expected_text": None}
+    assert client.put(path, json=payload).status_code == 200
+    assert client.put(path, json={**payload, "ocr_text": "Lost update"}).status_code == 409
+    assert client.put(path, json={"ocr_text": None, "expected_text": "Correction"}).status_code == 422
+    assert client.put(path, json={"ocr_text": "x" * 200001, "expected_text": "Correction"}).status_code == 422
+    other = Document(reference="OTHER")
+    db_session.add(other); db_session.commit()
+    assert client.put(f"/api/documents/{other.id}/images/{page['id']}/transcript", json=payload).status_code == 404
+    assert client.put(f"/api/documents/{document.id}/images/999999/transcript", json=payload).status_code == 404
+    client.delete(f"/api/documents/{document.id}")
+    assert client.put(path, json=payload).status_code == 404

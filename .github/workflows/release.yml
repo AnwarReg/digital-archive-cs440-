@@ -1,7 +1,9 @@
 name: Release archive
 
 on:
-  # Keep the first deployment manual while the SSH connection is verified.
+  # Release each merge to main after the existing CI checks pass.
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

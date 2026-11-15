@@ -196,3 +196,23 @@ def test_archive_routes_reject_missing_session_before_creating_rows(archive_flow
     assert client.get("/api/documents").status_code == 401
     assert client.get("/api/documents/1/searchable-pdf").status_code == 401
     assert session.query(Document).filter_by(reference=reference).count() == 0
+
+
+def test_correction_survives_real_worker_retry_and_invalidates_pdf(archive_flow):
+    client, session, created_ids, media_root, database_url = archive_flow
+    document_id = _document(client, created_ids, "corrected")
+    image_id = _upload(client, document_id, "corrected.jpg", 1)
+    client.post(f"/api/documents/{document_id}/complete-upload")
+    _run_worker(database_url, media_root)
+    session.expire_all()
+    previous = session.get(DocumentImage, image_id).ocr_text
+    response = client.put(f"/api/documents/{document_id}/images/{image_id}/transcript",
+                          json={"ocr_text": "Correctedvoyage", "expected_text": previous})
+    assert response.status_code == 200, response.text
+    client.post(f"/api/documents/{document_id}/complete-upload")
+    _run_worker(database_url, media_root)
+    session.expire_all()
+    assert session.get(DocumentImage, image_id).ocr_text == "Correctedvoyage"
+    assert client.get(f"/api/documents/{document_id}/images").json()[0]["ocr_corrected"] is True
+    assert client.get(f"/api/documents/{document_id}/searchable-pdf").status_code == 404
+    assert client.get("/api/documents", params={"q": "Correctedvoyage"}).json()["items"][0]["id"] == document_id

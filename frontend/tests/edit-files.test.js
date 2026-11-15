@@ -175,3 +175,107 @@ test('OCR polling survives a temporary status failure and observes completion', 
     dom.window.clearInterval = originalClearInterval
   }
 })
+
+function editorFetcher(pages, write) {
+  return async (url, options = {}) => {
+    if (options.method && options.method !== 'GET') return write(url, options)
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [] })
+    if (url === '/api/documents/7/images') return response(pages)
+    if (url === '/api/ocr-jobs/7') return response({ status: 'done', pages_done: pages.length, pages_total: pages.length })
+    if (url === '/api/locations') return response([])
+    if (url === '/api/documents') return response({ items: [], total: 0, page: 1, page_size: 20 })
+    return response(null, 404)
+  }
+}
+async function editTranscript(value) {
+  const input = host.querySelector('[aria-label="Edit page transcript"] textarea')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(input, value)
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  })
+}
+
+test('page deletion confirms, preserves failure, updates selected preview and handles final page', async () => {
+  const pages = [
+    { id: 12, position: 1, page_label: 'Cover', thumbnail_url: '/cover.jpg', ocr_text: 'Cover text' },
+    { id: 13, position: 2, page_label: 'End', thumbnail_url: '/end.jpg', ocr_text: 'End text' },
+  ]
+  let fail = true, deletes = 0
+  await mount(editorFetcher(pages, async (url, options) => {
+    assert.equal(options.method, 'DELETE'); deletes++
+    if (fail) return response(null, 503)
+    pages.splice(pages.findIndex(page => url.endsWith(`/${page.id}`)), 1)
+    pages.forEach((page, index) => { page.position = index + 1 })
+    return response(null, 204)
+  }))
+  const originalConfirm = dom.window.confirm
+  try {
+    dom.window.confirm = () => false
+    await click(button('Delete page'))
+    assert.equal(deletes, 0)
+    dom.window.confirm = originalConfirm
+    await click(button('Delete page'))
+    assert.equal(host.querySelector('[aria-label="Preview Page Cover"]').getAttribute('aria-pressed'), 'true')
+    assert.match(host.textContent, /Page was not deleted.*Retry Delete page/)
+    assert.match(host.textContent, /2 pages/)
+    fail = false
+    await click(button('Delete page'))
+    assert.match(host.textContent, /1 pages/)
+    assert.equal(host.querySelector('[aria-label="Preview Page Cover"]'), null)
+    assert.equal(host.querySelector('textarea[id^=transcript]').value, 'End text')
+    await click(button('Delete page'))
+    assert.match(host.textContent, /0 pages/)
+    assert.match(host.textContent, /no scanned pages/)
+    assert.equal(host.querySelector('textarea[id^=transcript]'), null)
+  } finally { dom.window.confirm = originalConfirm; await cleanup() }
+})
+
+test('transcript save retains failures, warns before switching, and reloads persisted text', async () => {
+  const pages = [
+    { id: 12, position: 1, page_label: 'Cover', thumbnail_url: '/cover.jpg', ocr_text: 'OCR draft' },
+    { id: 13, position: 2, page_label: 'End', thumbnail_url: '/end.jpg', ocr_text: null },
+  ]
+  let fail = true, writes = 0, resolveSave
+  const fetcher = editorFetcher(pages, async (url, options) => {
+    writes++
+    assert.equal(url, '/api/documents/7/images/12/transcript')
+    assert.equal(options.method, 'PUT')
+    const payload = JSON.parse(options.body)
+    assert.deepEqual(payload, { ocr_text: 'Corrected voyage', expected_text: 'OCR draft' })
+    if (fail) return response(null, 503)
+    await new Promise(resolve => { resolveSave = resolve })
+    pages[0].ocr_text = payload.ocr_text
+    return response(pages[0])
+  })
+  await mount(fetcher)
+  const originalConfirm = dom.window.confirm
+  try {
+    assert.equal(host.querySelector('textarea[id^=transcript]').value, 'OCR draft')
+    await editTranscript('Corrected voyage')
+    const leave = new dom.window.Event('beforeunload', { cancelable: true })
+    dom.window.dispatchEvent(leave)
+    assert.equal(leave.defaultPrevented, true)
+    dom.window.confirm = () => false
+    await click(host.querySelector('[aria-label="Preview Page End"]'))
+    assert.equal(host.querySelector('textarea[id^=transcript]').value, 'Corrected voyage')
+    await click(button('Save transcript'))
+    assert.equal(host.querySelector('textarea[id^=transcript]').value, 'Corrected voyage')
+    assert.match(host.textContent, /Your edits are retained/)
+    assert.equal(button('Delete page').disabled, true)
+    fail = false
+    await click(button('Save transcript'))
+    assert.ok(button('Saving transcript…').disabled)
+    await click(host.querySelector('[aria-label="Preview Page End"]'))
+    assert.equal(host.querySelector('textarea[id^=transcript]').value, 'Corrected voyage')
+    await act(async () => resolveSave())
+    await settle()
+    assert.match(host.textContent, /Transcript saved/)
+    assert.equal(writes, 2)
+    const savedLeave = new dom.window.Event('beforeunload', { cancelable: true })
+    dom.window.dispatchEvent(savedLeave)
+    assert.equal(savedLeave.defaultPrevented, false)
+  } finally { dom.window.confirm = originalConfirm; await cleanup() }
+  await mount(fetcher)
+  try { assert.equal(host.querySelector('textarea[id^=transcript]').value, 'Corrected voyage') }
+  finally { await cleanup() }
+})

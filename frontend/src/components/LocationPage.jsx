@@ -4,6 +4,7 @@ import PlaceFlowHero from './PlaceFlowHero'
 import PlaceGalleryCard from './PlaceGalleryCard'
 import PageTray from './PageTray'
 import LocationDocumentPicker from './LocationDocumentPicker'
+import LocationPhotoEditor from './LocationPhotoEditor'
 import { useLocationPhotoQueue } from '../hooks/useLocationPhotoQueue'
 import { navigateWithoutWarning, useLeaveWarning } from '../hooks/useLeaveWarning'
 import { locationsApi } from '../services/locationsApi'
@@ -92,13 +93,14 @@ export function LocationsList({ editable = false }) {
 }
 
 // Label / description / validation hierarchy adapted from 21st.dev's coss.com Field reference.
-function LocationForm({ location, onSave, onCancel, onDelete }) {
+function LocationForm({ location, onSave, onCancel, onDelete, onPhotosChange }) {
   const creating = !location
   const formId = useId()
   const [initialDraft] = useState(() => locationDraft(location ?? {}))
   const [draft, setDraft] = useState(initialDraft)
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [photoBusy, setPhotoBusy] = useState(false)
   const [savedPlace, setSavedPlace] = useState(null)
   const [documents, setDocuments] = useState(() => (location?.documents || []).map(document => ({ ...document, status: 'linked', error: null })))
   const photos = useLocationPhotoQueue({ locked: busy || Boolean(savedPlace) })
@@ -111,7 +113,7 @@ function LocationForm({ location, onSave, onCancel, onDelete }) {
   useEffect(() => { if (error) errorMessage.current?.focus() }, [error])
   async function save(event) {
     event.preventDefault()
-    if (pending.current) return
+    if (pending.current || photoBusy) return
     const result = creating ? buildLocationPayload(draft) : buildLocationPatch(location, draft)
     if (result.error) { setError(result.error); return }
     setError(null)
@@ -155,6 +157,11 @@ function LocationForm({ location, onSave, onCancel, onDelete }) {
     const linked = new Map((savedPlace.documents || []).map(document => [document.id, document]))
     documents.filter(document => document.status === 'linked').forEach(({ id, reference }) => linked.set(id, { id, reference }))
     onSave({ ...savedPlace, images: [...images.values()], documents: [...linked.values()] })
+  }
+  function cancel() {
+    const unsaved = fieldsChanged || documents.some(document => document.status !== 'linked') || photos.items.some(item => item.status !== 'uploaded')
+    if (unsaved && !window.confirm('Discard unsaved place details and selected uploads? Photo deletions already saved will remain.')) return
+    onCancel()
   }
   function field(name, label, { hint, placeholder, coordinates = false, multiline = false } = {}) {
     const id = `${formId}-${name}`
@@ -205,15 +212,16 @@ function LocationForm({ location, onSave, onCancel, onDelete }) {
     </fieldset>
     <fieldset disabled={busy} className={styles.formSection} aria-describedby={`${formId}-photos-hint`}>
       <legend>Photographs <span className={styles.optional}>Optional</span></legend>
+      {location && <LocationPhotoEditor location={location} disabled={busy || Boolean(savedPlace)} onChange={onPhotosChange} onBusy={setPhotoBusy} />}
       <p id={`${formId}-photos-hint`} className={styles.sectionHint}>Choose multiple JPEG or PNG photos, up to 20 MB each. Add captions and arrange them before saving. New photos follow any already saved for this place.</p>
       <div className={styles.photoUpload}><PageTray queue={photos} heading="Selected photos" captions /></div>
       {savedPlace && <p role="status" className={styles.sectionHint}>Place details are saved. {photos.counts.uploaded || 0} of {photos.items.length} selected photos uploaded.</p>}
     </fieldset>
-    <fieldset disabled={busy} className={styles.formFooter}>
+    <fieldset disabled={busy || photoBusy} className={styles.formFooter}>
       {error && <p ref={errorMessage} tabIndex={-1} role="alert" className={styles.error}>{error}</p>}
       <div className={styles.actions}>
         <button type="submit" className={styles.primary}>{busy ? (savedPlace ? 'Saving links and photos…' : creating ? 'Adding place…' : 'Saving…') : savedPlace ? 'Retry unfinished items' : creating ? 'Add place' : 'Save changes'}</button>
-        {savedPlace ? <button type="button" onClick={viewSavedPlace}>View saved place</button> : <button type="button" onClick={onCancel}>{creating ? 'Cancel' : 'Cancel editing'}</button>}
+        {savedPlace ? <button type="button" onClick={viewSavedPlace}>View saved place</button> : <button type="button" onClick={cancel}>{creating ? 'Cancel' : 'Cancel editing'}</button>}
         {!creating && onDelete && <button type="button" className={styles.deletePlace} onClick={onDelete}>Delete place</button>}
       </div>
     </fieldset>
@@ -264,7 +272,7 @@ export default function LocationPage({ id, editable = false }) {
     {place && <>
       {editing ? <>
         <header className={styles.heading}><div><p className={styles.eyebrow}>PLACE IN THE ARCHIVE</p><h1>{place.name}</h1></div></header>
-        <LocationForm location={place} onDelete={() => setDeleting(true)} onCancel={() => setEditing(false)} onSave={updated => { request.setData(updated); setEditing(false); setNotice('Place details saved.'); page.current?.scrollIntoView({ block: 'start' }); }} />
+        <LocationForm location={place} onPhotosChange={request.setData} onDelete={() => setDeleting(true)} onCancel={() => setEditing(false)} onSave={updated => { request.setData(updated); setEditing(false); setNotice('Place details saved.'); page.current?.scrollIntoView({ block: 'start' }); }} />
       </> : editable
         ? <PlaceDetail place={place} notice={notice} onEdit={editPlace} onDelete={() => setDeleting(true)} />
         : <PlaceDetail place={place} />}

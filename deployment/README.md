@@ -165,8 +165,8 @@ or secrets in a container image.
 
 ## 4. Release through GitHub Actions
 
-The release workflow in `.github/workflows/release.yml` runs manually from
-`main` for its first deployment. It runs the existing CI, builds the three
+The release workflow in `.github/workflows/release.yml` runs on every push to
+`main`, including merges, and can also be started manually. It runs the existing CI, builds the three
 images on a GitHub runner, pushes them to GHCR with the same commit SHA tag,
 and runs `release.sh` on the server through SSH. It does not build images on a
 developer laptop or copy application source onto the server.
@@ -194,16 +194,14 @@ Add these repository secrets:
 
 The repository is private. GitHub environment secrets and approval rules may
 depend on the account plan, so this workflow reads repository-level settings.
-The manual trigger remains the release gate until the SSH deployment has been tested.
+The manual trigger is available for a release retry or an intentional redeploy.
 The server needs GHCR read access if its images are private. The workflow's
 `GITHUB_TOKEN` needs package write access to the three GHCR packages; connect
 existing packages to this repository or grant it access if publishing fails.
 
-After the workflow is merged into `main`, open **Actions → Release archive →
-Run workflow**, select `main`, and run it. Check the three new image tags in
-`docker compose ps` and test sign-in, an image read, and an OCR job. Only after
-that first release works should the team decide whether to add a `push` trigger
-for automatic deployments from `main`.
+After this change is merged into `main`, the merge starts a release automatically.
+Open **Actions → Release archive** to follow it. Check the three new image tags
+in `docker compose ps` and test sign-in, an image read, and an OCR job.
 
 The release script saves the successful image versions into the server's
 private `.env` so later manual Compose commands and backup restarts use the
