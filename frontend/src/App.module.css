@@ -249,4 +249,3 @@ a.outlineButton:hover{background:var(--red);color:var(--white)}
 .footerLinks a:hover{text-decoration:underline}
 .footerLinks a:focus-visible{outline:2px solid #fff;outline-offset:5px}
 @media(max-width:760px){.footerLinks{align-self:stretch;margin-top:16px;gap:18px 24px}.footerIdentity strong{font-size:28px}}
-

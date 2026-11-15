@@ -96,7 +96,7 @@ def _record_page(
     # a new transcript with an old PDF text layer.
     with conn.transaction():
         conn.execute(
-            "UPDATE document_images SET ocr_text = %s, ocr_lines = %s, updated_at = now() WHERE id = %s",
+            "UPDATE document_images SET ocr_text = %s, ocr_lines = %s, updated_at = now() WHERE id = %s AND NOT ocr_corrected",
             (text, Jsonb(lines_to_json(lines)), image_id),
         )
         conn.execute(
@@ -119,12 +119,13 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
     if job["engine"].lower() not in ("gemini", "pdf_rebuild", "incremental"):
         raise ValueError(f"Unsupported OCR engine: {job['engine']}")
     rows = conn.execute(
-        "SELECT id, image_key, ocr_lines FROM document_images WHERE document_id = %s ORDER BY position, id",
+        "SELECT id, image_key, ocr_lines, ocr_corrected FROM document_images WHERE document_id = %s ORDER BY position, id",
         (job["document_id"],),
     ).fetchall()
     if not rows or len(rows) != job["pages_total"]:
         raise ValueError("OCR job page count does not match uploaded images")
     paths = [_media_file(media_root, row["image_key"]) for row in rows]
+    has_corrections = any(row.get("ocr_corrected", False) for row in rows)
 
     # Build on the same mount; publish only the complete searchable PDF.
     pdf_key = f"ocr/{job['document_id']}/searchable-{job['id']}.pdf"
@@ -152,10 +153,11 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
                 visible=settings.TEXT_LAYER_VISIBLE,
                 on_page_complete=rebuilt,
             )
-        elif job["engine"].lower() == "incremental":
+        elif job["engine"].lower() == "incremental" or has_corrections:
             # A retry may find more completed pages than the first attempt.
             # Only rows without saved lines need another model call.
             line_sets = [
+                [] if row.get("ocr_corrected", False) else
                 lines_from_json(row["ocr_lines"]) if row["ocr_lines"] is not None else None
                 for row in rows
             ]
@@ -211,6 +213,11 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
         _ensure_document_active(conn, job["document_id"])
         os.replace(temp / "searchable.pdf", pdf_path)
 
+    # Corrected text has no matching word coordinates. Never publish a PDF
+    # with missing/obsolete text for those pages, including on future retries.
+    if has_corrections:
+        pdf_path.unlink(missing_ok=True)
+
     # The database never points to a partially written PDF.
     summary = None
     if job["engine"].lower() in ("gemini", "incremental"):
@@ -244,7 +251,7 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
                 )
             conn.execute(
                 "UPDATE documents SET ocr_pdf_key = %s, summary = COALESCE(%s, summary), updated_at = now() WHERE id = %s AND deleted_at IS NULL",
-                (pdf_key, summary, job["document_id"]),
+                (None if has_corrections else pdf_key, summary, job["document_id"]),
             )
             conn.execute(
                 "UPDATE ocr_jobs SET status = 'done', finished_at = now(), error = NULL WHERE id = %s AND status = 'processing'",

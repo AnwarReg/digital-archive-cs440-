@@ -332,7 +332,8 @@ function Document({ route }) {
   const locations = record.locations ?? []
   // The job status gives an early availability hint; the download endpoint still
   // handles 404 if another edit invalidates the PDF before the user clicks.
-  const pdfReady = pdfJobRequest.data?.status === 'done'
+  const hasCorrections = pages?.some(page => page.ocr_corrected)
+  const pdfReady = Boolean(pages) && !hasCorrections && pdfJobRequest.data?.status === 'done'
   function showPage(page) { if (page) window.location.hash = href({ ...route, image: page.id }) }
   async function downloadPdf() {
     setPdfLoading(true)
@@ -388,7 +389,7 @@ function Document({ route }) {
           <button type="button" className={styles.outlineButton} onClick={downloadPdf} disabled={pdfLoading || !pdfReady}>
             {pdfLoading ? 'Preparing PDF…' : '↓ Download searchable PDF'}
           </button>
-          {!pdfReady && <p className={styles.pdfStatus} role="status">Searchable PDF is not ready yet.</p>}
+          {!pdfReady && <p className={styles.pdfStatus} role="status">{hasCorrections ? 'Searchable PDF unavailable after transcript corrections. Read the corrected text below.' : 'Searchable PDF is not ready yet.'}</p>}
           {pdfError && <p className={styles.pdfStatus} role="alert">{pdfError}</p>}
         </div>
       </div>
