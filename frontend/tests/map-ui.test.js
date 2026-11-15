@@ -48,14 +48,15 @@ function fetchPlaces(url) {
 test('map groups overlapping markers, lists unmapped places, and opens real place and writing links', async () => {
   await mount(async url => fetchPlaces(url))
   try {
-    assert.ok(host.textContent.includes('2 places on the map'))
+    assert.ok(!host.textContent.includes('2 places on the map'))
     assert.equal(host.querySelectorAll('.leaflet-marker-icon').length, 1)
-    assert.ok(host.querySelector('summary').textContent.includes('All documents'))
+    assert.ok(host.querySelector('summary').textContent.includes('Filter by writing'))
     assert.ok(link('#view=location&id=3'))
     await click(host.querySelector('.leaflet-marker-icon'))
     assert.equal(window.location.hash, '#view=map&id=1')
     await render({ view: 'map', id: '1' })
-    assert.ok(link('#view=location&id=1'))
+    assert.ok(host.textContent.includes('SELECTED PLACE'))
+    assert.ok(button('← All places'))
     assert.ok(link('#view=document&id=7'))
     const search = host.querySelector('#map-place-search')
     await act(async () => {
@@ -74,6 +75,14 @@ test('document selection filters map requests and tile errors leave navigation a
   const calls = []
   await mount(async url => { calls.push(url); return fetchPlaces(url) })
   try {
+    assert.equal(button('ARCHIVE/7'), undefined)
+    const search = host.querySelector('#map-document-search')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(search, 'ARCHIVE')
+      search.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    })
+    await act(async () => search.closest('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
     await click(button('ARCHIVE/7'))
     assert.equal(window.location.hash, '#view=map&document_id=7')
     await render({ view: 'map', document_id: '7' })

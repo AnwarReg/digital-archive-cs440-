@@ -173,7 +173,7 @@ def test_retry_then_cancel_on_document_delete(archive_flow):
     session.expire_all()
     assert session.get(OcrJob, job.id).status == "done", session.get(OcrJob, job.id).error
 
-    # A pending job for a deleted document is cancelled and never claimed.
+    # A pending job is removed with its document and never claimed.
     cancelled_id = _document(client, created_ids, "cancel")
     _upload(client, cancelled_id, "cancel.jpg", 1)
     pending_id = client.post(f"/api/documents/{cancelled_id}/complete-upload").json()["id"]
@@ -181,7 +181,7 @@ def test_retry_then_cancel_on_document_delete(archive_flow):
     _run_worker(database_url, media_root)
     session.expire_all()
     pending = session.get(OcrJob, pending_id)
-    assert (pending.status, pending.attempts) == ("cancelled", 0)
+    assert pending is None
     assert client.get(f"/api/documents/{cancelled_id}/searchable-pdf").status_code == 404
 
 

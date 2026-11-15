@@ -16,6 +16,7 @@ from app.schemas.document import (
     DocumentPatch,
 )
 from app.services.documents import (
+    DocumentOcrInProgressError,
     DuplicateDocumentReferenceError,
     InvalidDocumentUpdateError,
     create_document as create_document_record,
@@ -78,7 +79,11 @@ def delete_document(
     db: DbSession,
     user: Annotated[ArchiveUser, Depends(require_editor)],
 ) -> Response:
-    if not delete_document_record(db, document_id, user.email):
+    try:
+        deleted = delete_document_record(db, document_id, user.email)
+    except DocumentOcrInProgressError as exc:
+        raise HTTPException(status_code=409, detail="OCR is processing this document. Try again after it finishes.") from exc
+    if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

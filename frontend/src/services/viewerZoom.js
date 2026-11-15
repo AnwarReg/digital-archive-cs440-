@@ -40,3 +40,26 @@ export function frameHeight(natural, contentWidth, { padding = 0, min = 320, max
   if (!natural?.width || !natural?.height || !contentWidth) return null
   return Math.round(Math.min(max, Math.max(min, contentWidth * natural.height / natural.width + padding)))
 }
+
+// Pixel box → position on the shown image, as percentages so it follows every zoom level.
+export function highlightStyle([x0, y0, x1, y1], natural) {
+  const percent = (value, total) => `${Math.min(100, Math.max(0, value / total * 100))}%`
+  return { left: percent(x0, natural.width), top: percent(y0, natural.height),
+    width: percent(x1 - x0, natural.width), height: percent(y1 - y0, natural.height) }
+}
+
+// A scan clearly wider than tall (a photo of an open book) gets a wider column than a single page.
+export const pageShape = natural => natural?.width > natural?.height * 1.05 ? 'wide' : 'tall'
+
+// How far to scroll `container` so that `target`'s centre lands in the container's centre.
+// Both are client rectangles; working from rectangles keeps the page itself from scrolling.
+export function centreOffset(container, target) {
+  return {
+    left: target.left + target.width / 2 - (container.left + container.width / 2),
+    top: target.top + target.height / 2 - (container.top + container.height / 2),
+  }
+}
+
+// Whether `target` lies entirely inside `container` (client rectangles).
+export const fullyInside = (container, target) => target.left >= container.left && target.right <= container.right &&
+  target.top >= container.top && target.bottom <= container.bottom

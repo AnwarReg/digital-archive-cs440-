@@ -76,3 +76,19 @@
 .pageInfo button,.pages li>.danger{display:inline-flex;align-items:center;justify-content:center;padding:0 16px}
 .pageInfo input{font-size:14px;font-weight:400;letter-spacing:0}
 .pageInfo input::placeholder{color:#9c8f7a;font-style:italic}
+.pageList{list-style:none}
+.ocrImpact{margin:14px 0;padding:13px 16px;border-left:3px solid var(--gold);background:rgba(231,221,196,.38);font-size:13px;line-height:1.55;color:var(--ink)}
+.ocrStatus{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0;padding:12px 0;border-bottom:1px solid var(--beige);font-size:12px;color:var(--muted)}
+.ocrStatus>span:first-child{font-weight:700;color:var(--ink)}
+.ocrStatus button{padding:8px 11px;font-size:11px}
+.pageInfo{grid-template-columns:92px 62px minmax(160px,1fr) auto}
+.labelStatus{min-height:12px;font-size:10px;font-weight:400;letter-spacing:0;color:var(--muted)}
+.orderControls{display:flex;gap:5px}
+.orderControls button{width:38px;padding:0;font-size:17px}
+.saveLabels{margin:18px 10px 0 0;padding:12px 19px;border-color:var(--gold);background:rgba(231,221,196,.4);color:var(--ink);font-size:11px;font-weight:700;letter-spacing:.7px;text-transform:uppercase}
+.saveLabels:hover:not(:disabled){background:var(--beige)}
+.saveOrder{margin-top:18px;padding:12px 19px;border-color:var(--red);background:var(--red);color:var(--white);font-size:11px;font-weight:700;letter-spacing:.7px;text-transform:uppercase}
+.saveOrder:hover:not(:disabled){background:#70251f}
+.pages .error,.pages .success{margin-top:14px}
+@media(max-width:720px){.pageInfo{grid-template-columns:80px 54px minmax(100px,1fr) auto}.orderControls{grid-column:3}.orderControls button{grid-column:auto}}
+@media(max-width:480px){.pageInfo{grid-template-columns:64px 48px minmax(0,1fr) auto}.orderControls{grid-column:3}}

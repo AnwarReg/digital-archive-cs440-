@@ -17,7 +17,7 @@ function GalleryImage({ src, alt }) {
   </>
 }
 
-function PhotoLightbox({ photo, index, total, name, onPrevious, onNext, onClose }) {
+export function PhotoLightbox({ photo, index, total, name, onPrevious, onNext, onClose }) {
   const dialog = useRef(null)
   useEffect(() => { dialog.current.showModal() }, [])
   return <dialog ref={dialog} className={styles.lightbox} aria-label={`Photographs of ${name}`} onClose={onClose}
