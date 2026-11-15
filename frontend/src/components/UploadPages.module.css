@@ -108,3 +108,16 @@ section>.success+.success,section>.notice+.success{margin-top:22px}
 /* Places of an existing document (DocumentPlaces). */
 .places{margin:0 0 24px}
 .saveState{margin:6px 0 0;min-height:1em;font-size:12px;color:var(--muted)}
+.preparation{grid-column:1/-1;margin-top:18px;padding:22px;background:#f6f0e4;border:1px solid #cfc3a8}
+.preparation h2{margin:0 0 8px}
+.preparation p{font-size:13px;line-height:1.5}
+.preparedPage{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 0;border-bottom:1px solid #cfc3a8}
+.preparedPage figure{display:grid;gap:7px;flex-basis:100%;margin:0}
+.preparedPage figure img{display:block;max-width:min(100%,520px);max-height:420px;object-fit:contain;background:#28251f}
+.preparedPage figcaption{font-size:13px;font-weight:700}
+.preparedPage>form{flex-basis:100%}
+.preparationState{font-size:11px;color:var(--red);font-weight:700}
+.startRecognition{margin-top:20px;padding-top:16px;border-top:1px solid #cfc3a8}
+.startRecognition button{padding:12px 18px}
+.ocrAdvanced{margin-top:22px}
+.ocrAdvanced summary{cursor:pointer;font-weight:600}

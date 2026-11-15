@@ -7,6 +7,9 @@ import DocumentPlaces from './DocumentPlaces'
 import NewDocumentForm from './NewDocumentForm'
 import { linkPlaces, sortPlaces } from '../services/places'
 import PageTray from './PageTray'
+import PageImageEditor from './PageImageEditor'
+import ProtectedImage from './ProtectedImage'
+import OcrReview from './OcrReview'
 import styles from './UploadPages.module.css'
 
 const uploadHash = id => `#${new URLSearchParams({ view: 'upload', ...(id ? { id } : {}) })}`
@@ -23,7 +26,7 @@ function Notice({ request, children }) {
   return children ? <div className={styles.notice} role="alert">{children}</div> : null
 }
 
-// What happened once uploading started: retry what failed, and report text recognition.
+// What happened once uploading started: retry failed files and direct editors to page preparation.
 // `retryReady` offers to start again when the run stopped before any image was sent (for example,
 // the document was created but the server could not list its images), keeping the chosen order.
 function UploadOutcome({ queue, documentId, retryReady = false, children }) {
@@ -38,21 +41,99 @@ function UploadOutcome({ queue, documentId, retryReady = false, children }) {
       <p>{plural(counts.failed, 'image')} did not upload. The others are saved.</p>
       <button onClick={() => queue.retryFailed(documentId)}>Retry {counts.failed} failed</button>
     </div>}
-    {completion.state === 'pending' && <p className={styles.notice} role="status">All images saved. Queuing text recognition…</p>}
-    {completion.state === 'done' && <div className={styles.success} role="status">
-      <p><strong>All images saved.</strong> Text recognition is queued (status: {completion.job?.status ?? 'pending'}).</p>
+    {completion.state === 'saved' && <div className={styles.success} role="status">
+      <p><strong>All images saved.</strong> Review the resulting pages below. You can adjust them and start text recognition on this screen.</p>
+      <button type="button" onClick={() => document.getElementById('upload-page-review')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}>
+        Review saved pages and start text recognition ↓
+      </button>
       {children}
     </div>}
-    {completion.state === 'error' && <div className={styles.notice} role="alert">
-      <p>The images are saved, but text recognition could not be queued: {completion.error.message}</p>
-      <button onClick={() => queue.finish(documentId)}>Try again</button>
-    </div>}
-    {/* Every chosen image was already stored: queuing OCR again is the uploader's call. */}
+    {/* Existing uploads can be reviewed without starting recognition prematurely. */}
     {allSaved && !busy && !counts.uploaded && completion.state === 'idle' && <div className={styles.notice}>
       <p>Every chosen image is already stored on this document.</p>
-      <button onClick={() => queue.finish(documentId)}>Start text recognition</button>
+      <p>Review the resulting pages below before starting text recognition.</p>
     </div>}
   </>
+}
+
+function StoredPagePreparation({ documentId, disabled = false }) {
+  const [refresh, setRefresh] = useState(0)
+  const [editing, setEditing] = useState(null)
+  const [savedEdit, setSavedEdit] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [ocrDirty, setOcrDirty] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const pagesRequest = useArchive('images', documentId, refresh, { retainData: true })
+  const jobRequest = useArchive('ocrJob', documentId, refresh)
+  const pages = pagesRequest.data || []
+  const processing = disabled || jobRequest.data?.status === 'processing' || ocrDirty
+  const active = isActiveJob(jobRequest.data)
+
+  // Keep the OCR choice beside the review heading; full-size split pages can
+  // make a control after the final page several screens away.
+  const recognitionAction = pages.length > 0 && !active && !jobRequest.loading && <div className={styles.startRecognition}>
+    <p>When every displayed page looks right, start text recognition. This uses the external OCR API.</p>
+    <button type="button" disabled={busy || disabled || editing !== null || ocrDirty} onClick={start}>Start text recognition</button>
+  </div>
+
+  async function apply(kind, page, value) {
+    setBusy(true); setError('')
+    try {
+      const result = kind === 'crop'
+        ? await documentsApi.cropImage(documentId, page.id, value)
+        : await documentsApi.splitImage(documentId, page.id, value)
+      const nextId = kind === 'split' ? result[0].id : page.id
+      setEditing(nextId)
+      setSavedEdit({ id: nextId, message: kind === 'split' ? 'Split saved. Review the two pages, then continue.' : 'Crop saved. Continue here or switch to another page.' })
+      setRefresh(current => current + 1)
+      return true
+    } catch (failure) { setError(failure.message); return false } finally { setBusy(false) }
+  }
+
+  async function undo(kind, page) {
+    if (!window.confirm(`Undo this ${kind}? OCR for the changed pages will need to run again.`)) return
+    setBusy(true); setError('')
+    try {
+      if (kind === 'crop') await documentsApi.undoCrop(documentId, page.id)
+      else await documentsApi.undoSplit(documentId, page.id)
+      setRefresh(current => current + 1)
+    } catch (failure) { setError(failure.message) } finally { setBusy(false) }
+  }
+
+  async function start() {
+    setBusy(true); setError('')
+    try { await documentsApi.completeUpload(documentId); setRefresh(current => current + 1) }
+    catch (failure) { setError(failure.message) } finally { setBusy(false) }
+  }
+
+  return <section id="upload-page-review" className={styles.preparation} aria-label="Prepare uploaded pages">
+    <h2>Review uploaded pages</h2>
+    <p>These are the images readers and the searchable PDF will use. Adjust any page, including NEF images decoded by the server, before starting text recognition.</p>
+    {recognitionAction}
+    {pagesRequest.loading ? <p>Loading pages…</p> : pagesRequest.error ? <p role="alert">{pagesRequest.error.message}</p> : pages.map((page, index) => <div key={page.id} className={styles.preparedPage}>
+      <figure><ProtectedImage src={`/api/documents/${documentId}/images/${page.id}/file?variant=full`} alt={`Final page ${page.filename}`} /><figcaption>{page.position}. {page.filename}</figcaption></figure>
+      <button type="button" disabled={busy || processing} onClick={() => setEditing(current => current === page.id ? null : page.id)}>Crop / split</button>
+      {page.crop_box && JSON.stringify(page.crop_box) !== JSON.stringify(page.crop_base_box) && <button type="button" disabled={busy || processing} onClick={() => undo('crop', page)}>Undo crop</button>}
+      {page.split_id && pages.filter(other => other.split_id === page.split_id).length === 2 && <button type="button" disabled={busy || processing} onClick={() => undo('split', page)}>Undo split</button>}
+      {editing === page.id && <PageImageEditor key={`${page.id}:${page.image_key}`} documentId={documentId} image={page} onApply={apply} onClose={() => setEditing(null)}
+        savedMessage={savedEdit?.id === page.id ? savedEdit.message : null}
+        onPrevious={index > 0 ? () => setEditing(pages[index - 1].id) : null}
+        onNext={index < pages.length - 1 ? () => setEditing(pages[index + 1].id) : null} busy={busy || ocrDirty} />}
+    </div>)}
+    {pages.length > 0 && <details className={styles.ocrAdvanced} onToggle={event => setAdvancedOpen(event.currentTarget.open)}>
+      {/* Keep unsaved OCR choices mounted; closed panels need no extra image requests. */}
+      <summary onClick={event => { if (advancedOpen && ocrDirty) event.preventDefault() }}>
+        Advanced OCR selection (optional)
+      </summary>
+      {advancedOpen && <OcrReview documentId={documentId} pages={pages} jobStatus={jobRequest.data?.status}
+        locked={disabled || busy || active} showStart={false} onDirtyChange={setOcrDirty}
+        onSaved={() => setRefresh(current => current + 1)} />
+      }
+    </details>}
+    {active && <p role="status">Text recognition is {jobRequest.data.status}.</p>}
+    {error && <p role="alert">{error}</p>}
+  </section>
 }
 
 function ExistingDocumentPicker() {
@@ -76,6 +157,8 @@ function ExistingDocumentPicker() {
 function NewDocument({ onReset }) {
   const queue = useUploadQueue()
   const [created, setCreated] = useState(null)
+  const [duplicate, setDuplicate] = useState(null)
+  const [usingExisting, setUsingExisting] = useState(false)
   const [places, setPlaces] = useState([])
   const [placeResult, setPlaceResult] = useState(null)
   const count = queue.items.length
@@ -92,17 +175,40 @@ function NewDocument({ onReset }) {
   // With images chosen, creating the document is part of the upload run, so the tray is locked
   // from the click onwards and the images sent are exactly the ones shown at that moment.
   async function create(payload) {
-    if (!count) {
-      const document = await documentsApi.create(payload)
-      setCreated(document)
-      return linkChosen(document)
+    setDuplicate(null)
+    try {
+      if (!count) {
+        const document = await documentsApi.create(payload)
+        setCreated(document)
+        return linkChosen(document)
+      }
+      await queue.upload(async () => {
+        const document = await documentsApi.create(payload)
+        setCreated(document)
+        await linkChosen(document)
+        return document.id
+      })
+    } catch (failure) {
+      // A duplicate reference can be an older document that is outside the current view.
+      // Offer its exact record so the selected images can be added without choosing them again.
+      if (failure.status === 409) {
+        try {
+          const result = await documentsApi.list({ q: payload.reference, page: 1, page_size: 100 })
+          setDuplicate(result.items.find(item => item.reference === payload.reference) || null)
+        } catch { setDuplicate(null) }
+      }
+      throw failure
     }
-    await queue.upload(async () => {
-      const document = await documentsApi.create(payload)
-      setCreated(document)
-      await linkChosen(document)
-      return document.id
-    })
+  }
+
+  async function addToDuplicate() {
+    if (!duplicate) return
+    const document = duplicate
+    setDuplicate(null)
+    setUsingExisting(true)
+    setCreated(document)
+    await linkChosen(document)
+    if (count) await queue.upload(document.id)
   }
 
   return <div className={styles.page}>
@@ -112,10 +218,10 @@ function NewDocument({ onReset }) {
     <div className={styles.workspace}>
       <section aria-label="Document details">
         {created ? <div className={styles.success} role="status">
-          <p><strong>Document created:</strong> {created.reference}</p>
+          <p><strong>{usingExisting ? 'Existing document:' : 'Document created:'}</strong> {created.reference}</p>
           {placeResult?.linked.length > 0 && <p>Places: {placeResult.linked.map(place => place.name).join(', ')}</p>}
           {!count && <>
-            <p>It has no images yet.</p>
+            <p>{usingExisting ? 'You can add more images to this document.' : 'It has no images yet.'}</p>
             <p className={styles.nextSteps}>
               <a className={styles.primaryLink} href={documentHash(created.id)}>View document →</a>
               <button onClick={onReset}>Create another document</button>
@@ -127,19 +233,24 @@ function NewDocument({ onReset }) {
           onAddPlace={place => setPlaces(current => sortPlaces([...current, place]))}
           onRemovePlace={place => setPlaces(current => current.filter(chosen => chosen.id !== place.id))}
           submitLabel={count ? `Create document and upload ${plural(count, 'image')}` : 'Create document'} />}
+        {duplicate && !created && <div className={styles.notice} role="status">
+          <p><strong>{duplicate.reference}</strong> is already in the archive. {count ? `You can add the selected ${plural(count, 'image')} to it.` : 'Open it to add images.'}</p>
+          <button type="button" onClick={addToDuplicate}>{count ? `Add ${plural(count, 'image')} to existing document` : 'Open existing document'}</button>
+        </div>}
         {placeResult?.failed.length > 0 && <div className={styles.notice} role="alert">
           <p>{plural(placeResult.failed.length, 'place')} could not be linked: {placeResult.failed.map(failure => failure.place.name).join(', ')}. {placeResult.failed[0].message}</p>
           <button onClick={retryPlaces}>Retry linking</button>
         </div>}
         {created && <UploadOutcome queue={queue} documentId={created.id} retryReady>
           <p className={styles.nextSteps}>
-            <a className={styles.primaryLink} href={documentHash(created.id)}>View document →</a>
+            <a className={styles.primaryLink} href={uploadHash(created.id)}>Review images →</a>
             <button onClick={onReset}>Create another document</button>
             <a href={uploadHash(created.id)}>Add more images</a>
           </p>
         </UploadOutcome>}
       </section>
       <PageTray queue={queue} />
+      {created && queue.completion.state === 'saved' && <StoredPagePreparation documentId={created.id} />}
     </div>
     <ExistingDocumentPicker />
   </div>
@@ -147,7 +258,8 @@ function NewDocument({ onReset }) {
 
 function ExistingDocument({ id }) {
   const documentRequest = useArchive('get', id)
-  const pagesRequest = useArchive('images', id)
+  // Saving one image refreshes the list without unmounting drafts on the other images.
+  const pagesRequest = useArchive('images', id, 0, { retainData: true })
   const jobRequest = useArchive('ocrJob', id)
   const queue = useUploadQueue({ onSettled: () => { pagesRequest.retry(); jobRequest.retry() } })
   const record = documentRequest.data
@@ -184,6 +296,8 @@ function ExistingDocument({ id }) {
         </UploadOutcome>
       </section>
       <PageTray queue={queue} heading="New images" />
+      {(pagesRequest.data?.length > 0 || queue.completion.state === 'saved') && <StoredPagePreparation
+        key={`${id}-${queue.completion.state}-${queue.counts.uploaded || 0}`} documentId={id} disabled={queue.busy} />}
     </div>
   </div>
 }

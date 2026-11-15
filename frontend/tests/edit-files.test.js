@@ -15,11 +15,11 @@ async function click(node) {
   await act(async () => node.click())
   await settle()
 }
-async function mount(fetcher) {
+async function mount(fetcher, route = { id: '7' }) {
   globalThis.fetch = fetcher
   host = document.createElement('div'); document.body.append(host)
   root = createRoot(host)
-  await act(async () => root.render(React.createElement(EditFiles, { route: { id: '7' } })))
+  await act(async () => root.render(React.createElement(EditFiles, { route })))
   await settle()
 }
 async function cleanup() { await act(async () => root.unmount()); host.remove() }
@@ -34,6 +34,32 @@ before(async () => {
   ;({ default: EditFiles } = await server.ssrLoadModule('/src/components/EditFiles.jsx'))
 })
 after(async () => { globalThis.fetch = originalFetch; await server?.close(); dom?.window.close() })
+
+test('the document list can delete a record without opening it', async () => {
+  const requests = []
+  let items = [{ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [] }]
+  await mount(async (url, options = {}) => {
+    requests.push([url, options.method || 'GET'])
+    if (url.startsWith('/api/documents?')) return response({ items, total: items.length, page: 1, page_size: 20 })
+    if (url === '/api/documents/7' && options.method === 'DELETE') {
+      items = []
+      return response(null, 204)
+    }
+    throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
+  }, {})
+  try {
+    dom.window.confirm = message => { confirmMessages.push(message); return false }
+    await click(host.querySelector('[aria-label="Delete document ARCHIVE/7"]'))
+    assert.match(confirmMessages.at(-1), /ARCHIVE\/7/)
+    assert.equal(requests.filter(([, method]) => method === 'DELETE').length, 0)
+
+    dom.window.confirm = message => { confirmMessages.push(message); return true }
+    await click(host.querySelector('[aria-label="Delete document ARCHIVE/7"]'))
+    assert.equal(requests.filter(([, method]) => method === 'DELETE').length, 1)
+    assert.match(host.textContent, /Document “ARCHIVE\/7” deleted/)
+    assert.match(host.textContent, /No documents found/)
+  } finally { await cleanup() }
+})
 
 test('edit files saves a full page reorder once and retries failed OCR', async () => {
   confirmMessages.length = 0
@@ -68,7 +94,7 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
     throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
   })
   try {
-    assert.match(host.textContent, /Changing page order or deleting a page can queue OCR\/PDF processing/)
+    assert.match(host.textContent, /Prepare crops, splits, and page order first/)
     const initialDocumentReads = requests.filter(([url, method]) => url === '/api/documents/7' && method === 'GET').length
     const initialPageReads = requests.filter(([url, method]) => url === '/api/documents/7/images' && method === 'GET').length
     const label = host.querySelector('input[placeholder="Page label, e.g. 6–7"]')
@@ -110,9 +136,47 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
     await click(button('Retry OCR'))
     assert.ok(requests.some(([url, method]) => url === '/api/documents/7/complete-upload' && method === 'POST'))
     assert.match(host.textContent, /OCR status: Queued/)
-    assert.match(host.textContent, /You can’t reorder pages while OCR is running/)
+    assert.match(host.textContent, /Page order and deletion wait for OCR to finish/)
     assert.equal(host.querySelector('[aria-label="Move Endpaper later"]').disabled, true)
     assert.equal(button('Delete page').disabled, true)
+  } finally { await cleanup() }
+})
+
+test('editor splits a page and offers undo on the new halves', async () => {
+  let pages = [{ id: 12, filename: 'spread', position: 1, page_label: null, thumbnail_url: '/page-1.jpg', crop_box: null, crop_base_box: null, split_id: null }]
+  const requests = []
+  await mount(async (url, options = {}) => {
+    requests.push([url, options.method || 'GET', options.body])
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [] })
+    if (url === '/api/documents/7/images') return response(pages)
+    if (url === '/api/ocr-jobs/7') return response({ status: 'done', pages_done: pages.length, pages_total: pages.length })
+    if (url === '/api/locations') return response([])
+    if (url === '/api/documents') return response({ items: [], total: 0, page: 1, page_size: 20 })
+    if (url === '/api/documents/7/images/12/split' && options.method === 'POST') {
+      pages = [
+        { ...pages[0], id: 13, filename: 'spread-left', split_id: 'pair', split_side: 'left', crop_box: [0, 0, 50, 60] },
+        { ...pages[0], id: 14, filename: 'spread-right', position: 2, split_id: 'pair', split_side: 'right', crop_box: [50, 0, 100, 60] },
+      ]
+      return response(pages)
+    }
+    if (url.endsWith('/file?variant=full')) return response({}, 404)
+    throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
+  })
+  try {
+    await click(button('Crop / split'))
+    assert.match(host.textContent, /Split position: 50%/)
+    await click(button('× Close editor'))
+    assert.equal(host.querySelector('form[aria-label="Edit image spread"]'), null)
+    assert.equal(requests.filter(([, method]) => method === 'POST').length, 0, 'closing a draft sends no edit')
+    await click(button('Crop / split'))
+    await click(button('Create two pages'))
+    assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/split'))[2]), { fraction: 0.5 })
+    assert.equal([...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Undo split').length, 2)
+    assert.equal(button('Undo split').disabled, false)
+    assert.ok(host.querySelector('form[aria-label="Edit image spread-left"]'), 'saving keeps the image editor open')
+    await click(button('Next image →'))
+    assert.ok(host.querySelector('form[aria-label="Edit image spread-right"]'), 'the next page opens without closing the editor first')
+    assert.ok(button('Start text recognition'))
   } finally { await cleanup() }
 })
 
@@ -137,6 +201,7 @@ test('OCR polling survives a temporary status failure and observes completion', 
       jobReads++
       if (jobReads === 1) return response({ status: 'pending', pages_done: 0, pages_total: 1, error: null })
       if (jobReads === 2) return response({ detail: 'Temporary server error' }, 503)
+      pages[0].ocr_text = 'Recognized text'
       return response({ status: 'done', pages_done: 1, pages_total: 1, error: null })
     }
     if (url === '/api/locations') return response([])

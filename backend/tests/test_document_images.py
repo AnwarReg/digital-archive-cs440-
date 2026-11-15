@@ -45,6 +45,47 @@ def test_upload_returns_201(client, db_session, document, fake_image):
     assert image.image_key.endswith(".jpg")
 
 
+def test_editor_reviews_crop_before_queuing_ocr(client, db_session, document, fake_image):
+    uploaded = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("spread.jpg", fake_image, "image/jpeg")},
+        data={"position": "1"},
+    )
+    assert uploaded.status_code == 201
+    image_id = uploaded.json()["id"]
+    assert db_session.query(OcrJob).filter_by(document_id=document.id).count() == 0
+
+    selection = {"crop": [0.05, 0.1, 0.95, 0.9], "split_x": 0.5}
+    saved = client.put(f"/api/documents/{document.id}/images/{image_id}/ocr-region", json=selection)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["ocr_region"] == selection
+    assert db_session.query(OcrJob).filter_by(document_id=document.id).count() == 0
+
+    queued = client.post(f"/api/documents/{document.id}/complete-upload")
+    assert queued.status_code == 201
+    assert queued.json()["status"] == "pending"
+    refused = client.put(f"/api/documents/{document.id}/images/{image_id}/ocr-region", json={"crop": [0, 0, 1, 1]})
+    assert refused.status_code == 409
+
+
+def test_new_ocr_region_clears_correction_for_the_changed_image(client, db_session, document, fake_image):
+    page = client.post(
+        f"/api/documents/{document.id}/images",
+        files={"file": ("page.jpg", fake_image, "image/jpeg")}, data={"position": "1"},
+    ).json()
+    path = f"/api/documents/{document.id}/images/{page['id']}"
+    corrected = client.put(f"{path}/transcript", json={"ocr_text": "Corrected", "expected_text": None})
+    assert corrected.status_code == 200
+    assert corrected.json()["ocr_corrected"] is True
+
+    # A different OCR region makes the old correction refer to the wrong pixels.
+    changed = client.put(f"{path}/ocr-region", json={"crop": [0.1, 0, 0.9, 1], "split_x": None})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["ocr_text"] is None
+    assert changed.json()["ocr_corrected"] is False
+    assert db_session.get(DocumentImage, page["id"]).ocr_lines is None
+
+
 def camera_mpo():
     """A synthetic camera JPEG saved as MPO: a main image plus an embedded preview."""
     buf = io.BytesIO()
@@ -397,6 +438,32 @@ def test_new_page_after_saved_ocr_queues_only_missing_page(client, document, fak
     assert response.status_code == 201
     assert response.json()["engine"] == "incremental"
     assert response.json()["pages_total"] == 2
+
+
+def test_changing_published_crop_reocr_only_that_image(client, document, fake_image, db_session, private_media_root):
+    first_id = _upload(client, document, fake_image, position=1)
+    second_id = _upload(client, document, fake_image, position=2)
+    for image_id in (first_id, second_id):
+        page = db_session.get(DocumentImage, image_id)
+        page.ocr_lines = []
+        page.ocr_text = "previous text"
+    pdf = private_media_root / "ocr" / str(document.id) / "searchable-old.pdf"
+    pdf.parent.mkdir(parents=True)
+    pdf.write_bytes(b"%PDF-1.4 old")
+    document.ocr_pdf_key = f"ocr/{document.id}/{pdf.name}"
+    db_session.commit()
+
+    response = client.put(f"/api/documents/{document.id}/images/{second_id}/ocr-region", json={
+        "crop": [0.1, 0.1, 0.9, 0.9], "split_x": 0.5,
+    })
+
+    assert response.status_code == 200, response.text
+    assert db_session.get(DocumentImage, first_id).ocr_lines == []
+    assert db_session.get(DocumentImage, second_id).ocr_lines is None
+    job = db_session.query(OcrJob).filter_by(document_id=document.id).one()
+    assert job.engine == "incremental"
+    assert job.status == "pending"
+    assert not pdf.exists()
 
 
 def test_patch_updates_position(client, document, fake_image):
