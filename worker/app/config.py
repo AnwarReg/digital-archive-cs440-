@@ -16,6 +16,7 @@ class _Config:
     RENDER_DPI = int(os.getenv("RENDER_DPI", "300"))
     TEXT_LAYER_VISIBLE = os.getenv("TEXT_LAYER_VISIBLE", "0") == "1"
     OCR_SAVE_DEBUG_IMAGES = os.getenv("OCR_SAVE_DEBUG_IMAGES", "0") == "1"
+    OCR_PREPARE_PAGES = os.getenv("OCR_PREPARE_PAGES", "0") == "1"
     OCR_POLL_SECONDS = int(os.getenv("OCR_POLL_SECONDS", "15"))
 
 

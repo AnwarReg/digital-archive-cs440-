@@ -77,13 +77,21 @@ def test_crop_and_undo_keep_uploaded_original(client, db_session, private_media_
     db_session.add(document)
     db_session.commit()
     original = _upload(client, document.id)
-    source_key = db_session.get(DocumentImage, original["id"]).original_key
+    image = db_session.get(DocumentImage, original["id"])
+    source_key = image.original_key
+    image.ocr_text = "Corrected text for the unedited scan"
+    image.ocr_corrected = True
+    image.ocr_region = {"crop": [0, 0, 1, 1], "split_x": None}
+    db_session.commit()
 
     response = client.post(f"/api/documents/{document.id}/images/{original['id']}/crop",
                            json={"left": 0, "top": 0, "right": 0.5, "bottom": 1})
     assert response.status_code == 200, response.text
     cropped = response.json()
     assert cropped["crop_box"] == [0, 0, 50, 60]
+    assert cropped["ocr_text"] is None
+    assert cropped["ocr_corrected"] is False
+    assert cropped["ocr_region"] is None
     with Image.open(private_media_root / db_session.get(DocumentImage, original["id"]).image_key) as image:
         assert image.size == (50, 60)
 

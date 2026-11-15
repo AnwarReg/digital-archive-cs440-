@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Text, UniqueConstraint, func, false
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -36,7 +36,11 @@ class DocumentImage(Base):
     split_source_page_label: Mapped[str | None]
     split_source_box: Mapped[list[int] | None] = mapped_column(JSONB)
     ocr_text: Mapped[str | None] = mapped_column(Text)
-    ocr_lines: Mapped[list[dict] | None] = mapped_column(JSONB)
+    # SQL NULL means OCR has not saved positions. JSON `null` looks the same
+    # in Python but is missed by the queue's `IS NULL` check.
+    ocr_lines: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
+    ocr_region: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    ocr_corrected: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -9,6 +9,7 @@ import { linkPlaces, sortPlaces } from '../services/places'
 import PageTray from './PageTray'
 import PageImageEditor from './PageImageEditor'
 import ProtectedImage from './ProtectedImage'
+import OcrReview from './OcrReview'
 import styles from './UploadPages.module.css'
 
 const uploadHash = id => `#${new URLSearchParams({ view: 'upload', ...(id ? { id } : {}) })}`
@@ -61,17 +62,18 @@ function StoredPagePreparation({ documentId, disabled = false }) {
   const [savedEdit, setSavedEdit] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const pagesRequest = useArchive('images', documentId, refresh)
+  const [ocrDirty, setOcrDirty] = useState(false)
+  const pagesRequest = useArchive('images', documentId, refresh, { retainData: true })
   const jobRequest = useArchive('ocrJob', documentId, refresh)
   const pages = pagesRequest.data || []
-  const processing = disabled || jobRequest.data?.status === 'processing'
+  const processing = disabled || jobRequest.data?.status === 'processing' || ocrDirty
   const active = isActiveJob(jobRequest.data)
 
   // Keep the OCR choice beside the review heading; full-size split pages can
   // make a control after the final page several screens away.
   const recognitionAction = pages.length > 0 && !active && !jobRequest.loading && <div className={styles.startRecognition}>
     <p>When every displayed page looks right, start text recognition. This uses the external OCR API.</p>
-    <button type="button" disabled={busy || disabled || editing !== null} onClick={start}>Start text recognition</button>
+    <button type="button" disabled={busy || disabled || editing !== null || ocrDirty} onClick={start}>Start text recognition</button>
   </div>
 
   async function apply(kind, page, value) {
@@ -116,8 +118,14 @@ function StoredPagePreparation({ documentId, disabled = false }) {
       {editing === page.id && <PageImageEditor key={`${page.id}:${page.image_key}`} documentId={documentId} image={page} onApply={apply} onClose={() => setEditing(null)}
         savedMessage={savedEdit?.id === page.id ? savedEdit.message : null}
         onPrevious={index > 0 ? () => setEditing(pages[index - 1].id) : null}
-        onNext={index < pages.length - 1 ? () => setEditing(pages[index + 1].id) : null} busy={busy} />}
+        onNext={index < pages.length - 1 ? () => setEditing(pages[index + 1].id) : null} busy={busy || ocrDirty} />}
     </div>)}
+    {pages.length > 0 && <details className={styles.ocrAdvanced}>
+      <summary>Advanced OCR selection (optional)</summary>
+      <OcrReview documentId={documentId} pages={pages} jobStatus={jobRequest.data?.status}
+        locked={disabled || busy || active} showStart={false} onDirtyChange={setOcrDirty}
+        onSaved={() => setRefresh(current => current + 1)} />
+    </details>}
     {active && <p role="status">Text recognition is {jobRequest.data.status}.</p>}
     {error && <p role="alert">{error}</p>}
   </section>
@@ -230,7 +238,7 @@ function NewDocument({ onReset }) {
         </div>}
         {created && <UploadOutcome queue={queue} documentId={created.id} retryReady>
           <p className={styles.nextSteps}>
-            <a className={styles.primaryLink} href={documentHash(created.id)}>View document →</a>
+            <a className={styles.primaryLink} href={uploadHash(created.id)}>Review images →</a>
             <button onClick={onReset}>Create another document</button>
             <a href={uploadHash(created.id)}>Add more images</a>
           </p>
@@ -245,7 +253,8 @@ function NewDocument({ onReset }) {
 
 function ExistingDocument({ id }) {
   const documentRequest = useArchive('get', id)
-  const pagesRequest = useArchive('images', id)
+  // Saving one image refreshes the list without unmounting drafts on the other images.
+  const pagesRequest = useArchive('images', id, 0, { retainData: true })
   const jobRequest = useArchive('ocrJob', id)
   const queue = useUploadQueue({ onSettled: () => { pagesRequest.retry(); jobRequest.retry() } })
   const record = documentRequest.data

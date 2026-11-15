@@ -119,3 +119,5 @@ section>.success+.success,section>.notice+.success{margin-top:22px}
 .preparationState{font-size:11px;color:var(--red);font-weight:700}
 .startRecognition{margin-top:20px;padding-top:16px;border-top:1px solid #cfc3a8}
 .startRecognition button{padding:12px 18px}
+.ocrAdvanced{margin-top:22px}
+.ocrAdvanced summary{cursor:pointer;font-weight:600}

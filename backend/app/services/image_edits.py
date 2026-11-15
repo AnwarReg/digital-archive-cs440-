@@ -106,6 +106,9 @@ def crop_image(db: Session, document_id: int, image_id: int, data: ImageCrop) ->
         image.crop_box = box
         image.image_key, image.thumbnail_key = staged
         image.ocr_text = image.ocr_lines = None
+        # OCR selections and corrections refer to the old image pixels.
+        image.ocr_region = None
+        image.ocr_corrected = False
         old_pdf_key = _invalidate_recognition(db, document)
         db.commit()
     except Exception:
@@ -130,6 +133,8 @@ def undo_crop(db: Session, document_id: int, image_id: int) -> DocumentImage:
         image.image_key, image.thumbnail_key = staged
         image.crop_box = image.crop_base_box
         image.ocr_text = image.ocr_lines = None
+        image.ocr_region = None
+        image.ocr_corrected = False
         old_pdf_key = _invalidate_recognition(db, document)
         db.commit()
     except Exception:

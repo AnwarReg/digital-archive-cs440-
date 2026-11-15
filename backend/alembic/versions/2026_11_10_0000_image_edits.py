@@ -5,7 +5,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "d8f4c2a91b70"
-down_revision = "c3f2d1e0b9a8"
+down_revision = "1b39c0e8a4f2"
 branch_labels = None
 depends_on = None
 

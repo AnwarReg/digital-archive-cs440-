@@ -122,3 +122,20 @@ def test_newest_year_sort_uses_latest_known_year_and_puts_undated_last(client, d
     assert [item["reference"] for item in response.json()["items"]] == [
         "END-ONLY", "RANGE", "START-ONLY", "UNDATED",
     ]
+
+
+def test_transcript_correction_replaces_search_matches_immediately(client, db_session):
+    document = Document(reference="CORRECTION", summary="Outdatedsummary")
+    db_session.add(document); db_session.flush()
+    page = DocumentImage(document_id=document.id, filename="page.jpg", position=1,
+                         original_key="original.jpg", image_key="image.jpg", thumbnail_key="thumb.jpg",
+                         ocr_text="Obsoletetranscript")
+    db_session.add(page); db_session.commit()
+    assert client.get("/api/documents", params={"q": "Obsoletetranscript"}).json()["total"] == 1
+    response = client.put(f"/api/documents/{document.id}/images/{page.id}/transcript",
+                          json={"ocr_text": "Correctedtranscript", "expected_text": "Obsoletetranscript"})
+    assert response.status_code == 200
+    for obsolete in ["Obsoletetranscript", "Outdatedsummary"]:
+        assert client.get("/api/documents", params={"q": obsolete}).json()["total"] == 0
+    found = client.get("/api/documents", params={"q": "Correctedtranscript"}).json()["items"]
+    assert found[0]["id"] == document.id and found[0]["match_source"] == "ocr"

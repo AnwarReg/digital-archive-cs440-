@@ -48,6 +48,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       ARCHIVE_MEDIA_ROOT: /archive-media
       OPENROUTER_KEY: ${OPENROUTER_KEY:?Set OPENROUTER_KEY}
+      OCR_PREPARE_PAGES: ${OCR_PREPARE_PAGES:-0}
     volumes:
       - type: bind
         source: ${ARCHIVE_MEDIA_HOST_PATH:-/opt/digital-archive/media}

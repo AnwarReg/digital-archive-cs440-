@@ -8,6 +8,14 @@ recognition model or model mount is needed.
 The source repository's CLI, tuning tools, data, output files, and secrets were
 not copied. Its focused pipeline tests are in `tests/`.
 
+For a controlled page-preparation trial, set `OCR_PREPARE_PAGES=1` on the worker.
+It finds the light paper against a dark background and splits a wide scan only
+when a dark center binding is visible. Kraken and Gemini read temporary crops;
+their text boxes are shifted back onto the full original image for the PDF.
+The original image and database page count stay unchanged. The heuristic can
+miss a faint gutter or dark paper, so compare results on approved sample scans
+before turning it on for routine processing. The default is `0`.
+
 The adapted `process_images()` reports each page's text through a callback.
 `app.worker` claims pending PostgreSQL jobs for live documents with `FOR UPDATE SKIP LOCKED`,
 reads the ordered `document_images.image_key` files from the private mount,

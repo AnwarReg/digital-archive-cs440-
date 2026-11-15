@@ -124,3 +124,10 @@ def test_associations_require_approved_session(auth_client, monkeypatch, method,
         headers = token(key, email="stranger@example.test")
     kwargs = {"json": {"location_id": 1}} if method == "post" else {}
     assert client.request(method, path, headers=headers, **kwargs).status_code == expected
+
+
+@pytest.mark.parametrize("access,expected", [("missing", 401), ("invalid", 401), ("unapproved", 403)])
+def test_transcript_requires_approved_session(auth_client, access, expected):
+    client, key = auth_client
+    headers = {"Authorization": "Bearer invalid"} if access == "invalid" else token(key, email="stranger@example.test") if access == "unapproved" else {}
+    assert client.put("/api/documents/1/images/1/transcript", headers=headers, json={"ocr_text": "Correction", "expected_text": None}).status_code == expected

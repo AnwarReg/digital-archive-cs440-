@@ -97,3 +97,9 @@
 .pageList>li>form{flex-basis:100%}
 @media(max-width:720px){.pageInfo{grid-template-columns:80px 54px minmax(100px,1fr) auto}.orderControls{grid-column:3}.orderControls button{grid-column:auto}}
 @media(max-width:480px){.pageInfo{grid-template-columns:64px 48px minmax(0,1fr) auto}.orderControls{grid-column:3}}
+.pages .pageList>li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
+.pageList .pageInfo{grid-column:1/-1;min-width:0}
+.pageList>li>button{min-height:44px;white-space:normal}
+.pageList>li>button[aria-pressed=true]{border-color:var(--red);background:var(--beige)}
+.pageList{padding:0;margin:0}
+@media(max-width:480px){.pageList .pageInfo{grid-template-columns:64px minmax(0,1fr)}.pageInfo>.pageNumber{grid-column:2;grid-row:1}.pageInfo>label,.pageInfo .orderControls{grid-column:1/-1}}

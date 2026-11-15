@@ -6,6 +6,7 @@ export const locationsApi = {
   create: (payload, options = {}) => writeLocation(null, 'POST', payload, options),
   update: (id, payload, options = {}) => writeLocation(id, 'PATCH', payload, options),
   remove: (id, options = {}) => writeLocation(id, 'DELETE', undefined, options),
+  deleteImage: (id, imageId, options = {}) => request(`/locations/${locationId(id)}/images/${encodeURIComponent(imageId)}`, { ...options, method: 'DELETE' }),
 }
 
 function locationId(id) {

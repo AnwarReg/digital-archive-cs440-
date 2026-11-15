@@ -53,6 +53,14 @@ export const documentsApi = {
   undoCrop: (documentId, imageId) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/undo-crop`), { method: 'POST' }),
   splitImage: (documentId, imageId, fraction) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/split`), { method: 'POST', body: { fraction } }),
   undoSplit: (documentId, imageId) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/undo-split`), { method: 'POST' }),
+  updateOcrRegion: (documentId, imageId, payload, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/ocr-region`), { ...options, method: 'PUT', body: payload }),
+  saveTranscript: (documentId, imageId, text, expectedText, options = {}) =>
+    request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/transcript`), { ...options, method: 'PUT', body: { ocr_text: text, expected_text: expectedText } })
+      .catch(error => {
+        if (error.status === 409) error.message = 'OCR may be queued or running, or another editor changed this transcript. Copy your edits before reloading to compare; otherwise retry after OCR finishes.'
+        if (error.status === 422) error.message = 'The transcript must be text of at most 200,000 characters.'
+        throw error
+      }),
   deleteImage: (documentId, imageId, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}`), { ...options, method: 'DELETE' }),
   // The complete ordered page ID list is saved atomically by the page-order endpoint.
   reorderImages: (documentId, imageIds, options = {}) => request(documentPath(documentId, '/images/order'), { ...options, method: 'PUT', body: { image_ids: imageIds } }),

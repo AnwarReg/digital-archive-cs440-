@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.services import media, ocr_jobs
 from app.models import Document, DocumentImage, OcrJob
-from app.schemas.document_images import DocumentImageOrder, DocumentImageUpdate
+from app.schemas.document_images import DocumentImageOrder, DocumentImageUpdate, OcrRegion, TranscriptUpdate
 
 MAX_NEF_BYTES = 64 * 1024 * 1024
 IMAGE_PREPARATION_SLOTS = BoundedSemaphore(2)
@@ -240,6 +240,86 @@ def update_image(
         if "uq_document_images_document_position" in detail:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Position {data.position} is already taken for this document")
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Conflict updating image")
+    media.remove_searchable_pdf(old_pdf_key, document_id)
+    db.refresh(image)
+    return image
+
+
+def update_ocr_region(db: Session, document_id: int, image_id: int, selection: OcrRegion) -> DocumentImage:
+    # Serialize this decision with job creation so the worker cannot read a
+    # crop that changes while it is processing the document.
+    document = db.scalar(select(Document).where(
+        Document.id == document_id, Document.deleted_at.is_(None),
+    ).with_for_update())
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    image = db.scalar(select(DocumentImage).where(
+        DocumentImage.id == image_id, DocumentImage.document_id == document_id,
+    ))
+    if image is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    active = db.scalar(select(OcrJob.id).where(
+        OcrJob.document_id == document_id,
+        OcrJob.status.in_(ocr_jobs.ACTIVE_STATUSES),
+    ).limit(1))
+    if active is not None:
+        raise HTTPException(status_code=409, detail="Wait for text recognition to finish before changing the crop")
+
+    proposed = selection.model_dump()
+    if image.ocr_region == proposed:
+        return image
+    old_pdf_key = document.ocr_pdf_key
+    image.ocr_region = proposed
+    image.ocr_text = None
+    image.ocr_lines = None
+    image.ocr_corrected = False
+    document.ocr_pdf_key = None
+    document.summary = None
+    # New uploads wait for the editor's confirmation; published documents
+    # require a replacement PDF when their selected region changes.
+    if old_pdf_key:
+        total = db.scalar(select(func.count()).select_from(DocumentImage).where(
+            DocumentImage.document_id == document_id,
+        ))
+        ocr_jobs.queue_pdf_refresh(db, document_id, total)
+    db.commit()
+    media.remove_searchable_pdf(old_pdf_key, document_id)
+    db.refresh(image)
+    return image
+
+
+def save_transcript(db: Session, document_id: int, image_id: int, data: TranscriptUpdate) -> DocumentImage:
+    document = db.scalar(select(Document).where(
+        Document.id == document_id, Document.deleted_at.is_(None),
+    ).with_for_update())
+    if document is None:
+        raise HTTPException(404, "Document not found")
+    image = db.scalar(select(DocumentImage).where(
+        DocumentImage.id == image_id, DocumentImage.document_id == document_id,
+    ))
+    if image is None:
+        raise HTTPException(404, "Image not found")
+    # Lock active jobs as well: a worker claiming pending work must finish its
+    # claim before this check. Corrections never race recognition/publication.
+    active = db.scalars(select(OcrJob).where(
+        OcrJob.document_id == document_id, OcrJob.status.in_(["pending", "processing"]),
+    ).with_for_update()).all()
+    if active:
+        raise HTTPException(409, "OCR is queued or running. Wait for it to finish, then retry saving your transcript.")
+    if image.ocr_text != data.expected_text:
+        raise HTTPException(409, "This transcript changed since you opened it. Copy your edits, reload the page, and compare before saving.")
+    if image.ocr_text == data.ocr_text:
+        return image
+    old_pdf_key = document.ocr_pdf_key
+    image.ocr_text = data.ocr_text
+    image.ocr_corrected = True
+    # Plain text corrections have no trustworthy image coordinates. [] marks
+    # reusable completed work, but the PDF must remain unpublished (see worker).
+    image.ocr_lines = []
+    document.ocr_pdf_key = None
+    document.summary = None
+    document.updated_at = func.now()
+    db.commit()
     media.remove_searchable_pdf(old_pdf_key, document_id)
     db.refresh(image)
     return image

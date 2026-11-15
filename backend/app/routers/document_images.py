@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.auth import ArchiveUser, require_user
-from app.schemas.document_images import DocumentImageOrder, DocumentImageRead, DocumentImageUpdate, ImageCrop, ImageSplit
+from app.schemas.document_images import DocumentImageOrder, DocumentImageRead, DocumentImageUpdate, ImageCrop, ImageSplit, OcrRegion, TranscriptUpdate
 from app.services import document_images, image_edits
 
 router = APIRouter(prefix="/documents", tags=["document-images"])
@@ -72,6 +72,18 @@ def split_image(document_id: int, image_id: int, body: ImageSplit, db: DbSession
 def undo_split(document_id: int, image_id: int, db: DbSession,
                user: Annotated[ArchiveUser, Depends(require_user)]):
     return image_edits.undo_split(db, document_id, image_id)
+
+
+@router.put("/{document_id}/images/{image_id}/ocr-region", response_model=DocumentImageRead)
+def update_ocr_region(document_id: int, image_id: int, body: OcrRegion, db: DbSession,
+                      user: Annotated[ArchiveUser, Depends(require_user)]):
+    return document_images.update_ocr_region(db, document_id, image_id, body)
+
+
+@router.put("/{document_id}/images/{image_id}/transcript", response_model=DocumentImageRead)
+def save_transcript(document_id: int, image_id: int, body: TranscriptUpdate, db: DbSession,
+                    user: Annotated[ArchiveUser, Depends(require_user)]):
+    return document_images.save_transcript(db, document_id, image_id, body)
 
 
 @router.put(
