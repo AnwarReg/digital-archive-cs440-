@@ -1,11 +1,41 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 
 class DocumentImageUpdate(BaseModel):
     position: int | None = None
     page_label: str | None = None
+
+
+class ImageCrop(BaseModel):
+    # Fractions refer to the unchanged uploaded source, not a scaled browser preview.
+    left: float = Field(ge=0, lt=1)
+    top: float = Field(ge=0, lt=1)
+    right: float = Field(gt=0, le=1)
+    bottom: float = Field(gt=0, le=1)
+
+
+class ImageSplit(BaseModel):
+    # The editor defaults to the center but may move the dividing line.
+    fraction: float = Field(gt=0, lt=1)
+
+
+class OcrRegion(BaseModel):
+    """Fractions of the upright scan, shared by the editor preview and worker."""
+
+    model_config = ConfigDict(extra="forbid")
+    crop: tuple[float, float, float, float]
+    split_x: float | None = None
+
+    @model_validator(mode="after")
+    def valid_geometry(self):
+        left, top, right, bottom = self.crop
+        if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
+            raise ValueError("crop must be a rectangle inside the image")
+        if self.split_x is not None and not left < self.split_x < right:
+            raise ValueError("split must fall inside the crop")
+        return self
 
 
 class TranscriptUpdate(BaseModel):
@@ -45,6 +75,11 @@ class DocumentImageRead(BaseModel):
     position: int
     page_label: str | None
     ocr_text: str | None
+    crop_box: list[int] | None
+    crop_base_box: list[int] | None
+    split_id: str | None
+    split_side: str | None
+    ocr_region: dict | None
     ocr_corrected: bool
     # Saved OCR lines with word positions; only their outline is sent (text_lines).
     ocr_lines: list[dict] | None = Field(default=None, exclude=True)

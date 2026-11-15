@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { documentsApi } from '../services/documentsApi'
-import { completeUpload, uploadPage } from '../services/uploadApi'
+import { applyPagePreparation } from '../services/pagePreparation'
+import { uploadPage } from '../services/uploadApi'
 import { acceptFiles, canPreview, createRunLock, describeActiveJob, extensionOf, hasUnsavedUploads, isActiveJob, moveItem, pageStem, planUploads, runPool, sortByName } from '../services/uploadQueue'
 import { useLeaveWarning } from './useLeaveWarning'
 
@@ -33,6 +34,7 @@ export function useUploadQueue({ onSettled } = {}) {
   const [completion, setCompletion] = useState({ state: 'idle' })
   const controller = useRef(null)
   const uploadedCount = useRef(0)
+  const pendingPreparation = useRef(new Map())
   const previews = useRef(new Map())
   const lock = useRef(createRunLock())
   // A run reads the tray as it is at the moment of the click, not as it was when a callback was made.
@@ -61,11 +63,18 @@ export function useUploadQueue({ onSettled } = {}) {
       const key = pageStem(file.name)
       const url = canPreview(file.name) ? URL.createObjectURL(file) : null
       if (url) previews.current.set(key, url)
-      return { key, file, url, position: null, status: 'ready', progress: 0, error: null }
+      return { key, file, url, position: null, status: 'ready', progress: 0, error: null, preparation: { crop: null, split: null } }
     }) })
   }
 
   function remove(key) { release(key); dispatch({ type: 'remove', key }) }
+  function prepare(key, kind, value) {
+    const item = latest.current.find(entry => entry.key === key)
+    if (item) dispatch({ type: 'patch', key, patch: { preparation: { ...item.preparation, [kind]: value } } })
+  }
+  function clearPreparation(key) {
+    dispatch({ type: 'patch', key, patch: { preparation: { crop: null, split: null } } })
+  }
   function clear() {
     items.forEach(item => release(item.key))
     dispatch({ type: 'clear' })
@@ -73,24 +82,23 @@ export function useUploadQueue({ onSettled } = {}) {
     setError(null)
     setCompletion({ state: 'idle' })
     uploadedCount.current = 0
+    pendingPreparation.current.clear()
   }
 
-  async function finish(documentId) {
-    setCompletion({ state: 'pending' })
-    try { setCompletion({ state: 'done', job: await completeUpload(documentId) }) }
-    catch (failure) { setCompletion({ state: 'error', error: failure }) }
-  }
-
-  // Send the planned items five at a time, then queue OCR once every image is stored.
+  // Save the arranged images first; editors start OCR after crop and split review.
   async function send(documentId, queue, signal) {
     let failures = 0
     await runPool(queue, async item => {
       dispatch({ type: 'patch', key: item.key, patch: { status: 'uploading', progress: 0, error: null } })
       try {
-        await uploadPage(documentId, item.file, {
+        const page = await uploadPage(documentId, item.file, {
           position: item.position, signal,
           onProgress: progress => dispatch({ type: 'patch', key: item.key, patch: { progress } }),
         })
+        // Keep choices from successful pages until any failed uploads have been retried.
+        if (item.preparation?.crop || item.preparation?.split) {
+          pendingPreparation.current.set(page.id, { documentId, fileName: item.file.name, preparation: item.preparation })
+        }
         uploadedCount.current += 1
         dispatch({ type: 'patch', key: item.key, patch: { status: 'uploaded', progress: 1 } })
       } catch (failure) {
@@ -101,9 +109,20 @@ export function useUploadQueue({ onSettled } = {}) {
     // RAW conversion is memory-heavy, so send a tray containing NEFs one image at a time.
     }, { signal, limit: queue.some(item => extensionOf(item.file.name) === 'nef') ? 1 : undefined })
     if (signal.aborted) return
+    if (failures === 0 && uploadedCount.current > 0) {
+      // Finish all saved pages after retries so a split cannot change positions mid-batch.
+      for (const [pageId, item] of pendingPreparation.current) {
+        if (item.documentId !== documentId) continue
+        try {
+          await applyPagePreparation(documentId, pageId, item.preparation)
+        } catch (failure) {
+          setError(new Error(`${item.fileName} uploaded, but its image adjustment failed: ${failure.message}. Review it in Edit files.`))
+        }
+        pendingPreparation.current.delete(pageId)
+      }
+      setCompletion({ state: 'saved' })
+    }
     onSettled?.()
-    // OCR is queued only when this session stored new images and nothing is left failing.
-    if (failures === 0 && uploadedCount.current > 0) await finish(documentId)
   }
 
   // Lock the tray in the same click that starts a run, and create the run's controller before
@@ -124,7 +143,7 @@ export function useUploadQueue({ onSettled } = {}) {
   }
 
   // Positions are planned against what the server holds right now, which is also how a resume works.
-  // The caller has claimed the lock; it is released here once the run (including OCR queuing) ends.
+  // The caller has claimed the lock; release it after all file uploads settle.
   async function plan(documentId, list, signal, keep) {
     try {
       const [stored, job] = await Promise.all([
@@ -137,7 +156,8 @@ export function useUploadQueue({ onSettled } = {}) {
       const planned = planUploads(list.map(item => item.file), stored, { keep })
       dispatch({ type: 'merge', items: planned })
       const files = new Map(list.map(item => [item.key, item.file]))
-      await send(documentId, planned.filter(item => item.status === 'queued').map(item => ({ ...item, file: files.get(item.key) })), signal)
+      const preparation = new Map(list.map(item => [item.key, item.preparation]))
+      await send(documentId, planned.filter(item => item.status === 'queued').map(item => ({ ...item, file: files.get(item.key), preparation: preparation.get(item.key) })), signal)
     } catch (failure) {
       if (!signal.aborted) setError(failure)
     } finally {
@@ -178,7 +198,7 @@ export function useUploadQueue({ onSettled } = {}) {
     items, skipped, busy, error, completion, counts,
     // The arrangement can change until the first upload starts.
     editable: !busy && items.every(item => item.status === 'ready'),
-    add, remove, clear, finish,
+    add, remove, clear, prepare, clearPreparation,
     move: (key, to) => dispatch({ type: 'move', key, to }),
     sort: () => dispatch({ type: 'sort' }),
     upload, retryFailed,

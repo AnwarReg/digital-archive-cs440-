@@ -91,6 +91,7 @@ def rebuild_pdf(
 def recognize_image(
     image_path: Path, engine: OcrEngine,
     before_ocr: Callable[[], None] | None = None,
+    ocr_region: dict | None = None,
 ) -> tuple[str, list[Line]]:
     """Recognize one upright page, preserving lines for a later PDF rebuild."""
     # The source may carry an EXIF rotation; the OCR engine sees the same
@@ -103,6 +104,9 @@ def recognize_image(
                 upright.save(corrected_path, format='PNG')
         if before_ocr is not None:
             before_ocr()
+        # The real Gemini engine reads this choice; fixture engines ignore it.
+        if hasattr(engine, 'ocr_region'):
+            engine.ocr_region = ocr_region
         lines = engine.recognize(corrected_path)
         if before_ocr is not None:
             before_ocr()
@@ -127,6 +131,7 @@ def process_images(
     visible: bool = False,
     on_page_complete: Callable[[int, str, list[Line]], None] | None = None,
     before_ocr: Callable[[], None] | None = None,
+    ocr_regions: list[dict | None] | None = None,
 ) -> None:
     """Process a list of images into a searchable multi-page PDF and text file.
 
@@ -152,7 +157,10 @@ def process_images(
         print(f'        {w_pt:.0f}x{h_pt:.0f} pt at {render_dpi} dpi')
 
         print(f'  [2/5] Running OCR recognition...')
-        page_text, lines = recognize_image(image_path, engine, before_ocr)
+        page_text, lines = recognize_image(
+            image_path, engine, before_ocr,
+            ocr_region=ocr_regions[page_num - 1] if ocr_regions is not None else None,
+        )
         print(f'        {len(lines)} line(s) recognized')
 
         print(f'  [3/5] Normalizing text...')

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.services import media, ocr_jobs
 from app.models import Document, DocumentImage, OcrJob
-from app.schemas.document_images import DocumentImageOrder, DocumentImageUpdate, TranscriptUpdate
+from app.schemas.document_images import DocumentImageOrder, DocumentImageUpdate, OcrRegion, TranscriptUpdate
 
 MAX_NEF_BYTES = 64 * 1024 * 1024
 IMAGE_PREPARATION_SLOTS = BoundedSemaphore(2)
@@ -245,6 +245,49 @@ def update_image(
     return image
 
 
+def update_ocr_region(db: Session, document_id: int, image_id: int, selection: OcrRegion) -> DocumentImage:
+    # Serialize this decision with job creation so the worker cannot read a
+    # crop that changes while it is processing the document.
+    document = db.scalar(select(Document).where(
+        Document.id == document_id, Document.deleted_at.is_(None),
+    ).with_for_update())
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    image = db.scalar(select(DocumentImage).where(
+        DocumentImage.id == image_id, DocumentImage.document_id == document_id,
+    ))
+    if image is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    active = db.scalar(select(OcrJob.id).where(
+        OcrJob.document_id == document_id,
+        OcrJob.status.in_(ocr_jobs.ACTIVE_STATUSES),
+    ).limit(1))
+    if active is not None:
+        raise HTTPException(status_code=409, detail="Wait for text recognition to finish before changing the crop")
+
+    proposed = selection.model_dump()
+    if image.ocr_region == proposed:
+        return image
+    old_pdf_key = document.ocr_pdf_key
+    image.ocr_region = proposed
+    image.ocr_text = None
+    image.ocr_lines = None
+    image.ocr_corrected = False
+    document.ocr_pdf_key = None
+    document.summary = None
+    # New uploads wait for the editor's confirmation; published documents
+    # require a replacement PDF when their selected region changes.
+    if old_pdf_key:
+        total = db.scalar(select(func.count()).select_from(DocumentImage).where(
+            DocumentImage.document_id == document_id,
+        ))
+        ocr_jobs.queue_pdf_refresh(db, document_id, total)
+    db.commit()
+    media.remove_searchable_pdf(old_pdf_key, document_id)
+    db.refresh(image)
+    return image
+
+
 def save_transcript(db: Session, document_id: int, image_id: int, data: TranscriptUpdate) -> DocumentImage:
     document = db.scalar(select(Document).where(
         Document.id == document_id, Document.deleted_at.is_(None),
@@ -392,7 +435,9 @@ def delete_image(db: Session, document_id: int, image_id: int) -> None:
     # saved OCR lines and does not generate a new summary, so invalidate the old
     # one here rather than letting publication preserve a summary for deleted text.
     document.summary = None
-    keys = (image.original_key, image.image_key, image.thumbnail_key)
+    # Split halves share one archived source; delete it only with the last page.
+    source_key = image.original_key
+    keys = (image.image_key, image.thumbnail_key)
     db.delete(image)
     document.ocr_pdf_key = None
     for job in job_rows:
@@ -400,6 +445,12 @@ def delete_image(db: Session, document_id: int, image_id: int) -> None:
         job.error = "Page deleted before OCR completed."
         job.finished_at = func.now()
     db.flush()
+    source_in_use = db.scalar(select(func.count()).select_from(DocumentImage).where(
+        DocumentImage.document_id == document_id,
+        DocumentImage.original_key == source_key,
+    ))
+    if not source_in_use:
+        keys += (source_key,)
     # Keep page numbers continuous (1..N); the remaining pages keep their order.
     remaining = list(db.scalars(
         select(DocumentImage)

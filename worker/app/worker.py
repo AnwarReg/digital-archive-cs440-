@@ -119,7 +119,7 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
     if job["engine"].lower() not in ("gemini", "pdf_rebuild", "incremental"):
         raise ValueError(f"Unsupported OCR engine: {job['engine']}")
     rows = conn.execute(
-        "SELECT id, image_key, ocr_lines, ocr_corrected FROM document_images WHERE document_id = %s ORDER BY position, id",
+        "SELECT id, image_key, ocr_lines, ocr_region, ocr_corrected FROM document_images WHERE document_id = %s ORDER BY position, id",
         (job["document_id"],),
     ).fetchall()
     if not rows or len(rows) != job["pages_total"]:
@@ -174,6 +174,7 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
                 page_text, lines = recognize_image(
                     image_path, engine,
                     before_ocr=lambda: _ensure_document_active(conn, job["document_id"]),
+                    ocr_region=row.get("ocr_region"),
                 )
                 completed += 1
                 _record_page(conn, job["id"], row["id"], completed, page_text, lines)
@@ -209,6 +210,7 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
                 visible=settings.TEXT_LAYER_VISIBLE,
                 on_page_complete=save_page,
                 before_ocr=lambda: _ensure_document_active(conn, job["document_id"]),
+                ocr_regions=[row.get("ocr_region") for row in rows],
             )
         _ensure_document_active(conn, job["document_id"])
         os.replace(temp / "searchable.pdf", pdf_path)

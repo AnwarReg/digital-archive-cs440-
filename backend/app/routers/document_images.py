@@ -6,8 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.auth import ArchiveUser, require_editor
-from app.schemas.document_images import DocumentImageOrder, DocumentImageRead, DocumentImageUpdate, TranscriptUpdate
-from app.services import document_images
+from app.schemas.document_images import DocumentImageOrder, DocumentImageRead, DocumentImageUpdate, ImageCrop, ImageSplit, OcrRegion, TranscriptUpdate
+from app.services import document_images, image_edits
 
 router = APIRouter(prefix="/documents", tags=["document-images"])
 
@@ -49,6 +49,36 @@ def get_image_file(
 def update_image(document_id: int, image_id: int, body: DocumentImageUpdate, db: DbSession,
                  user: Annotated[ArchiveUser, Depends(require_editor)]):
     return document_images.update_image(db, document_id, image_id, body)
+
+
+@router.post("/{document_id}/images/{image_id}/crop", response_model=DocumentImageRead)
+def crop_image(document_id: int, image_id: int, body: ImageCrop, db: DbSession,
+               user: Annotated[ArchiveUser, Depends(require_editor)]):
+    return image_edits.crop_image(db, document_id, image_id, body)
+
+
+@router.post("/{document_id}/images/{image_id}/undo-crop", response_model=DocumentImageRead)
+def undo_crop(document_id: int, image_id: int, db: DbSession,
+              user: Annotated[ArchiveUser, Depends(require_editor)]):
+    return image_edits.undo_crop(db, document_id, image_id)
+
+
+@router.post("/{document_id}/images/{image_id}/split", response_model=list[DocumentImageRead])
+def split_image(document_id: int, image_id: int, body: ImageSplit, db: DbSession,
+                user: Annotated[ArchiveUser, Depends(require_editor)]):
+    return image_edits.split_image(db, document_id, image_id, body)
+
+
+@router.post("/{document_id}/images/{image_id}/undo-split", response_model=DocumentImageRead)
+def undo_split(document_id: int, image_id: int, db: DbSession,
+               user: Annotated[ArchiveUser, Depends(require_editor)]):
+    return image_edits.undo_split(db, document_id, image_id)
+
+
+@router.put("/{document_id}/images/{image_id}/ocr-region", response_model=DocumentImageRead)
+def update_ocr_region(document_id: int, image_id: int, body: OcrRegion, db: DbSession,
+                      user: Annotated[ArchiveUser, Depends(require_editor)]):
+    return document_images.update_ocr_region(db, document_id, image_id, body)
 
 
 @router.put("/{document_id}/images/{image_id}/transcript", response_model=DocumentImageRead)

@@ -90,6 +90,11 @@
 .saveOrder{margin-top:18px;padding:12px 19px;border-color:var(--red);background:var(--red);color:var(--white);font-size:11px;font-weight:700;letter-spacing:.7px;text-transform:uppercase}
 .saveOrder:hover:not(:disabled){background:#70251f}
 .pages .error,.pages .success{margin-top:14px}
+.imageActions{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.imageActions button{padding:9px 12px;font-size:11px}
+.imageActions .danger{border-color:#a64b3e;color:#a64b3e}
+.pageList>li{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.pageList>li>form{flex-basis:100%}
 @media(max-width:720px){.pageInfo{grid-template-columns:80px 54px minmax(100px,1fr) auto}.orderControls{grid-column:3}.orderControls button{grid-column:auto}}
 @media(max-width:480px){.pageInfo{grid-template-columns:64px 48px minmax(0,1fr) auto}.orderControls{grid-column:3}}
 .pages .pageList>li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
