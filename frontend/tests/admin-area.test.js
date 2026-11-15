@@ -8,7 +8,7 @@ let server, React, createRoot, act, App, AdminApp, root, host, dom
 const originalFetch = globalThis.fetch
 const response = body => ({ ok: true, status: 200, json: async () => structuredClone(body) })
 const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
-const navLabels = () => [...host.querySelectorAll('nav a')].map(link => link.textContent)
+const navLabels = () => [...host.querySelectorAll('nav:not([aria-label="Footer navigation"]) a')].map(link => link.textContent)
 const currentTab = () => host.querySelector('nav a[aria-current=page]')?.textContent
 const button = text => [...host.querySelectorAll('button')].find(node => node.textContent.trim() === text)
 async function click(node) { assert.ok(node, 'Expected control exists'); await act(async () => node.click()); await settle() }
@@ -100,6 +100,39 @@ test('switching editor screens asks first when there is unsaved work', async () 
   } finally { await cleanup() }
 })
 
+test('the editor header shows archive visibility status', async () => {
+  globalThis.fetch = async (url) => {
+    if (url === '/api/site') return response({ public_read: false, updated_by: null, updated_at: null })
+    return response(url.startsWith('/api/locations') ? [] : { items: [], total: 0, page: 1, page_size: 10 })
+  }
+  await mount(AdminApp, '#view=upload')
+  try {
+    await settle()
+    assert.ok(
+      [...host.querySelectorAll('button')].some(b => b.textContent.includes('Make public')),
+      'Shows Make public button when archive is private'
+    )
+  } finally { await cleanup() }
+})
+
+test('make public button shows confirmation and updates visibility', async () => {
+  let patchCalled = false
+  globalThis.fetch = async (url, opts = {}) => {
+    if (url === '/api/site' && opts.method === 'PATCH') { patchCalled = true; return response({ public_read: true, updated_by: 'editor@example.test', updated_at: null }) }
+    if (url === '/api/site') return response({ public_read: false, updated_by: null, updated_at: null })
+    return response(url.startsWith('/api/locations') ? [] : { items: [], total: 0, page: 1, page_size: 10 })
+  }
+  window.confirm = () => true
+  await mount(AdminApp, '#view=upload')
+  try {
+    await settle()
+    const makePublicBtn = [...host.querySelectorAll('button')].find(b => b.textContent.includes('Make public'))
+    await click(makePublicBtn)
+    assert.ok(patchCalled, 'PATCH /api/site was called')
+    assert.ok([...host.querySelectorAll('button')].some(b => b.textContent.includes('Make private')), 'Button updates to Make private')
+  } finally { await cleanup() }
+})
+
 test('moving on after a delete does not ask, even with the form still open', async () => {
   const place = { id: 7, name: 'Historical town', kind: null, region: null, modern_name: null, description: null, latitude: null, longitude: null, images: [], documents: [] }
   globalThis.fetch = async (url, options = {}) => options.method === 'DELETE' ? { ok: true, status: 204, json: async () => null } : response(url.startsWith('/api/locations/7') ? place : [])
@@ -154,7 +187,8 @@ test('OCR status polling resumes after a temporary status request failure', asyn
 
     await act(async () => { intervals.at(-1).callback(); await new Promise(resolve => setTimeout(resolve, 0)) })
     await settle()
-    assert.match(host.textContent, /OCR status: Done/)
+    assert.doesNotMatch(host.textContent, /OCR status: Done/)
+    assert.equal(button('↓ Download searchable PDF').disabled, false)
     assert.match(host.textContent, /OCR summary/)
     assert.equal(intervals.filter(timer => timer.active).length, 0, 'Polling stops once the job is done')
   } finally {

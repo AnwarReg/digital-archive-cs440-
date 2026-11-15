@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 from app.auth import require_user
 from app.main import app
-from app.models import Document, OcrJob
+from app.models import Document, DocumentImage, DocumentLocation, Location, OcrJob
 
 
 def test_create_document(client):
@@ -46,6 +46,17 @@ def test_get_document_returns_created_document(client):
 def test_get_missing_document_returns_404(client):
     res = client.get("/api/documents/999999")
     assert res.status_code == 404
+
+
+def test_get_document_returns_saved_ocr_summary(client, db_session):
+    document = Document(reference="SUMMARY-READY", summary="A summary of the archival writing.")
+    db_session.add(document)
+    db_session.commit()
+
+    response = client.get(f"/api/documents/{document.id}")
+
+    assert response.status_code == 200
+    assert response.json()["summary"] == document.summary
 
 
 def test_get_soft_deleted_document_returns_404(client, db_session):
@@ -167,7 +178,7 @@ def test_patch_returns_404_for_missing_or_deleted_documents(client, db_session):
     ).status_code == 404
 
 
-def test_delete_soft_deletes_and_hides_document_from_list(client, db_session):
+def test_delete_removes_document_and_hides_it_from_list(client, db_session):
     document = Document(reference="DELETE-ME")
     keep = Document(reference="KEEP-ME")
     db_session.add_all([document, keep])
@@ -176,7 +187,8 @@ def test_delete_soft_deletes_and_hides_document_from_list(client, db_session):
     response = client.delete(f"/api/documents/{document.id}")
 
     assert response.status_code == 204
-    assert db_session.get(Document, document.id).deleted_at is not None
+    db_session.expire_all()
+    assert db_session.get(Document, document.id) is None
     listed = client.get("/api/documents").json()
     assert [item["reference"] for item in listed["items"]] == ["KEEP-ME"]
 
@@ -192,18 +204,17 @@ def test_delete_document_removes_published_pdf(client, db_session, private_media
     db_session.commit()
 
     assert client.delete(f"/api/documents/{document.id}").status_code == 204
-    db_session.refresh(document)
-    assert document.ocr_pdf_key is None
+    db_session.expire_all()
+    assert db_session.get(Document, document.id) is None
     assert not pdf.exists()
 
 
-def test_delete_cancels_pending_ocr_job(client, db_session):
+def test_delete_removes_pending_ocr_job(client, db_session):
     document = Document(reference="DELETE-OCR")
     db_session.add(document)
     db_session.flush()
     job = OcrJob(document_id=document.id, engine="test")
-    processing_job = OcrJob(document_id=document.id, engine="test", status="processing")
-    db_session.add_all([job, processing_job])
+    db_session.add(job)
     db_session.commit()
     job_id = job.id
 
@@ -211,14 +222,64 @@ def test_delete_cancels_pending_ocr_job(client, db_session):
 
     assert response.status_code == 204
     db_session.expire_all()
-    cancelled_job = db_session.get(OcrJob, job_id)
-    assert cancelled_job.status == "cancelled"
-    assert cancelled_job.error == "Document deleted before OCR started."
-    assert processing_job.status == "processing"
+    assert db_session.get(OcrJob, job_id) is None
+
+
+def test_delete_waits_for_processing_ocr(client, db_session):
+    document = Document(reference="PROCESSING-DELETE")
+    db_session.add(document)
+    db_session.flush()
+    job = OcrJob(document_id=document.id, engine="test", status="processing")
+    db_session.add(job)
+    db_session.commit()
+
+    response = client.delete(f"/api/documents/{document.id}")
+
+    assert response.status_code == 409
+    assert db_session.get(Document, document.id) is not None
+    assert db_session.get(OcrJob, job.id) is not None
+
+
+def test_delete_removes_pages_links_and_all_document_media(client, db_session, private_media_root):
+    document = Document(reference="REMOVE-ALL")
+    place = Location(name="Kept place")
+    db_session.add_all([document, place])
+    db_session.flush()
+    db_session.add(DocumentLocation(document_id=document.id, location_id=place.id))
+    keys = []
+    for category in ("originals", "images", "thumbnails"):
+        path = private_media_root / "documents" / str(document.id) / category / "page.jpg"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"image")
+        keys.append(path.relative_to(private_media_root).as_posix())
+    image = DocumentImage(document_id=document.id, filename="page.jpg", position=1,
+                          original_key=keys[0], image_key=keys[1], thumbnail_key=keys[2])
+    db_session.add(image)
+    db_session.commit()
+    document_id, image_id, place_id = document.id, image.id, place.id
+
+    assert client.delete(f"/api/documents/{document_id}").status_code == 204
+    db_session.expire_all()
+    assert db_session.get(Document, document_id) is None
+    assert db_session.get(DocumentImage, image_id) is None
+    assert db_session.get(DocumentLocation, (document_id, place_id)) is None
+    assert db_session.get(Location, place_id) is not None
+    assert not (private_media_root / "documents" / str(document_id)).exists()
 
 
 def test_delete_returns_404_for_unknown_document(client):
     assert client.delete("/api/documents/999999").status_code == 404
+
+
+def test_deleted_reference_can_be_reused(client):
+    original = client.post("/api/documents", json={"reference": "REUSE-AFTER-DELETE"})
+    original_id = original.json()["id"]
+
+    assert client.delete(f"/api/documents/{original_id}").status_code == 204
+    replacement = client.post("/api/documents", json={"reference": "REUSE-AFTER-DELETE"})
+
+    assert replacement.status_code == 201
+    assert replacement.json()["id"] != original_id
 
 
 def test_delete_returns_404_for_already_deleted_document(client, db_session):

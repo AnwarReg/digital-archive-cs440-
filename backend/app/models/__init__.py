@@ -5,6 +5,7 @@ from app.models.document_location import DocumentLocation
 from app.models.location import Location
 from app.models.location_image import LocationImage
 from app.models.ocr_job import OcrJob
+from app.models.site_config import SiteConfig
 
 __all__ = [
     "Document",
@@ -13,4 +14,5 @@ __all__ = [
     "Location",
     "LocationImage",
     "OcrJob",
+    "SiteConfig",
 ]

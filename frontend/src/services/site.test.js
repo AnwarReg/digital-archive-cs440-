@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { editorAreaUrl, loadSite } from './site.js'
+import { editorAreaUrl, getSiteConfig, loadSite, updateSite } from './site.js'
 
 test('old editor links are forwarded to the editor area with their details', () => {
   assert.equal(editorAreaUrl('#view=edit&id=3'), '/admin/#view=edit&id=3')
@@ -42,5 +42,25 @@ test('anything other than an explicit true keeps the archive private', async () 
 test('an aborted request is not mistaken for a private archive', async () => {
   await withResponse(() => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }) }, async () => {
     await assert.rejects(loadSite(), { name: 'AbortError' })
+  })
+})
+
+test('getSiteConfig fetches /api/site/config and returns the full config', async () => {
+  const config = { public_read: true, updated_by: 'editor@example.test', updated_at: '2026-10-27T00:00:00Z' }
+  await withResponse(() => ({ ok: true, status: 200, json: async () => config }), async calls => {
+    const result = await getSiteConfig()
+    assert.equal(calls[0][0], '/api/site/config')
+    assert.deepEqual(result, config)
+  })
+})
+
+test('updateSite sends PATCH /api/site with the given public_read value', async () => {
+  const updated = { public_read: true, updated_by: 'editor@example.test', updated_at: '2026-10-27T00:00:00Z' }
+  await withResponse(() => ({ ok: true, status: 200, json: async () => updated }), async calls => {
+    const result = await updateSite(true)
+    assert.equal(calls[0][0], '/api/site')
+    assert.equal(calls[0][1].method, 'PATCH')
+    assert.deepEqual(JSON.parse(calls[0][1].body), { public_read: true })
+    assert.deepEqual(result, updated)
   })
 })

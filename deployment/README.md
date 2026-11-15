@@ -1,7 +1,7 @@
 # Authentication and deployment setup
 
-These files are preparation only. Nothing has been pushed to GHCR, deployed to
-Reclaim, or activated as a release workflow. Use synthetic data until all checks pass.
+The application has been deployed manually to Reclaim Cloud. Use synthetic data
+for deployment checks until the backup and restore procedure has been verified.
 
 ## 1. Configure Clerk and test locally
 
@@ -163,41 +163,50 @@ they need, without making archive files world-writable. The worker uses PostgreS
 `NOTIFY ocr_jobs` in the job transaction, delivered on commit. Never place archive images
 or secrets in a container image.
 
-## 4. Activate GitHub Actions later
+## 4. Release through GitHub Actions
 
-`github-actions.release.yml` is deliberately outside `.github/workflows`, so it
-cannot run. Existing CI remains enabled; it now also runs frontend service tests.
-The draft runs the existing CI first, builds SHA-tagged images (including the
-worker), pushes them to GHCR and runs `release.sh`
-on the server through SSH. It uses manual dispatch initially, not push-to-deploy.
+The release workflow in `.github/workflows/release.yml` runs on every push to
+`main`, including merges, and can also be started manually. It runs the existing CI, builds the three
+images on a GitHub runner, pushes them to GHCR with the same commit SHA tag,
+and runs `release.sh` on the server through SSH. It does not build images on a
+developer laptop or copy application source onto the server.
 
-Before activation, verify CI/manual deployment; configure a protected `production`
-GitHub environment with required approval; arrange backups before migrations;
-create a dedicated SSH deploy user; provision server GHCR read credentials; and
-verify the server SSH host key through a trusted source. Then configure:
+Before running it, confirm the server's Compose file, private `.env`, media
+mount, and GHCR read access are working. In the repository's **Settings →
+Secrets and variables → Actions**, add these repository variables:
 
-- Environment variables: `VITE_CLERK_PUBLISHABLE_KEY`, `DEPLOY_HOST`, `DEPLOY_USER`.
-- Environment secrets: `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`.
+- `VITE_CLERK_PUBLISHABLE_KEY`: the production Clerk publishable key used in
+  the current frontend build. This value is embedded in browser code.
+- `DEPLOY_HOST`: the SSH host or IP shown in Reclaim Cloud's direct SSH access
+  settings. Check this is the engine node, not merely the public web endpoint.
+- `DEPLOY_PORT`: the SSH port from those settings; leave unset for port 22.
+- `DEPLOY_USER`: the Linux account permitted to run Docker Compose in
+  `/opt/digital-archive`.
 
-Move the draft into `.github/workflows` only when ready. Review action versions,
-permissions and deployment approval with the team before enabling it. The
-release script assumes `/opt/digital-archive/compose.yml`, prepared OCR host
-mounts, and private `.env`
-already exist. It neither copies configuration nor generates secrets.
+Add these repository secrets:
 
-After a successful automated release, `release.env` records the image versions.
-For subsequent manual commands, include both files so older `.env` tags do not
-replace the deployed images:
+- `DEPLOY_SSH_KEY`: the private half of a dedicated SSH key accepted by that
+  Linux account. Keep the public half in its `~/.ssh/authorized_keys`.
+- `DEPLOY_KNOWN_HOSTS`: the server's verified SSH host-key line. For a
+  non-default port, its host field must use `[host]:port`. Verify the fingerprint
+  against Reclaim Cloud or the server console before saving it; `ssh-keyscan`
+  output alone is not proof of identity.
 
-```bash
-docker compose --env-file .env --env-file release.env ps
-```
+The repository is private. GitHub environment secrets and approval rules may
+depend on the account plan, so this workflow reads repository-level settings.
+The manual trigger is available for a release retry or an intentional redeploy.
+The server needs GHCR read access if its images are private. The workflow's
+`GITHUB_TOKEN` needs package write access to the three GHCR packages; connect
+existing packages to this repository or grant it access if publishing fails.
 
-This is a normal Compose replacement deployment, **not** a zero-downtime rolling
-deployment. Migrations or partial container replacement can leave a failed
-release needing intervention; there is no automatic rollback. Image rollback
-does not undo a database migration. Use compatible migrations, backups and a
-tested recovery procedure before production activation.
+After this change is merged into `main`, the merge starts a release automatically.
+Open **Actions → Release archive** to follow it. Check the three new image tags
+in `docker compose ps` and test sign-in, an image read, and an OCR job.
+
+The release script saves the successful image versions into the server's
+private `.env` so later manual Compose commands and backup restarts use the
+same images. It changes only the three image entries. A release replaces
+Compose containers and runs migrations; it is not a rolling deployment.
 
 ## 5. Back up and restore the database and media
 

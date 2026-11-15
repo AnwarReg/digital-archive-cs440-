@@ -62,7 +62,7 @@ erDiagram
         timestamptz created_at "set by the database"
         timestamptz updated_at "set by the database"
         string updated_by "email of last editor"
-        timestamptz deleted_at "soft delete, empty = live"
+        timestamptz deleted_at "legacy soft deletes, empty = live"
     }
 
     document_locations {

@@ -43,10 +43,9 @@ export default function PlacesMap({ places, selectedId, onSelect, reset }) {
         const heading = document.createElement('strong'); heading.textContent = item.name; popup.append(heading)
         const context = document.createElement('p'); context.textContent = [item.kind, item.region].filter(Boolean).join(' · '); popup.append(context)
         const preview = document.createElement('button'); preview.type = 'button'; preview.textContent = 'Preview place'; preview.onclick = () => select.current(item.id); popup.append(preview)
-        const open = document.createElement('a'); open.textContent = 'Explore place →'; open.href = `#${new URLSearchParams({ view: 'location', id: item.id })}`; popup.append(open)
         markerIndex.set(String(item.id), marker)
       }
-      marker.bindPopup(popup, { maxWidth: 300, maxHeight: 240 })
+      if (group.length > 1) marker.bindPopup(popup, { maxWidth: 300, maxHeight: 240 })
       marker.on('click', () => select.current(place.id))
     }
     const coordinates = places.map(place => [place.latitude, place.longitude])
