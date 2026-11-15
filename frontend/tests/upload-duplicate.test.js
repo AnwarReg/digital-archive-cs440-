@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom'
 import { createServer } from 'vite'
 import react from '@vitejs/plugin-react'
 
-let server, React, act, createRoot, UploadPages, dom, root, host
+let server, React, act, createRoot, UploadPages, useUploadQueue, dom, root, host
 const originalFetch = globalThis.fetch
 const originalXHR = globalThis.XMLHttpRequest
 const originalFormData = globalThis.FormData
@@ -19,6 +19,7 @@ before(async () => {
   React = await import('react'); ({ act } = React); ({ createRoot } = await import('react-dom/client'))
   server = await createServer({ configFile: false, plugins: [react()], server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
   ;({ default: UploadPages } = await server.ssrLoadModule('/src/components/UploadPages.jsx'))
+  ;({ useUploadQueue } = await server.ssrLoadModule('/src/hooks/useUploadQueue.js'))
 })
 after(async () => {
   globalThis.fetch = originalFetch
@@ -152,5 +153,72 @@ test('uploaded split pages expose one OCR action on Add documents', async () => 
   } finally {
     await act(async () => root.unmount())
     host.remove()
+  }
+})
+
+test('a successful page keeps its crop and split through another page upload retry', async () => {
+  const createObjectURL = URL.createObjectURL
+  const revokeObjectURL = URL.revokeObjectURL
+  URL.createObjectURL = file => `blob:${file.name}`
+  URL.revokeObjectURL = () => {}
+  const stored = []
+  const adjustments = []
+  let secondAttempts = 0
+  globalThis.fetch = async (url, options = {}) => {
+    if (url === '/api/documents/9/images') return response([...stored])
+    if (url === '/api/ocr-jobs/9') return response({}, 404)
+    if (url.endsWith('/crop') || url.endsWith('/split')) {
+      adjustments.push([url, JSON.parse(options.body)])
+      return response({})
+    }
+    throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
+  }
+  globalThis.FormData = class { append(name, value) { this[name] = value } }
+  globalThis.XMLHttpRequest = class {
+    upload = {}
+    open(_method, url) { this.url = url }
+    setRequestHeader() {}
+    send(form) {
+      // Only the second file fails once; the first file is never uploaded twice.
+      const second = form.file.name === 'second.jpg'
+      this.status = second && secondAttempts++ === 0 ? 503 : 201
+      const page = { id: second ? 22 : 21, filename: second ? 'second' : 'first', position: second ? 2 : 1 }
+      if (this.status === 201) stored.push(page)
+      this.responseText = JSON.stringify(this.status === 201 ? page : { detail: 'Temporary failure' })
+      this.onload()
+    }
+  }
+  let queue
+  function Harness() {
+    const state = useUploadQueue()
+    React.useEffect(() => { queue = state })
+    return null
+  }
+  host = document.createElement('div'); document.body.append(host)
+  root = createRoot(host)
+  await act(async () => root.render(React.createElement(Harness)))
+  try {
+    await act(async () => queue.add([new File(['a'], 'first.jpg'), new File(['b'], 'second.jpg')]))
+    const crop = { left: 0.1, top: 0.1, right: 0.9, bottom: 0.9 }
+    await act(async () => queue.prepare('first', 'crop', crop))
+    await act(async () => queue.prepare('first', 'split', 0.5))
+
+    await act(async () => queue.upload(9))
+    assert.deepEqual(queue.items.map(item => item.status), ['uploaded', 'failed'])
+    assert.deepEqual(adjustments, [], 'preparation waits for the failed upload')
+
+    await act(async () => queue.retryFailed(9))
+    assert.deepEqual(queue.items.map(item => item.status), ['uploaded', 'uploaded'])
+    assert.equal(queue.completion.state, 'saved')
+    assert.deepEqual(adjustments, [
+      ['/api/documents/9/images/21/crop', crop],
+      ['/api/documents/9/images/21/split', { fraction: 0.5 }],
+    ])
+    assert.equal(stored.length, 2)
+  } finally {
+    await act(async () => root.unmount())
+    host.remove()
+    URL.createObjectURL = createObjectURL
+    URL.revokeObjectURL = revokeObjectURL
   }
 })

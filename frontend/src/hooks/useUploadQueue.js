@@ -34,6 +34,7 @@ export function useUploadQueue({ onSettled } = {}) {
   const [completion, setCompletion] = useState({ state: 'idle' })
   const controller = useRef(null)
   const uploadedCount = useRef(0)
+  const pendingPreparation = useRef(new Map())
   const previews = useRef(new Map())
   const lock = useRef(createRunLock())
   // A run reads the tray as it is at the moment of the click, not as it was when a callback was made.
@@ -81,12 +82,12 @@ export function useUploadQueue({ onSettled } = {}) {
     setError(null)
     setCompletion({ state: 'idle' })
     uploadedCount.current = 0
+    pendingPreparation.current.clear()
   }
 
   // Save the arranged images first; editors start OCR after crop and split review.
   async function send(documentId, queue, signal) {
     let failures = 0
-    const uploaded = new Map()
     await runPool(queue, async item => {
       dispatch({ type: 'patch', key: item.key, patch: { status: 'uploading', progress: 0, error: null } })
       try {
@@ -94,7 +95,10 @@ export function useUploadQueue({ onSettled } = {}) {
           position: item.position, signal,
           onProgress: progress => dispatch({ type: 'patch', key: item.key, patch: { progress } }),
         })
-        uploaded.set(item.key, page)
+        // Keep choices from successful pages until any failed uploads have been retried.
+        if (item.preparation?.crop || item.preparation?.split) {
+          pendingPreparation.current.set(page.id, { documentId, fileName: item.file.name, preparation: item.preparation })
+        }
         uploadedCount.current += 1
         dispatch({ type: 'patch', key: item.key, patch: { status: 'uploaded', progress: 1 } })
       } catch (failure) {
@@ -105,20 +109,20 @@ export function useUploadQueue({ onSettled } = {}) {
     // RAW conversion is memory-heavy, so send a tray containing NEFs one image at a time.
     }, { signal, limit: queue.some(item => extensionOf(item.file.name) === 'nef') ? 1 : undefined })
     if (signal.aborted) return
-    onSettled?.()
     if (failures === 0 && uploadedCount.current > 0) {
-      // Apply saved choices only after every upload has its final page ID and position.
-      for (const item of queue) {
-        const page = uploaded.get(item.key)
-        if (!page) continue
+      // Finish all saved pages after retries so a split cannot change positions mid-batch.
+      for (const [pageId, item] of pendingPreparation.current) {
+        if (item.documentId !== documentId) continue
         try {
-          await applyPagePreparation(documentId, page.id, item.preparation)
+          await applyPagePreparation(documentId, pageId, item.preparation)
         } catch (failure) {
-          setError(new Error(`${item.file.name} uploaded, but its image adjustment failed: ${failure.message}. Review it in Edit files.`))
+          setError(new Error(`${item.fileName} uploaded, but its image adjustment failed: ${failure.message}. Review it in Edit files.`))
         }
+        pendingPreparation.current.delete(pageId)
       }
       setCompletion({ state: 'saved' })
     }
+    onSettled?.()
   }
 
   // Lock the tray in the same click that starts a run, and create the run's controller before
