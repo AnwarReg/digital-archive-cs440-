@@ -10,11 +10,12 @@ from fastapi.testclient import TestClient
 
 from app.auth import jwks_client
 from app.config import settings
+from app.db import get_db
 from app.main import app
 
 
 @pytest.fixture
-def auth_client(monkeypatch):
+def auth_client(monkeypatch, db_session):
     # Replace only key retrieval; signature and all claim checks still run.
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     monkeypatch.setattr(settings, "clerk_issuer", "https://clerk.example.test")
@@ -22,8 +23,12 @@ def auth_client(monkeypatch):
     monkeypatch.setattr(settings, "archive_allowed_emails", "approved@example.test")
     client = jwks_client(settings.clerk_issuer)
     monkeypatch.setattr(client, "get_signing_key_from_jwt", lambda token: SimpleNamespace(key=key.public_key()))
-    with TestClient(app) as test_client:
-        yield test_client, key
+    app.dependency_overrides[get_db] = lambda: db_session
+    try:
+        with TestClient(app) as test_client:
+            yield test_client, key
+    finally:
+        app.dependency_overrides.pop(get_db, None)
 
 
 def token(key, **changes):

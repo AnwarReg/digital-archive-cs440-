@@ -7,8 +7,11 @@ from typing import Annotated
 import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.db import get_db
+from app.models.site_config import SiteConfig
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -66,3 +69,18 @@ def require_user(
     if email not in csv_set(settings.archive_allowed_emails):
         raise HTTPException(403, "This account is not approved for the archive")
     return ArchiveUser(user_id=claims["sub"], email=email)
+
+
+# Write routes use this name to make the permission requirement self-documenting.
+require_editor = require_user
+
+
+def allow_reader(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    db: Annotated[Session, Depends(get_db)],
+) -> ArchiveUser | None:
+    """Pass anonymous requests through when the archive is open; otherwise require sign-in."""
+    config = db.query(SiteConfig).first()
+    if config and config.public_read:
+        return None
+    return require_user(credentials)

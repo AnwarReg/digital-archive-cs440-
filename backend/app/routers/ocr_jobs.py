@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.auth import ArchiveUser, require_editor
 from app.schemas.ocr_job import OcrJobRead, OcrJobStatus
 from app.services import ocr_jobs
 
@@ -16,7 +17,7 @@ DbSession = Annotated[Session, Depends(get_db)]
     response_model=OcrJobRead,
     status_code=status.HTTP_201_CREATED,
 )
-def complete_upload(document_id: int, db: DbSession, response: Response):
+def complete_upload(document_id: int, db: DbSession, response: Response, _editor: Annotated[ArchiveUser, Depends(require_editor)]):
     job, created = ocr_jobs.complete_upload(db, document_id)
     # A repeated request returns its existing job instead of claiming creation.
     if not created:

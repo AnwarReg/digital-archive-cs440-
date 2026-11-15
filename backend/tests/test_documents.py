@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from app.auth import require_user
+from app.auth import allow_reader, require_user
 from app.main import app
 from app.models import Document, DocumentImage, DocumentLocation, Location, OcrJob
 
@@ -16,7 +16,6 @@ def test_create_document(client):
     assert body["reference"] == "MS-1"
     assert body["authors"] == ["Smith"]
     assert body["created_at"] is not None
-    assert body["updated_by"] == "editor@example.test"
     assert "deleted_at" not in body
 
 
@@ -87,12 +86,14 @@ def test_searchable_pdf_download_requires_auth_and_uses_private_storage(client, 
     assert response.headers["cache-control"] == "private, no-store"
     assert "attachment" in response.headers["content-disposition"]
 
-    # Remove only this test's auth override to verify the route itself rejects anonymous access.
+    # Remove auth overrides to verify the route itself rejects anonymous access.
     authorized_user = app.dependency_overrides.pop(require_user)
+    authorized_reader = app.dependency_overrides.pop(allow_reader)
     try:
         assert client.get(url).status_code == 401
     finally:
         app.dependency_overrides[require_user] = authorized_user
+        app.dependency_overrides[allow_reader] = authorized_reader
 
 
 def test_searchable_pdf_rejects_unready_deleted_and_unsafe_keys(client, db_session, private_media_root):
@@ -139,7 +140,6 @@ def test_patch_updates_only_supplied_fields(client):
     assert response.json()["subjects"] == ["original subject"]
     assert response.json()["year_from"] == 1750
     assert response.json()["year_to"] == 1760
-    assert response.json()["updated_by"] == "editor@example.test"
 
 
 def test_patch_subjects_replaces_the_entire_array(client):

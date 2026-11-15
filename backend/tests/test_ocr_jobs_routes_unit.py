@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from app.auth import ArchiveUser, require_user
+from app.auth import ArchiveUser, allow_reader, require_user
 from app.db import get_db
 from app.main import app
 from app.services import ocr_jobs
@@ -26,6 +26,7 @@ def test_ocr_job_routes_shape_and_status(monkeypatch):
     monkeypatch.setattr(ocr_jobs, "latest_job", lambda _db, _document_id: job)
     app.dependency_overrides[get_db] = lambda: None
     app.dependency_overrides[require_user] = lambda: ArchiveUser("user_test", "editor@example.test")
+    app.dependency_overrides[allow_reader] = lambda: ArchiveUser("user_test", "editor@example.test")
     try:
         with TestClient(app) as client:
             first = client.post("/api/documents/4/complete-upload")

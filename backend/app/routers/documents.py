@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.auth import ArchiveUser, require_user
+from app.auth import ArchiveUser, require_editor
 from app.models import Document
 from app.services import document_locations
 from app.schemas.document import (
@@ -39,7 +39,7 @@ def browse_documents(params: Annotated[DocumentSearchParams, Query()], db: DbSes
 
 # Record the verified user's email instead of accepting an identity from the payload.
 @router.post("", response_model=DocumentRead, status_code=status.HTTP_201_CREATED)
-def create_document(payload: DocumentCreate, db: DbSession, user: Annotated[ArchiveUser, Depends(require_user)]) -> Document:
+def create_document(payload: DocumentCreate, db: DbSession, user: Annotated[ArchiveUser, Depends(require_editor)]) -> Document:
     try:
         return create_document_record(db, payload, user.email)
     except DuplicateDocumentReferenceError as exc:
@@ -54,7 +54,7 @@ def patch_document(
     document_id: int,
     payload: DocumentPatch,
     db: DbSession,
-    user: Annotated[ArchiveUser, Depends(require_user)],
+    user: Annotated[ArchiveUser, Depends(require_editor)],
 ) -> Document:
     try:
         document = update_document_record(db, document_id, payload, user.email)
@@ -77,7 +77,7 @@ def patch_document(
 def delete_document(
     document_id: int,
     db: DbSession,
-    user: Annotated[ArchiveUser, Depends(require_user)],
+    user: Annotated[ArchiveUser, Depends(require_editor)],
 ) -> Response:
     try:
         deleted = delete_document_record(db, document_id, user.email)
@@ -119,7 +119,7 @@ def download_searchable_pdf(document_id: Annotated[int, Path(gt=0)], db: DbSessi
              })
 def link_location(document_id: Annotated[int, Path(gt=0)],
                   payload: DocumentLocationCreate, db: DbSession,
-                  user: Annotated[ArchiveUser, Depends(require_user)]):
+                  user: Annotated[ArchiveUser, Depends(require_editor)]):
     document_locations.link_location(db, document_id, payload.location_id, user.email)
     return {"document_id": document_id, "location_id": payload.location_id}
 
@@ -132,6 +132,6 @@ def link_location(document_id: Annotated[int, Path(gt=0)],
                })
 def unlink_location(document_id: Annotated[int, Path(gt=0)],
                     location_id: Annotated[int, Path(gt=0)], db: DbSession,
-                    user: Annotated[ArchiveUser, Depends(require_user)]):
+                    user: Annotated[ArchiveUser, Depends(require_editor)]):
     document_locations.unlink_location(db, document_id, location_id, user.email)
     return Response(status_code=204)

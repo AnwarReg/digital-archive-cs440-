@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.auth import ArchiveUser, require_editor
 from app.schemas.location import LocationCreate, LocationDetail, LocationPatch, LocationRead
 from app.services import locations
 
@@ -13,7 +14,7 @@ DbSession = Annotated[Session, Depends(get_db)]
 
 @router.post("", response_model=LocationRead, status_code=201,
              responses={409: {"description": "Location name already exists"}})
-def create_location(payload: LocationCreate, db: DbSession):
+def create_location(payload: LocationCreate, db: DbSession, _editor: Annotated[ArchiveUser, Depends(require_editor)]):
     return locations.create_location(db, payload)
 
 
@@ -39,12 +40,12 @@ def get_location(location_id: Annotated[int, Path(gt=0)], db: DbSession):
     404: {"description": "Location not found"},
     409: {"description": "Location name already exists"},
 })
-def update_location(location_id: Annotated[int, Path(gt=0)], payload: LocationPatch, db: DbSession):
+def update_location(location_id: Annotated[int, Path(gt=0)], payload: LocationPatch, db: DbSession, _editor: Annotated[ArchiveUser, Depends(require_editor)]):
     return locations.update_location(db, location_id, payload)
 
 
 @router.delete("/{location_id}", status_code=204, response_class=Response,
                responses={404: {"description": "Location not found"}})
-def delete_location(location_id: Annotated[int, Path(gt=0)], db: DbSession):
+def delete_location(location_id: Annotated[int, Path(gt=0)], db: DbSession, _editor: Annotated[ArchiveUser, Depends(require_editor)]):
     locations.delete_location(db, location_id)
     return Response(status_code=204)

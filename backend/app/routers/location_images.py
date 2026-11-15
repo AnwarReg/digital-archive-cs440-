@@ -5,6 +5,7 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.auth import ArchiveUser, require_editor
 from app.schemas.location import LocationImageOrder, LocationImageUpdate, LocationImageUploadRead
 from app.services import location_images
 
@@ -23,6 +24,7 @@ PositiveId = Annotated[int, Path(gt=0)]
                         415: {"description": "Unsupported or MIME-mismatched image"},
                         422: {"description": "Invalid fields or corrupt image"}})
 def upload_image(location_id: PositiveId, db: DbSession,
+                 _editor: Annotated[ArchiveUser, Depends(require_editor)],
                  file: Annotated[UploadFile, File()],
                  position: Annotated[int, Form(gt=0)],
                  caption: Annotated[str | None, Form()] = None):
@@ -32,7 +34,8 @@ def upload_image(location_id: PositiveId, db: DbSession,
 @router.put("/{location_id}/images/order", response_model=list[LocationImageUploadRead],
             responses={404: {"description": "Location not found"},
                        422: {"description": "Image IDs must list every photo exactly once"}})
-def reorder_images(location_id: PositiveId, body: LocationImageOrder, db: DbSession):
+def reorder_images(location_id: PositiveId, body: LocationImageOrder, db: DbSession,
+                   _editor: Annotated[ArchiveUser, Depends(require_editor)]):
     return location_images.reorder_images(db, location_id, body.image_ids)
 
 
@@ -40,14 +43,16 @@ def reorder_images(location_id: PositiveId, body: LocationImageOrder, db: DbSess
              responses={404: {"description": "Location or image not found"},
                         409: {"description": "Position already taken"}})
 def update_image(location_id: PositiveId, image_id: PositiveId,
-                 body: LocationImageUpdate, db: DbSession):
+                 body: LocationImageUpdate, db: DbSession,
+                 _editor: Annotated[ArchiveUser, Depends(require_editor)]):
     return location_images.update_image(db, location_id, image_id, body)
 
 
 @router.delete("/{location_id}/images/{image_id}", status_code=status.HTTP_204_NO_CONTENT,
                response_class=Response,
                responses={404: {"description": "Location or image not found"}})
-def delete_image(location_id: PositiveId, image_id: PositiveId, db: DbSession):
+def delete_image(location_id: PositiveId, image_id: PositiveId, db: DbSession,
+                 _editor: Annotated[ArchiveUser, Depends(require_editor)]):
     location_images.delete_image(db, location_id, image_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

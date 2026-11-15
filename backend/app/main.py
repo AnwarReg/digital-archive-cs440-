@@ -3,38 +3,34 @@ from fastapi import Depends, FastAPI
 
 from fastapi.responses import JSONResponse
 
-
-from app.routers import archive, document_images, documents, filters, geocoding, health, locations, location_images, ocr_jobs, site
+from app.routers import document_images, documents, filters, geocoding, health, locations, location_images, ocr_jobs, site
 from app.services.locations import DuplicateLocationName, LocationNotFound
 from app.services.media import MediaError
 
 from app.services.document_locations import AssociationParentNotFound, DuplicateDocumentLocation
-from app.services.archive import ArchiveNotImplementedError
-from app.auth import ArchiveUser, require_user
+from app.auth import ArchiveUser, allow_reader, require_editor, require_user
 
 app = FastAPI(title="Digital Archive API")
 app.include_router(health.router, prefix="/api")
-app.include_router(documents.router, prefix="/api", dependencies=[Depends(require_user)])
-app.include_router(filters.router, prefix="/api", dependencies=[Depends(require_user)])
-app.include_router(location_images.router, prefix="/api", dependencies=[Depends(require_user)])
-app.include_router(locations.router, prefix="/api", dependencies=[Depends(require_user)])
-app.include_router(document_images.router, prefix="/api", dependencies=[Depends(require_user)])
-app.include_router(ocr_jobs.router, prefix="/api", dependencies=[Depends(require_user)])
-app.include_router(geocoding.router, prefix="/api", dependencies=[Depends(require_user)])
-
-app.include_router(archive.router, prefix="/api", dependencies=[Depends(require_user)])
 app.include_router(site.router, prefix="/api")
+
+# Read routes: anonymous access allowed when site_config.public_read is true, auth required otherwise.
+app.include_router(documents.router, prefix="/api", dependencies=[Depends(allow_reader)])
+app.include_router(filters.router, prefix="/api", dependencies=[Depends(allow_reader)])
+app.include_router(locations.router, prefix="/api", dependencies=[Depends(allow_reader)])
+app.include_router(document_images.router, prefix="/api", dependencies=[Depends(allow_reader)])
+app.include_router(location_images.router, prefix="/api", dependencies=[Depends(allow_reader)])
+app.include_router(ocr_jobs.router, prefix="/api", dependencies=[Depends(allow_reader)])
+
+# Editor-only routes: always require an approved session.
+# (ocr_jobs write handler uses inline require_editor)
+app.include_router(geocoding.router, prefix="/api", dependencies=[Depends(require_editor)])
 
 
 # The frontend checks backend authorization before mounting archive screens.
 @app.get("/api/auth/me")
 def current_user(user: Annotated[ArchiveUser, Depends(require_user)]):
     return {"email": user.email}
-
-
-@app.exception_handler(ArchiveNotImplementedError)
-async def archive_not_implemented(request, exc):
-    return JSONResponse(status_code=501, content={"detail": "This archive endpoint is not implemented yet."})
 
 
 @app.exception_handler(DuplicateLocationName)
