@@ -46,6 +46,11 @@ test('saving page A preserves page B unsaved crop through the page-list refresh'
   const host = document.createElement('div'); document.body.append(host)
   const root = createRoot(host)
   await act(async () => root.render(React.createElement(UploadPages, { route: { id: '7' } })))
+  const advanced = host.querySelector('details')
+  assert.ok(advanced)
+  assert.equal(host.querySelectorAll('img[alt^="Review "]').length, 0, 'closed optional panel does not load OCR previews')
+  await act(async () => advanced.querySelector('summary').click())
+  await settle()
   const article = name => [...host.querySelectorAll('article')].find(node => node.textContent.includes(name))
   const save = name => [...article(name).querySelectorAll('button')].find(button => button.textContent === 'Save this image')
   async function setLeft(name, value) {
@@ -60,6 +65,8 @@ test('saving page A preserves page B unsaved crop through the page-list refresh'
     assert.ok(article('page-b'), `Both images should load: ${host.textContent}`)
     // Edit B first, then save A; fetching fresh page objects must not replace B's draft.
     await setLeft('page-b', 15)
+    await act(async () => advanced.querySelector('summary').click())
+    assert.equal(advanced.open, true, 'unsaved crop keeps the panel open')
     const pageBInput = article('page-b').querySelector('input[type="number"]')
     await setLeft('page-a', 5)
     await act(async () => save('page-a').click())
@@ -71,6 +78,9 @@ test('saving page A preserves page B unsaved crop through the page-list refresh'
 
     await act(async () => save('page-b').click())
     assert.deepEqual(saved.map(([id, region]) => [id, region.crop[0]]), [[1, 0.05], [2, 0.15]])
+    await act(async () => advanced.querySelector('summary').click())
+    await settle()
+    assert.equal(host.querySelectorAll('img[alt^="Review "]').length, 0, 'closing the clean panel releases OCR previews')
   } finally {
     await act(async () => root.unmount())
     host.remove()

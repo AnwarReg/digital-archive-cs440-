@@ -63,6 +63,7 @@ function StoredPagePreparation({ documentId, disabled = false }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [ocrDirty, setOcrDirty] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const pagesRequest = useArchive('images', documentId, refresh, { retainData: true })
   const jobRequest = useArchive('ocrJob', documentId, refresh)
   const pages = pagesRequest.data || []
@@ -120,11 +121,15 @@ function StoredPagePreparation({ documentId, disabled = false }) {
         onPrevious={index > 0 ? () => setEditing(pages[index - 1].id) : null}
         onNext={index < pages.length - 1 ? () => setEditing(pages[index + 1].id) : null} busy={busy || ocrDirty} />}
     </div>)}
-    {pages.length > 0 && <details className={styles.ocrAdvanced}>
-      <summary>Advanced OCR selection (optional)</summary>
-      <OcrReview documentId={documentId} pages={pages} jobStatus={jobRequest.data?.status}
+    {pages.length > 0 && <details className={styles.ocrAdvanced} onToggle={event => setAdvancedOpen(event.currentTarget.open)}>
+      {/* Keep unsaved OCR choices mounted; closed panels need no extra image requests. */}
+      <summary onClick={event => { if (advancedOpen && ocrDirty) event.preventDefault() }}>
+        Advanced OCR selection (optional)
+      </summary>
+      {advancedOpen && <OcrReview documentId={documentId} pages={pages} jobStatus={jobRequest.data?.status}
         locked={disabled || busy || active} showStart={false} onDirtyChange={setOcrDirty}
         onSaved={() => setRefresh(current => current + 1)} />
+      }
     </details>}
     {active && <p role="status">Text recognition is {jobRequest.data.status}.</p>}
     {error && <p role="alert">{error}</p>}
