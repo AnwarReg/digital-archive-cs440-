@@ -8,8 +8,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  /* Same inset as .header so the bar's edges line up with the content below it. */
-  padding: 9px max(5%, calc((100% - var(--shell)) / 2 + var(--shell) * .05));
+  /* Same inset as .header and the nav links: 24px inside the shell's edge. */
+  padding: 9px max(24px, calc((100% - var(--shell)) / 2 + 24px));
   background: var(--red);
   color: #f1e3d6;
 }
@@ -19,3 +19,6 @@
   font-size: 16px;
   letter-spacing: .3px;
 }
+
+/* On phones the strip, logo and nav links all start 20px from the edge. */
+@media (max-width: 720px) { .auth-account { padding: 9px 20px; } }

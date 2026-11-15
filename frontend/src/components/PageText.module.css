@@ -1,0 +1,54 @@
+/* One ruled row of the transcript, computed where it is set and inherited as a length. */
+@property --row{syntax:'<length>';inherits:true;initial-value:30px}
+
+/* Beside the scan it fills the viewer's height (App.module.css .textColumn); the lines scroll inside,
+   so the text and the page stay side by side however long the transcription is. */
+.panel{display:flex;flex-direction:column;box-sizing:border-box;min-width:0;background:var(--white);border:1px solid var(--stone);box-shadow:0 14px 34px rgba(72,56,32,.12)}
+
+.head{padding:24px 30px 16px;border-bottom:1px solid var(--beige)}
+.titleRow{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
+.titleRow h2{margin:0;font-size:30px}
+.pageLabel{font-size:11px;font-weight:600;letter-spacing:1.6px;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.source{display:flex;align-items:center;gap:9px;margin:9px 0 0;font-size:13px;line-height:1.5;color:var(--muted)}
+.autoDot,.checkedDot{flex:none;width:8px;height:8px;border-radius:50%}
+.autoDot{background:var(--gold-soft);box-shadow:0 0 0 3px rgba(214,187,130,.28)}
+.checkedDot{background:#5d7a4a;box-shadow:0 0 0 3px rgba(93,122,74,.2)}
+
+/* Quiet controls: text size and copy, kept out of the way of the reading. */
+.tools{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 30px;border-bottom:1px solid var(--beige);background:rgba(231,221,196,.28)}
+.count{font-size:11px;font-weight:600;letter-spacing:1.6px;text-transform:uppercase;color:var(--muted)}
+.toolGroup{display:flex;gap:6px}
+.toolGroup button{min-width:38px;padding:6px 10px;border:1px solid transparent;background:transparent;color:var(--ink);font-family:var(--serif);font-size:17px;letter-spacing:0;line-height:1}
+.toolGroup button span{font-size:.75em}
+.toolGroup button:hover:not(:disabled){border-color:var(--stone);background:var(--white);color:var(--red)}
+.toolGroup .copy{font-family:var(--sans);font-size:12px;letter-spacing:.6px;border-color:var(--stone)}
+
+/* The reading column is a ruled ledger sheet: faint rules one text row apart, and a red margin line
+   between the line numbers and the text. Every row is exactly one rule tall (no padding between
+   lines), and the rules scroll with the text (background-attachment: local), so text always sits on
+   its rule. A soft fade shows where more text continues below. */
+.lines,.plain{--row:1.75em;--rule:rgba(169,133,60,.24);--margin:rgba(115,40,47,.32);flex:1;min-height:0;overflow:auto;margin:0;padding:14px 22px 34px 12px;font-family:var(--serif);line-height:var(--row);color:var(--ink);background-color:#fcf8ee;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--row) - 1px),var(--rule) calc(var(--row) - 1px),var(--rule) var(--row));background-position:0 14px;background-attachment:local;scrollbar-width:thin;scrollbar-color:var(--stone) transparent;-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 30px),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 30px),transparent)}
+.lines{list-style:none;counter-reset:line;background-image:linear-gradient(to right,transparent calc(15px + 2.3em),var(--margin) calc(15px + 2.3em),var(--margin) calc(16px + 2.3em),transparent calc(16px + 2.3em),transparent calc(18px + 2.3em),var(--margin) calc(18px + 2.3em),var(--margin) calc(19px + 2.3em),transparent calc(19px + 2.3em)),repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--row) - 1px),var(--rule) calc(var(--row) - 1px),var(--rule) var(--row));background-position:0 0,0 14px}
+.plain{padding-left:30px}
+.lines li{counter-increment:line;display:grid;grid-template-columns:2.6em minmax(0,1fr);padding:0 10px 0 0;border-left:3px solid transparent;cursor:pointer;transition:background-color .12s ease,border-color .12s ease}
+/* The number's own line box is one row tall, so it shares the text's baseline. --row is a registered
+   length (below), so it reaches here in pixels rather than as an em of the smaller number. */
+.lines li::before{content:counter(line);align-self:start;height:var(--row);padding-right:1.6em;font-family:var(--sans);font-size:.58em;line-height:var(--row);font-variant-numeric:tabular-nums;text-align:right;color:#a99b80;user-select:none}
+.lines li:hover,.lines li:focus-visible,.lines .active{background-color:rgba(242,193,78,.2);border-left-color:var(--gold-soft);outline:none}
+.lines .pinned{background-color:rgba(242,193,78,.34);border-left-color:var(--gold)}
+.lines .active::before,.lines .pinned::before{color:var(--gold)}
+/* Paragraph breaks skip exactly one rule, so the text stays on the lines. */
+.plain p{margin:0 0 var(--row);white-space:pre-line}
+
+.hint{margin:0;padding:10px 30px 14px;border-top:1px solid var(--beige);font-size:12px;color:var(--muted)}
+
+/* No text yet: say why, in the middle of the space the text will fill. */
+.empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:30px 40px 50px;text-align:center;color:var(--muted)}
+.empty p{max-width:34ch;margin:0;font-size:14px}
+.emptyMark{font-family:var(--serif);font-size:64px;line-height:1;color:var(--gold-soft)}
+.emptyTitle{margin:6px 0 6px!important;font-family:var(--serif);font-size:23px!important;color:var(--ink)}
+
+/* Stacked under the scan on narrow screens: a bounded box, so the details below stay reachable. */
+@media(max-width:1100px){.panel{max-height:min(75vh,620px)}}
+@media(max-width:720px){.head,.tools{padding-left:18px;padding-right:18px}.hint{padding-left:18px;padding-right:18px}.titleRow h2{font-size:26px}}
+@media(prefers-reduced-motion:reduce){.lines li{transition:none}}

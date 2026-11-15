@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useArchive } from './hooks/useArchive'
 import ScanViewer from './components/ScanViewer'
+import PageText from './components/PageText'
 import ProtectedImage from './components/ProtectedImage'
 import SiteNav from './components/SiteNav'
 import HomeShowcase from './components/HomeShowcase'
@@ -247,16 +248,20 @@ const PinIcon = () => <svg className={styles.pin} viewBox="0 0 12 16" aria-hidde
 function PlacesOfFile({ locations }) {
   const [details, setDetails] = useState({})
   const [detailsError, setDetailsError] = useState(false)
+  const hasPlaces = locations.length > 0
   useEffect(() => {
+    if (!hasPlaces) return
     const controller = new AbortController()
     locationsApi.list({ signal: controller.signal })
       .then(all => setDetails(Object.fromEntries(all.map(location => [location.id, location]))))
       .catch(error => { if (error.name !== 'AbortError') setDetailsError(true) })
     return () => controller.abort()
-  }, [])
+  }, [hasPlaces])
   return <section className={styles.places} aria-labelledby="places-heading">
     <h3 id="places-heading" className={styles.cardLabel}>Places of this file</h3>
-    <ul>{locations.map(location => {
+    {/* Shown even when empty, so a reader knows places were not forgotten, just not linked yet. */}
+    {!hasPlaces && <p className={styles.placesEmpty}>No places have been linked to this file yet.</p>}
+    {hasPlaces && <ul>{locations.map(location => {
       const place = details[location.id]
       const meta = [place?.kind, place?.region, place?.modern_name && `today ${place.modern_name}`].filter(Boolean).join(' · ')
       return <li key={location.id} className={styles.place}>
@@ -274,7 +279,7 @@ function PlacesOfFile({ locations }) {
 <a href={href({ view: 'location', id: location.id })} tabIndex={-1}>Open location →</a>
         </div>
       </li>
-    })}</ul>
+    })}</ul>}
   </section>
 }
 function Document({ route }) {
@@ -300,6 +305,13 @@ function Document({ route }) {
   }, [pdfJobRequest.data?.status, retryDocument, retryPages])
   const [pdfLoading, setPdfLoading] = useState(false)
   const [pdfError, setPdfError] = useState('')
+  // Transcription lines marked on the scan: the one being pointed at, and the one clicked (pinned),
+  // each as { page, index }. Clicking also bumps `zoomToLine`, which zooms the scan to that line.
+  const [hoverLine, setHoverLine] = useState(null)
+  const [pinnedLine, setPinnedLine] = useState(null)
+  const [zoomToLine, setZoomToLine] = useState(0)
+  // An open-book photo is wide, a single page tall; the columns are shared to suit it.
+  const [scanShape, setScanShape] = useState('tall')
   // Choosing a page from the grid below brings the viewer back into view.
   const viewerArea = useRef(null)
   const revealViewer = useRef(false)
@@ -343,6 +355,9 @@ function Document({ route }) {
       setPdfLoading(false)
     }
   }
+  // A line index for the page on screen, or null when the mark belongs to another page.
+  const lineOn = line => line && line.page === selected?.id ? line.index : null
+  const markedLine = lineOn(hoverLine) ?? lineOn(pinnedLine)
   const facts = [
     ['Archival file', record.reference],
     ['Authors', record.authors.join(', ')],
@@ -379,20 +394,39 @@ function Document({ route }) {
       </div>
     </header>
 
-    <div className={styles.detailLayout} ref={viewerArea}>
+    <div className={`${styles.detailLayout} ${scanShape === 'wide' ? styles.wideScan : ''}`} ref={viewerArea}>
       {selected
-        ? <ScanViewer src={pageImageUrl(record.id, selected.id)}
+        ? <ScanViewer tall src={pageImageUrl(record.id, selected.id)}
           alt={`${selected.filename}, ${pageSubtitle(selected, record.reference)}`}
+          highlight={markedLine == null ? undefined : selected.text_lines?.[markedLine]?.bbox}
+          focus={zoomToLine} onShape={setScanShape}
           pager={{ index, total: pages.length, onPrevious: () => showPage(pages[index - 1]), onNext: () => showPage(pages[index + 1]) }} />
         : <section className={styles.viewerEmpty} aria-label="Scanned page viewer">
           <RequestState request={pagesRequest} />
           {pages && <p role="status">No scanned pages have been added to this document yet.</p>}
         </section>}
+      {/* The text column is as tall as the viewer, and the transcript scrolls inside it, so a
+          reader can follow a long page's text without scrolling the scan out of view. Keyed by
+          page, so turning the page starts its text at the top. */}
+      {selected && <div className={styles.textColumn}>
+        <PageText key={selected.id} page={selected} label={`Page ${index + 1} of ${pages.length}`}
+          ocrStatus={pdfJobRequest.data?.status}
+          hoverLine={lineOn(hoverLine)} pinnedLine={lineOn(pinnedLine)}
+          onHoverLine={lineIndex => setHoverLine(lineIndex === null ? null : { page: selected.id, index: lineIndex })}
+          onPickLine={lineIndex => {
+            // Clicking the pinned line again lets go of it; another line is pinned and zoomed to.
+            if (lineOn(pinnedLine) === lineIndex) return setPinnedLine(null)
+            setPinnedLine({ page: selected.id, index: lineIndex })
+            setZoomToLine(count => count + 1)
+          }} />
+      </div>}
+    </div>
 
+    <div className={styles.detailBelow}>
       <aside className={styles.detailCard}>
         <h2>About this page</h2>
         <dl className={styles.cardFacts}>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || 'Not recorded'}</dd></div>)}</dl>
-        {locations.length > 0 && <PlacesOfFile locations={locations} />}
+        <PlacesOfFile locations={locations} />
         {pdfJobRequest.data?.status === 'done' && record.summary && <section className={styles.summary} aria-labelledby="summary-heading">
           <h2 id="summary-heading">Summary of {record.reference}</h2>
           <p className={styles.caption}>Generated automatically. Compare with the scans.</p>

@@ -1,6 +1,5 @@
 """Database operations for document creation, detail, browsing, and search."""
 
-from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from pydantic import ValidationError
@@ -27,6 +26,10 @@ class DuplicateDocumentReferenceError(Exception):
 
 class InvalidDocumentUpdateError(Exception):
     """Raised when a partial update would leave document metadata invalid."""
+
+
+class DocumentOcrInProgressError(Exception):
+    """Raised when OCR is actively writing to a document."""
 
 
 def create_document(db: Session, payload: DocumentCreate, updated_by: str) -> Document:
@@ -89,31 +92,24 @@ def update_document(
 
 
 def delete_document(db: Session, document_id: int, deleted_by: str) -> bool:
-    # Lock the document while soft-deleting it so OCR cannot publish another PDF
-    # between reading its key and committing the deletion.
     document = db.scalar(select(Document).where(
         Document.id == document_id, Document.deleted_at.is_(None)
     ).with_for_update())
     if document is None:
         return False
+    processing = db.scalar(select(OcrJob.id).where(
+        OcrJob.document_id == document_id, OcrJob.status == "processing"
+    ).with_for_update())
+    if processing is not None:
+        raise DocumentOcrInProgressError()
 
-    old_pdf_key = document.ocr_pdf_key
-    document.ocr_pdf_key = None
-    document.deleted_at = datetime.now(timezone.utc)
-    document.updated_by = deleted_by
-    db.query(OcrJob).filter(
-        OcrJob.document_id == document_id,
-        OcrJob.status == "pending",
-    ).update(
-        {
-            OcrJob.status: "cancelled",
-            OcrJob.error: "Document deleted before OCR started.",
-            OcrJob.finished_at: func.now(),
-        },
-        synchronize_session=False,
-    )
+    # Check storage before removing the record. The database cascades page,
+    # location-link, and OCR-job rows when this document is deleted.
+    if not media.storage_root().is_dir():
+        raise MediaError(503, "Media storage is unavailable")
+    db.delete(document)
     db.commit()
-    media.remove_searchable_pdf(old_pdf_key, document_id)
+    media.remove_document_media(document_id)
     return True
 
 

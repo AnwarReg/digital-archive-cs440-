@@ -1,3 +1,5 @@
+import { request } from './api.js'
+
 const EDITOR_VIEWS = new Set(['upload', 'edit'])
 
 // Editor screens moved from the public site to /admin/ (#87). Old bookmarks and shared
@@ -20,4 +22,12 @@ export async function loadSite({ signal } = {}) {
     if (error.name === 'AbortError') throw error
     return { public_read: false }
   }
+}
+
+export async function getSiteConfig({ signal } = {}) {
+  return request('/site/config', { signal })
+}
+
+export async function updateSite(public_read) {
+  return request('/site', { method: 'PATCH', body: { public_read } })
 }
