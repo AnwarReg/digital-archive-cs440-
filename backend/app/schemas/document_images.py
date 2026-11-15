@@ -25,6 +25,14 @@ class OcrRegion(BaseModel):
         return self
 
 
+class TranscriptUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Empty text is a valid correction for a blank page; null is not.
+    ocr_text: str = Field(max_length=200_000)
+    expected_text: str | None = Field(max_length=200_000)
+
+
 class DocumentImageOrder(BaseModel):
     """The document's complete new page order, first page first."""
 
@@ -55,6 +63,7 @@ class DocumentImageRead(BaseModel):
     page_label: str | None
     ocr_text: str | None
     ocr_region: dict | None
+    ocr_corrected: bool
     # Saved OCR lines with word positions; only their outline is sent (text_lines).
     ocr_lines: list[dict] | None = Field(default=None, exclude=True)
     created_at: datetime

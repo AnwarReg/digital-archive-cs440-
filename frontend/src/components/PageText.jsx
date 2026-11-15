@@ -24,7 +24,7 @@ const WAITING = {
 // The page's transcription beside its scan. Pointing at a line reports it through `onHoverLine`
 // so the viewer can mark it; clicking (or Enter) pins it and asks the viewer to zoom to it.
 export default function PageText({ page, label, ocrStatus, hoverLine, pinnedLine, onHoverLine, onPickLine }) {
-  const lines = page.text_lines ?? []
+  const lines = page.ocr_corrected ? [] : page.text_lines ?? []
   const positioned = lines.length > 0
   const text = positioned ? lines.map(line => line.text).join('\n') : page.ocr_text?.trim() ?? ''
   const [size, setSize] = useState(savedSize)
@@ -85,8 +85,8 @@ export default function PageText({ page, label, ocrStatus, hoverLine, pinnedLine
       {positioned && <p className={styles.hint}>Point at a line to find it on the scan. Click it to zoom in; Esc lets go.</p>}
     </> : <div className={styles.empty} role="status">
       <span className={styles.emptyMark} aria-hidden="true">¶</span>
-      <p className={styles.emptyTitle}>No transcription yet</p>
-      <p>{WAITING[ocrStatus] ?? 'This page has not been transcribed yet.'}</p>
+      <p className={styles.emptyTitle}>{page.ocr_corrected ? 'This page has no transcript text.' : 'No transcription yet'}</p>
+      <p>{page.ocr_corrected ? 'Checked by an archive editor.' : WAITING[ocrStatus] ?? 'This page has not been transcribed yet.'}</p>
     </div>}
   </section>
 }

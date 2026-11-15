@@ -67,7 +67,13 @@ GEMINI_MODEL = 'google/gemini-2.5-pro'
 _DEFAULT_FONT_PATH = str(Path(__file__).parent.parent / 'fonts' / 'DejaVuSans.ttf')
 
 _ANNOTATED_PROMPT = (
-    'The image shows a manuscript page with numbered red bounding boxes around detected line regions.\n\n'
+    'The image shows a manuscript page with numbered red bounding boxes around detected line regions.\n'
+    'These are 18th-century trans-atlantic ledgers, letters, and account books from West African forts like Cape Coast Castle, Anomabu, Dixcove\n'
+    "Common 18th-century scribal abbreviations include: yᵉ (the), yᵗ (that), wᵗʰ (with), wᶜʰ (which), pͬ (per), Majᵗʸ (Majesty), Honᵇˡᵉ (Honourable), "
+    "D° or d° (ditto), vizᵗ (videlicet / namely), Rec'd (received), Accompt (account), accoᵗ (account) \n"
+    "Do not transcribe the long 's' (ſ) as a modern 'f'. (e.g. paſſed is passed, not paffed) \n"
+    'Accounting headers and currency columns use these symbols: Pounds: £ or l, Shillings: s, Pence: d, Pence (decimal): d., Guineas: gns, Crowns: crs, '
+    'Half-crowns: 2s.6d., Sixpences: 6d., Farthings: ¼d.\n\n'
     'IMPORTANT: Boxes may overlap each other for closely spaced lines. '
     'The red number in the top-left corner of each box is the authoritative identifier for that region. '
     'Use the number label — not the box boundary — to determine which line of text belongs to which region.\n\n'
