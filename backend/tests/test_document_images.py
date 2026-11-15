@@ -330,6 +330,23 @@ def test_list_images_returns_ordered(client, document, fake_image):
     assert positions == [1, 2, 3]
 
 
+def test_list_images_includes_text_lines_with_their_boxes(client, db_session, document, fake_image):
+    res = client.post(f"/api/documents/{document.id}/images",
+                      files={"file": ("page.jpg", fake_image, "image/jpeg")}, data={"position": "1"})
+    image = db_session.get(DocumentImage, res.json()["id"])
+    image.ocr_lines = [
+        {"bbox": [10, 20, 300, 60], "words": [
+            {"text": "Received", "bbox": [10, 20, 120, 60], "space_before": False},
+            {"text": "salt", "bbox": [130, 20, 300, 60], "space_before": True}]},
+        {"bbox": [10, 70, 300, 110], "words": []},  # a box without text is left out
+    ]
+    db_session.commit()
+
+    body = client.get(f"/api/documents/{document.id}/images").json()[0]
+    assert body["text_lines"] == [{"text": "Received salt", "bbox": [10, 20, 300, 60]}]
+    assert "ocr_lines" not in body
+
+
 def test_list_images_missing_document_returns_404(client):
     res = client.get("/api/documents/99999/images")
     assert res.status_code == 404

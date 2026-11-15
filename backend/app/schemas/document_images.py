@@ -31,6 +31,11 @@ class DocumentImageOrder(BaseModel):
         return ids
 
 
+class OcrTextLine(BaseModel):
+    text: str
+    bbox: list[int]
+
+
 class DocumentImageRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -41,7 +46,22 @@ class DocumentImageRead(BaseModel):
     page_label: str | None
     ocr_text: str | None
     ocr_corrected: bool
+    # Saved OCR lines with word positions; only their outline is sent (text_lines).
+    ocr_lines: list[dict] | None = Field(default=None, exclude=True)
     created_at: datetime
+
+    @computed_field
+    @property
+    def text_lines(self) -> list[OcrTextLine]:
+        """Each transcribed line and its box in the page image's pixels, in reading order,
+        so the reader can show where a line of text was written."""
+        lines = []
+        for line in self.ocr_lines or []:
+            text = "".join((" " if word.get("space_before") else "") + word.get("text", "")
+                           for word in line.get("words", [])).strip()
+            if text and len(line.get("bbox", [])) == 4:
+                lines.append(OcrTextLine(text=text, bbox=line["bbox"]))
+        return lines
 
     @computed_field
     @property

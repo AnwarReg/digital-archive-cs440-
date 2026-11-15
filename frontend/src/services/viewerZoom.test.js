@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_ZOOM, MIN_ZOOM, anchorCorrection, clampZoom, fitSize, fractionAlong, frameHeight, stepZoom, wheelZoom } from './viewerZoom.js'
+import { MAX_ZOOM, MIN_ZOOM, anchorCorrection, centreOffset, clampZoom, fitSize, fractionAlong, frameHeight, fullyInside, highlightStyle, pageShape, stepZoom, wheelZoom } from './viewerZoom.js'
 
 test('buttons step through fixed zoom levels and stop at the ends', () => {
   assert.equal(stepZoom(1, +1), 1.25)
@@ -56,4 +56,30 @@ test('the viewer height follows the scan so a spread fills the width', () => {
   // A very wide strip still leaves room for the zoom and page controls.
   assert.equal(frameHeight({ width: 6000, height: 600 }, 1080, { padding: 24, min: 320 }), 320)
   assert.equal(frameHeight(null, 1080), null)
+})
+
+test('a text line box is marked at its place on the page, at any zoom', () => {
+  assert.deepEqual(highlightStyle([100, 50, 300, 100], { width: 1000, height: 500 }),
+    { left: '10%', top: '10%', width: '20%', height: '10%' })
+  // A box reaching past the edge stays on the page.
+  assert.equal(highlightStyle([-20, 0, 10, 10], { width: 100, height: 100 }).left, '0%')
+})
+
+test('an open-book photo is wide and a single page is tall', () => {
+  assert.equal(pageShape({ width: 6000, height: 4000 }), 'wide')
+  assert.equal(pageShape({ width: 2000, height: 3300 }), 'tall')
+  assert.equal(pageShape({ width: 1000, height: 1000 }), 'tall')
+  assert.equal(pageShape(null), 'tall')
+})
+
+test('centring scrolls by the distance between the two centres', () => {
+  const container = { left: 100, top: 50, width: 400, height: 300 }
+  assert.deepEqual(centreOffset(container, { left: 500, top: 400, width: 200, height: 20 }), { left: 300, top: 210 })
+  assert.deepEqual(centreOffset(container, { left: 250, top: 190, width: 100, height: 20 }), { left: 0, top: 0 })
+})
+
+test('a target sticking out of the container is not fully inside', () => {
+  const container = { left: 0, top: 0, right: 400, bottom: 300 }
+  assert.equal(fullyInside(container, { left: 10, top: 10, right: 390, bottom: 40 }), true)
+  assert.equal(fullyInside(container, { left: 10, top: 290, right: 390, bottom: 320 }), false)
 })

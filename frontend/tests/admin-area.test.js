@@ -42,6 +42,7 @@ before(async () => {
   for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'getComputedStyle']) globalThis[name] = dom.window[name]
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   window.scrollTo = () => {}
+  window.matchMedia = query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })
   dom.window.HTMLElement.prototype.scrollIntoView = () => {}
   dom.window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   globalThis.fetch = async url => response(url.startsWith('/api/locations') ? [] : { items: [], total: 0, page: 1, page_size: 10 })
@@ -97,6 +98,39 @@ test('switching editor screens asks first when there is unsaved work', async () 
     await go('#view=edit')
     assert.equal(asked.length, 1)
     assert.equal(currentTab(), 'Edit files', 'Confirming leaves')
+  } finally { await cleanup() }
+})
+
+test('the editor header shows archive visibility status', async () => {
+  globalThis.fetch = async (url) => {
+    if (url === '/api/site') return response({ public_read: false, updated_by: null, updated_at: null })
+    return response(url.startsWith('/api/locations') ? [] : { items: [], total: 0, page: 1, page_size: 10 })
+  }
+  await mount(AdminApp, '#view=upload')
+  try {
+    await settle()
+    assert.ok(
+      [...host.querySelectorAll('button')].some(b => b.textContent.includes('Make public')),
+      'Shows Make public button when archive is private'
+    )
+  } finally { await cleanup() }
+})
+
+test('make public button shows confirmation and updates visibility', async () => {
+  let patchCalled = false
+  globalThis.fetch = async (url, opts = {}) => {
+    if (url === '/api/site' && opts.method === 'PATCH') { patchCalled = true; return response({ public_read: true, updated_by: 'editor@example.test', updated_at: null }) }
+    if (url === '/api/site') return response({ public_read: false, updated_by: null, updated_at: null })
+    return response(url.startsWith('/api/locations') ? [] : { items: [], total: 0, page: 1, page_size: 10 })
+  }
+  window.confirm = () => true
+  await mount(AdminApp, '#view=upload')
+  try {
+    await settle()
+    const makePublicBtn = [...host.querySelectorAll('button')].find(b => b.textContent.includes('Make public'))
+    await click(makePublicBtn)
+    assert.ok(patchCalled, 'PATCH /api/site was called')
+    assert.ok([...host.querySelectorAll('button')].some(b => b.textContent.includes('Make private')), 'Button updates to Make private')
   } finally { await cleanup() }
 })
 
@@ -180,8 +214,8 @@ test('reader displays corrected transcript and explains why the PDF is unavailab
   try {
     await mount(App, '#view=document&id=7')
     await settle()
-    assert.match(host.querySelector('[aria-labelledby="reader-transcript-heading"]').textContent, /Corrected voyage\nA second line/)
-    assert.match(host.textContent, /Corrected by an archive editor/)
+    assert.match(host.querySelector('[aria-labelledby="page-text-heading"]').textContent, /Corrected voyage\nA second line/)
+    assert.match(host.textContent, /Checked by an archive editor/)
     assert.match(host.textContent, /Searchable PDF unavailable after transcript corrections/)
     assert.equal(button('↓ Download searchable PDF').disabled, true)
     assert.equal(host.querySelector('textarea'), null)

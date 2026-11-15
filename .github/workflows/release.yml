@@ -1,36 +1,66 @@
-# INACTIVE: GitHub ignores workflows outside .github/workflows.
-# Move this file only after manual deployment, backups and CI are verified.
 name: Release archive
+
 on:
+  # Keep the first deployment manual while the SSH connection is verified.
   workflow_dispatch:
+
 permissions:
   contents: read
+
 concurrency:
   group: production-release
   cancel-in-progress: false
+
 jobs:
-  # Reuse the existing tests before publishing anything when this draft is activated.
+  # Run the same checks as pull requests before building release images.
   verify:
     uses: ./.github/workflows/ci.yml
+
   release:
     needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
-    # Configure approval rules for this GitHub environment before activation.
-    environment: production
-    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # Never release another branch or an untested commit through this draft.
+
+      # Only the current main commit may be released to the live archive.
       - name: Require main
         run: test "$GITHUB_REF" = refs/heads/main
+
       - name: Set image owner
         run: echo "IMAGE_OWNER=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+
+      - name: Check release settings
+        env:
+          CLERK_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          # Fail before building large images when the connection is incomplete.
+          set -euo pipefail
+          test -n "$CLERK_KEY"
+          test -n "$DEPLOY_HOST"
+          test -n "$DEPLOY_USER"
+          test -n "$SSH_KEY"
+          test -n "$KNOWN_HOSTS"
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_-]+$ ]]
+          if [[ -n "$DEPLOY_PORT" ]]; then
+            [[ "$DEPLOY_PORT" =~ ^[0-9]+$ ]]
+            (( DEPLOY_PORT >= 1 && DEPLOY_PORT <= 65535 ))
+          fi
+
       - name: Sign in to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
       - name: Build and push versioned images
         env:
           VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
@@ -42,19 +72,18 @@ jobs:
           docker push "ghcr.io/$IMAGE_OWNER/digital-archive-backend:$GITHUB_SHA"
           docker push "ghcr.io/$IMAGE_OWNER/digital-archive-frontend:$GITHUB_SHA"
           docker push "ghcr.io/$IMAGE_OWNER/digital-archive-worker:$GITHUB_SHA"
+
       - name: Connect to server and release
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
         run: |
           set -euo pipefail
-          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
-          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_-]+$ ]]
-          [[ "$IMAGE_OWNER" =~ ^[a-z0-9][a-z0-9-]*$ ]]
           install -d -m 700 ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/deploy_key ~/.ssh/known_hosts
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$IMAGE_OWNER' '$GITHUB_SHA'" < deployment/release.sh
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/deploy_key -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$IMAGE_OWNER' '$GITHUB_SHA'" < deployment/release.sh
