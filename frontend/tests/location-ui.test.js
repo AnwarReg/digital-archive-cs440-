@@ -109,6 +109,7 @@ test('delete requires confirmation, supports cancellation, and returns to the pl
   try {
     await click(button('Delete place'))
     assert.ok(host.querySelector('dialog[open]'))
+    assert.match(host.querySelector('dialog').textContent, /permanently deletes.*photographs.*linked documents will remain/i)
     assert.equal(deletes, 0)
     await click(button('Keep place'))
     assert.equal(host.querySelector('dialog'), null)
