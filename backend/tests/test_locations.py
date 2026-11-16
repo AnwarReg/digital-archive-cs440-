@@ -258,7 +258,7 @@ def test_delete_removes_location_links_photos_and_files(client, db_session, priv
     assert listed[0]["locations"] == ["Remain"]
     assert client.get("/api/documents", params={"location_id": location.id}).json()["total"] == 0
     assert client.get("/api/documents", params={"q": "Disappear"}).json()["total"] == 0
-    assert client.get(f"{url}/images/{photo.id}/file").status_code == 404
+    assert client.get(f"{url}/images/{photo_id}/file").status_code == 404
     db_session.expire_all()
     assert db_session.get(Location, location_id) is None
     assert db_session.get(DocumentLocation, (document_id, location_id)) is None
