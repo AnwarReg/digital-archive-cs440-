@@ -6,9 +6,16 @@
 .rotate{padding:10px 0;border-block:1px solid #cfc3a8}
 .rotate span{font-size:13px;font-weight:600}
 .rotate button{padding:7px 11px}
+.straighten{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.straighten>span:first-child{font-size:13px;font-weight:600}
+.straighten button{padding:7px 11px}
+.straighten span{font-size:12px;color:var(--muted)}
+.straighten .angleHandle{width:48px;height:48px;padding:0;border-radius:50%;font-size:28px;line-height:1;cursor:ew-resize;touch-action:none;user-select:none}
 .mode label,.edges label,.slider{display:flex;align-items:center;gap:7px;font-size:13px}
-.preview{position:relative;display:inline-block;justify-self:start;max-width:100%;line-height:0;background:#28251f;touch-action:none}
+.preview{position:relative;display:inline-block;justify-self:center;max-width:100%;line-height:0;background:#28251f;touch-action:none}
 .preview img{display:block;max-width:100%;max-height:460px;width:auto;height:auto}
+.previewTurning{padding:90px 20px;box-sizing:border-box;background:#ddd4c3}
+.previewTurning img{max-height:340px}
 .splitLine{position:absolute;top:0;bottom:0;width:3px;background:#f5c84a;box-shadow:0 0 0 1px #28251f}
 .cropOutline{position:absolute;box-sizing:border-box;border:3px solid #f5c84a;box-shadow:0 0 0 1px #28251f;cursor:move}
 .cropOutline i{position:absolute;width:16px;height:16px;border:2px solid #28251f;background:#f5c84a;border-radius:50%}

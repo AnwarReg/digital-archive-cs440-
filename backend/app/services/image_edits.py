@@ -45,8 +45,12 @@ def _source(image: DocumentImage, rotation: int | None = None) -> Image.Image:
         source = media.decode_photo(BytesIO(raw), content_type)
     turns = (image.rotation if rotation is None else rotation) % 360
     if turns:
-        rotated = source.transpose({90: Image.Transpose.ROTATE_270, 180: Image.Transpose.ROTATE_180,
-                                    270: Image.Transpose.ROTATE_90}[turns])
+        if turns in (90, 180, 270):
+            rotated = source.transpose({90: Image.Transpose.ROTATE_270, 180: Image.Transpose.ROTATE_180,
+                                        270: Image.Transpose.ROTATE_90}[turns])
+        else:
+            rotated = source.rotate(-turns, resample=Image.Resampling.BICUBIC,
+                                    expand=True, fillcolor=(255, 255, 255))
         source.close()
         return rotated
     return source
@@ -170,6 +174,8 @@ def rotate_image(db: Session, document_id: int, image_id: int, data: ImageRotati
     staged: tuple[str, ...] = ()
     try:
         document, image = _locked_page(db, document_id, image_id)
+        if data.degrees % 90 and (image.crop_box is not None or image.split_id):
+            raise HTTPException(409, "Undo the crop or split before straightening this page")
         with _source(image) as source:
             width, height = source.size
             box = _turn_box(image.crop_box, width, height, data.degrees)

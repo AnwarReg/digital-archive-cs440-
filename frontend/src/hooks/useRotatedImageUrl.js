@@ -11,17 +11,20 @@ export function useRotatedImageUrl(sourceUrl, rotation = 0) {
     let objectUrl
     image.onload = () => {
       const canvas = document.createElement('canvas')
-      const sideways = rotation % 180 !== 0
       // Preview pixels need only fit the editor; the server rotates the full upload.
       const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight))
-      canvas.width = Math.max(1, Math.round((sideways ? image.naturalHeight : image.naturalWidth) * scale))
-      canvas.height = Math.max(1, Math.round((sideways ? image.naturalWidth : image.naturalHeight) * scale))
+      const angle = rotation * Math.PI / 180
+      const width = image.naturalWidth * scale
+      const height = image.naturalHeight * scale
+      canvas.width = Math.max(1, Math.ceil(Math.abs(width * Math.cos(angle)) + Math.abs(height * Math.sin(angle))))
+      canvas.height = Math.max(1, Math.ceil(Math.abs(width * Math.sin(angle)) + Math.abs(height * Math.cos(angle))))
       const context = canvas.getContext('2d')
       if (!context) return
+      context.fillStyle = '#fff'
+      context.fillRect(0, 0, canvas.width, canvas.height)
       context.translate(canvas.width / 2, canvas.height / 2)
-      context.rotate(rotation * Math.PI / 180)
-      context.drawImage(image, -image.naturalWidth * scale / 2, -image.naturalHeight * scale / 2,
-        image.naturalWidth * scale, image.naturalHeight * scale)
+      context.rotate(angle)
+      context.drawImage(image, -width / 2, -height / 2, width, height)
       canvas.toBlob(blob => {
         if (!active || !blob) return
         objectUrl = URL.createObjectURL(blob)

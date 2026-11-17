@@ -17,17 +17,21 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initialC
   const [suggestion, setSuggestion] = useState(null)
   const [dirty, setDirty] = useState(false)
   const [localRotation, setLocalRotation] = useState(initialRotation)
+  const [fineAngle, setFineAngle] = useState(0)
   const [rotating, setRotating] = useState(false)
   const preview = useRef(null)
   const drag = useRef(null)
+  const angleDrag = useRef(null)
   const rotatedUrl = useRotatedImageUrl(sourceUrl, localRotation)
   const rotation = sourceUrl ? localRotation : image.rotation || 0
-  const locked = busy || rotating || (sourceUrl && !rotatedUrl)
+  const locked = busy || rotating
+  const previewBusy = (!!sourceUrl || !!fineAngle) && !rotatedUrl
+  const canStraighten = !!sourceUrl || (!image.crop_box && !image.split_id)
   const validCrop = box.right > box.left + 1 && box.bottom > box.top + 1 &&
     (box.left > 0 || box.top > 0 || box.right < 100 || box.bottom < 100)
 
   function startDrag(event) {
-    if (locked || mode !== 'crop') return
+    if (locked || previewBusy || fineAngle || mode !== 'crop') return
     const handle = event.target.dataset.handle
     if (!handle && !event.target.dataset.crop) return
     const imageElement = preview.current?.querySelector('img')
@@ -48,9 +52,15 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initialC
     setDirty(true)
   }
 
+  function dragAngle(event) {
+    if (!angleDrag.current) return
+    const { x, angle } = angleDrag.current
+    setFineAngle(clamp(Math.round(angle + (event.clientX - x) / 4), -45, 45))
+  }
+
   async function submit(event) {
     event.preventDefault()
-    if (locked) return
+    if (locked || previewBusy || fineAngle) return
     let saved = false
     if (mode === 'split') saved = await onApply('split', image, fraction / 100)
     else if (validCrop) saved = await onApply('crop', image, Object.fromEntries(Object.entries(box).map(([edge, value]) => [edge, value / 100])))
@@ -58,7 +68,7 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initialC
   }
 
   async function turn(degrees) {
-    if (locked) return
+    if (locked || previewBusy) return
     if ((dirty || (sourceUrl && (image.preparation?.crop || image.preparation?.split))) &&
         !window.confirm('Rotating will discard the current crop or split adjustment. Continue?')) return
     setRotating(true)
@@ -68,6 +78,7 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initialC
       if (saved) {
         // A new orientation changes where an old crop box or divider would land.
         if (sourceUrl) setLocalRotation(next)
+        setFineAngle(0)
         setBox(full)
         setFraction(50)
         setSuggestion(null)
@@ -85,34 +96,55 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initialC
     </div>
     <div className={styles.rotate} aria-label="Rotate page">
       <span>Orientation: {rotation}° clockwise</span>
-      <button type="button" onClick={() => turn(-90)} disabled={locked}>↶ Rotate left</button>
-      <button type="button" onClick={() => turn(90)} disabled={locked}>↷ Rotate right</button>
-      <button type="button" onClick={() => turn(180)} disabled={locked}>Rotate 180°</button>
+      <button type="button" onClick={() => turn(-90)} disabled={locked || !!fineAngle}>↶ Rotate left</button>
+      <button type="button" onClick={() => turn(90)} disabled={locked || !!fineAngle}>↷ Rotate right</button>
+      <button type="button" onClick={() => turn(180)} disabled={locked || !!fineAngle}>Rotate 180°</button>
+    </div>
+    <div className={styles.straighten}>
+      <span>Straighten: {fineAngle > 0 ? '+' : ''}{fineAngle}°</span>
+      <button type="button" className={styles.angleHandle} aria-label="Drag to straighten image" title="Drag left or right to straighten"
+        disabled={locked || !canStraighten}
+        style={{ transform: `rotate(${fineAngle}deg)` }}
+        onPointerDown={event => { angleDrag.current = { x: event.clientX, angle: fineAngle }; event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault() }}
+        onPointerMove={dragAngle}
+        onPointerUp={() => { angleDrag.current = null }} onPointerCancel={() => { angleDrag.current = null }}
+        onKeyDown={event => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault()
+            setFineAngle(value => clamp(value + (event.key === 'ArrowRight' ? 1 : -1), -45, 45))
+          }
+        }}>⟳</button>
+      <span>Drag the icon left or right; the picture follows.</span>
+      <button type="button" disabled={locked || !fineAngle || previewBusy} onClick={() => turn(fineAngle)}>Save angle</button>
+      {fineAngle !== 0 && <button type="button" disabled={locked} onClick={() => setFineAngle(0)}>Reset</button>}
+      {!canStraighten && <span>Undo the crop or split to straighten this page.</span>}
     </div>
     <div className={styles.mode}>
-      <label><input type="radio" name="image-edit-mode" checked={mode === 'split'} onChange={() => { setMode('split'); setDirty(true) }} disabled={locked || !!image.split_id} />Split into two pages</label>
-      <label><input type="radio" name="image-edit-mode" checked={mode === 'crop'} onChange={() => { setMode('crop'); setDirty(true) }} disabled={locked} />Crop this page</label>
+      <label><input type="radio" name="image-edit-mode" checked={mode === 'split'} onChange={() => { setMode('split'); setDirty(true) }} disabled={locked || !!fineAngle || !!image.split_id} />Split into two pages</label>
+      <label><input type="radio" name="image-edit-mode" checked={mode === 'crop'} onChange={() => { setMode('crop'); setDirty(true) }} disabled={locked || !!fineAngle} />Crop this page</label>
     </div>
-    <div className={styles.preview} ref={preview} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}>
-      {sourceUrl ? rotatedUrl && <img src={rotatedUrl} alt={`Preview of ${label}`} onLoad={event => setSuggestion(suggestCropFromImage(event.currentTarget))} />
-        : <ProtectedImage src={pageImageUrl(documentId, image.id, 'full', image.image_version)} alt={`Preview of ${label}`} onLoad={event => setSuggestion(suggestCropFromImage(event.currentTarget))} />}
-      {mode === 'split' ? <span className={styles.splitLine} style={{ left: `${splitLeft}%`, top: sourceUrl ? `${box.top}%` : 0, bottom: sourceUrl ? `${100 - box.bottom}%` : 0 }} aria-hidden="true" />
+    <div className={`${styles.preview} ${fineAngle ? styles.previewTurning : ''}`} ref={preview} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}>
+      {sourceUrl ? rotatedUrl && <img src={rotatedUrl} alt={`Preview of ${label}`} style={fineAngle ? { transform: `rotate(${fineAngle}deg) scale(.84)` } : undefined} onLoad={event => setSuggestion(suggestCropFromImage(event.currentTarget))} />
+        : <ProtectedImage src={pageImageUrl(documentId, image.id, 'full', image.image_version)} alt={`Preview of ${label}`}
+          style={fineAngle ? { transform: `rotate(${fineAngle}deg) scale(.84)` } : undefined}
+          onLoad={event => setSuggestion(suggestCropFromImage(event.currentTarget))} />}
+      {!!fineAngle ? null : mode === 'split' ? <span className={styles.splitLine} style={{ left: `${splitLeft}%`, top: sourceUrl ? `${box.top}%` : 0, bottom: sourceUrl ? `${100 - box.bottom}%` : 0 }} aria-hidden="true" />
         : <span className={styles.cropOutline} data-crop="true" style={{ left: `${box.left}%`, top: `${box.top}%`, width: `${box.right - box.left}%`, height: `${box.bottom - box.top}%` }}>
           {['top-left', 'top-right', 'bottom-left', 'bottom-right'].map(handle => <i key={handle} className={styles[handle.replace('-', '')]} data-handle={handle} />)}
         </span>}
     </div>
     {mode === 'split' ? <label className={styles.slider}>Split position: {fraction}%
-      <input type="range" min="1" max="99" value={fraction} onChange={event => { setFraction(Number(event.target.value)); setDirty(true) }} disabled={locked || !!image.split_id} />
+      <input type="range" min="1" max="99" value={fraction} onChange={event => { setFraction(Number(event.target.value)); setDirty(true) }} disabled={locked || previewBusy || !!fineAngle || !!image.split_id} />
     </label> : <>
-      {suggestion && <button type="button" disabled={locked} onClick={() => { setBox(percentages(Object.fromEntries(['left', 'top', 'right', 'bottom'].map((edge, index) => [edge, suggestion[index]])))); setDirty(true) }}>Use suggested paper crop</button>}
+      {suggestion && <button type="button" disabled={locked || !!fineAngle} onClick={() => { setBox(percentages(Object.fromEntries(['left', 'top', 'right', 'bottom'].map((edge, index) => [edge, suggestion[index]])))); setDirty(true) }}>Use suggested paper crop</button>}
       <p>Drag the gold rectangle to move it; drag a corner to resize it.</p>
       <div className={styles.edges}>{Object.keys(full).map(edge => <label key={edge}>{edge}
-        <input type="number" min="0" max="100" value={Math.round(box[edge])} onChange={event => { setBox(current => ({ ...current, [edge]: clamp(Number(event.target.value), 0, 100) })); setDirty(true) }} disabled={locked} />%
+        <input type="number" min="0" max="100" value={Math.round(box[edge])} onChange={event => { setBox(current => ({ ...current, [edge]: clamp(Number(event.target.value), 0, 100) })); setDirty(true) }} disabled={locked || !!fineAngle} />%
       </label>)}</div>
     </>}
     <p>The uploaded original stays saved. The displayed page, OCR, and PDF use the edited image.</p>
     {savedMessage && !dirty && <p role="status">{savedMessage}</p>}
-    <div className={styles.actions}><button type="submit" disabled={locked || (mode === 'split' ? !!image.split_id : !validCrop)}>{sourceUrl ? 'Save adjustment' : mode === 'split' ? 'Create two pages' : 'Save crop'}</button></div>
+    <div className={styles.actions}><button type="submit" disabled={locked || previewBusy || !!fineAngle || (mode === 'split' ? !!image.split_id : !validCrop)}>{sourceUrl ? 'Save adjustment' : mode === 'split' ? 'Create two pages' : 'Save crop'}</button></div>
     {(onPrevious || onNext) && <div className={styles.actions} aria-label="Switch image">
       <button type="button" onClick={onPrevious} disabled={locked || !onPrevious}>← Previous image</button>
       <button type="button" onClick={onNext} disabled={locked || !onNext}>Next image →</button>

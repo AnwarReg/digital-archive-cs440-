@@ -30,3 +30,9 @@ test('a left turn sends the supported negative angle to the server', async () =>
   await applyPagePreparation(7, 12, { rotation: 270 }, { rotateImage: async (...args) => calls.push(args) })
   assert.deepEqual(calls, [[7, 12, -90]])
 })
+
+test('a fine left turn is sent as a negative angle', async () => {
+  const calls = []
+  await applyPagePreparation(7, 12, { rotation: 353 }, { rotateImage: async (...args) => calls.push(args) })
+  assert.deepEqual(calls, [[7, 12, -7]])
+})

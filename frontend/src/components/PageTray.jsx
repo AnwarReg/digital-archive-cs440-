@@ -39,7 +39,7 @@ function Tile({ item, index, total, queue, dragging, onDragStart, onDragEnd, onD
       </span>}
     </div>
     <span className={styles.fileName} title={name}>{name}</span>
-    {(item.preparation?.crop || item.preparation?.split || item.preparation?.rotation) && <span className={styles.preparationState}>Prepared: {[item.preparation.rotation && `rotate ${item.preparation.rotation}°`, item.preparation.crop && 'crop', item.preparation.split && 'split'].filter(Boolean).join(' + ')}</span>}
+    {!!(item.preparation?.crop || item.preparation?.split || item.preparation?.rotation) && <span className={styles.preparationState}>Prepared: {[item.preparation.rotation && `rotate ${item.preparation.rotation}°`, item.preparation.crop && 'crop', item.preparation.split && 'split'].filter(Boolean).join(' + ')}</span>}
     {captions && <label className={styles.photoCaption}>Caption (optional)
       <input type="text" value={item.caption || ''} disabled={!editable} aria-label={`Caption for ${name}`}
         onChange={event => queue.caption(item.key, event.target.value)} />
@@ -47,11 +47,11 @@ function Tile({ item, index, total, queue, dragging, onDragStart, onDragEnd, onD
     {item.status !== 'ready' && <progress max="100" value={percent} aria-label={`Upload progress for ${name}`} />}
     {item.error && <span className={styles.tileError}>{item.error}</span>}
     {editable && <div className={styles.tileControls}>
-      {item.url && <button type="button" onClick={onPrepare}>Crop / split / rotate</button>}
-      {(item.preparation?.crop || item.preparation?.split || item.preparation?.rotation) && <button type="button" onClick={() => queue.clearPreparation(item.key)}>Clear adjustments</button>}
+      {item.url && <button type="button" className={styles.tilePrepare} onClick={onPrepare}>Crop / split / rotate</button>}
+      {!!(item.preparation?.crop || item.preparation?.split || item.preparation?.rotation) && <button type="button" className={styles.tileClear} onClick={() => queue.clearPreparation(item.key)}>Clear adjustments</button>}
       <button type="button" aria-label={`Move ${name} earlier`} disabled={index === 0} onClick={() => queue.move(item.key, index - 1)}>←</button>
       <button type="button" aria-label={`Move ${name} later`} disabled={index === total - 1} onClick={() => queue.move(item.key, index + 1)}>→</button>
-      <button type="button" aria-label={`Remove ${name}`} onClick={() => queue.remove(item.key)}>×</button>
+      <button type="button" className={styles.tileRemove} aria-label={`Remove ${name}`} onClick={() => queue.remove(item.key)}>×</button>
     </div>}
   </li>
 }

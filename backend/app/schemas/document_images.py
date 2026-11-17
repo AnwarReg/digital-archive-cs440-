@@ -23,14 +23,14 @@ class ImageSplit(BaseModel):
 
 
 class ImageRotation(BaseModel):
-    # One quarter-turn in either direction, or an upside-down correction.
+    # Signed clockwise turn; small angles straighten a tilted scan.
     degrees: int = Field()
 
     @field_validator("degrees")
     @classmethod
     def supported_turn(cls, value: int) -> int:
-        if value not in (-90, 90, 180):
-            raise ValueError("rotation must be -90, 90, or 180 degrees")
+        if value == 0 or not -180 <= value <= 180:
+            raise ValueError("rotation must be between -180 and 180 degrees, excluding zero")
         return value
 
 

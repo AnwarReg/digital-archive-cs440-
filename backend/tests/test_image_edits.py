@@ -162,8 +162,34 @@ def test_rotation_rejects_unsupported_angles(client, db_session):
     db_session.add(document)
     db_session.commit()
     page = _upload(client, document.id)
-    response = client.post(f"/api/documents/{document.id}/images/{page['id']}/rotate", json={"degrees": 45})
+    response = client.post(f"/api/documents/{document.id}/images/{page['id']}/rotate", json={"degrees": 181})
     assert response.status_code == 422
+
+
+def test_fine_rotation_is_saved_before_crop_and_split(client, db_session, private_media_root):
+    document = Document(reference="ROTATE-FINE")
+    db_session.add(document)
+    db_session.commit()
+    page = _upload(client, document.id)
+    route = f"/api/documents/{document.id}/images/{page['id']}"
+    original_key = db_session.get(DocumentImage, page["id"]).original_key
+
+    turned = client.post(f"{route}/rotate", json={"degrees": 7})
+    assert turned.status_code == 200, turned.text
+    assert turned.json()["rotation"] == 7
+    with Image.open(private_media_root / db_session.get(DocumentImage, page["id"]).image_key) as image:
+        assert image.width > 100 and image.height > 60
+    assert (private_media_root / original_key).exists()
+
+    cropped = client.post(f"{route}/crop", json={"left": 0.1, "top": 0.1, "right": 0.9, "bottom": 0.9})
+    assert cropped.status_code == 200, cropped.text
+    assert client.post(f"{route}/rotate", json={"degrees": 5}).status_code == 409
+    halves = client.post(f"{route}/split", json={"fraction": 0.5})
+    assert halves.status_code == 200, halves.text
+    assert [half["rotation"] for half in halves.json()] == [7, 7]
+    restored = client.post(f"/api/documents/{document.id}/images/{halves.json()[0]['id']}/undo-split")
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["rotation"] == 7
 
 
 def test_rotate_after_crop_keeps_undo_crop_in_the_new_orientation(client, db_session, private_media_root):
