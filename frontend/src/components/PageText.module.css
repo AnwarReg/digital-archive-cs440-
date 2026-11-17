@@ -8,13 +8,10 @@
 .head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:12px 16px 12px 26px;border-bottom:1px solid var(--beige);background:rgba(231,221,196,.22)}
 .head h2{margin:0;font-size:22px;line-height:1.2}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;margin:0;font-size:11px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted)}
-.source{display:inline-flex;align-items:center;gap:8px;cursor:help}
+.source{display:inline-flex;align-items:center;gap:8px}
 .dotSep{margin:0 8px;color:var(--stone)}
-.srOnly{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .toolGroup{display:flex;gap:4px;margin-left:auto}
-.autoDot,.checkedDot{flex:none;width:8px;height:8px;border-radius:50%}
-.autoDot{background:var(--gold-soft);box-shadow:0 0 0 3px rgba(214,187,130,.28)}
-.checkedDot{background:#5d7a4a;box-shadow:0 0 0 3px rgba(93,122,74,.2)}
+.checkedDot{flex:none;width:8px;height:8px;border-radius:50%;background:#5d7a4a;box-shadow:0 0 0 3px rgba(93,122,74,.2)}
 
 /* Quiet controls: text size and copy, kept out of the way of the reading. */
 .toolGroup button{min-width:38px;padding:6px 10px;border:1px solid transparent;background:transparent;color:var(--ink);font-family:var(--serif);font-size:17px;letter-spacing:0;line-height:1}

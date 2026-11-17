@@ -51,12 +51,12 @@ export default function PageText({ page, label, ocrStatus, hoverLine, pinnedLine
     <header className={styles.head}>
       <h2 id="page-text-heading">Transcription</h2>
       <p className={styles.meta}>
-        {text && <span className={styles.source} title={page.ocr_corrected ? 'Checked by an archive editor' : 'Read automatically, so it may contain mistakes. Check it against the scan.'}>
-          <span className={page.ocr_corrected ? styles.checkedDot : styles.autoDot} aria-hidden="true" />
-          {page.ocr_corrected ? 'Checked by an archive editor' : <>Read automatically<span className={styles.srOnly}>, so it may contain mistakes. Check it against the scan.</span></>}
+        {/* Only an editor-checked page is marked; text read automatically needs no label here. */}
+        {text && page.ocr_corrected && <span className={styles.source}>
+          <span className={styles.checkedDot} aria-hidden="true" />Checked by an archive editor
         </span>}
         {[label, text && (positioned ? `${lines.length} ${lines.length === 1 ? 'line' : 'lines'}` : null)].filter(Boolean)
-          .map((part, index) => <span key={part}>{(text || index > 0) && <span className={styles.dotSep} aria-hidden="true">·</span>}{part}</span>)}
+          .map((part, index) => <span key={part}>{((text && page.ocr_corrected) || index > 0) && <span className={styles.dotSep} aria-hidden="true">·</span>}{part}</span>)}
       </p>
       {text && <div className={styles.toolGroup} role="toolbar" aria-label="Transcription tools">
         <button type="button" aria-label="Smaller text" title="Smaller text" disabled={size === TEXT_SIZES[0]} onClick={() => step(-1)}>A<span aria-hidden="true">−</span></button>
