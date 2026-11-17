@@ -1,6 +1,7 @@
 """Database operations for document creation, detail, browsing, and search."""
 
 from pathlib import Path, PurePosixPath
+from hashlib import sha256
 
 from pydantic import ValidationError
 
@@ -218,12 +219,12 @@ def list_documents(db: Session, params: DocumentSearchParams):
                 DocumentImage.document_id == document.id
             )
         ) or 0
-        thumbnail_id = db.scalar(
-            select(DocumentImage.id)
+        thumbnail_page = db.execute(
+            select(DocumentImage.id, DocumentImage.image_key)
             .where(DocumentImage.document_id == document.id)
             .order_by(DocumentImage.position.asc(), DocumentImage.id.asc())
             .limit(1)
-        )
+        ).first()
         ocr_status = db.scalar(
             select(OcrJob.status)
             .where(OcrJob.document_id == document.id)
@@ -338,8 +339,8 @@ def list_documents(db: Session, params: DocumentSearchParams):
             "summary": document.summary,
             "page_count": image_count,
             "thumbnail_url": (
-                f"/api/documents/{document.id}/images/{thumbnail_id}/file?variant=thumbnail"
-                if thumbnail_id is not None else None
+                f"/api/documents/{document.id}/images/{thumbnail_page.id}/file?variant=thumbnail&v={sha256(thumbnail_page.image_key.encode()).hexdigest()[:12]}"
+                if thumbnail_page is not None else None
             ),
             "ocr_status": ocr_status,
             "snippet": snippet,

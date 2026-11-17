@@ -9,6 +9,7 @@ import { linkPlaces, sortPlaces } from '../services/places'
 import PageTray from './PageTray'
 import PageImageEditor from './PageImageEditor'
 import ProtectedImage from './ProtectedImage'
+import { pageImageUrl } from '../services/documentPages'
 import OcrReview from './OcrReview'
 import styles from './UploadPages.module.css'
 
@@ -80,12 +81,13 @@ function StoredPagePreparation({ documentId, disabled = false }) {
   async function apply(kind, page, value) {
     setBusy(true); setError('')
     try {
-      const result = kind === 'crop'
-        ? await documentsApi.cropImage(documentId, page.id, value)
-        : await documentsApi.splitImage(documentId, page.id, value)
+      const result = kind === 'crop' ? await documentsApi.cropImage(documentId, page.id, value)
+        : kind === 'rotate' ? await documentsApi.rotateImage(documentId, page.id, value)
+          : await documentsApi.splitImage(documentId, page.id, value)
       const nextId = kind === 'split' ? result[0].id : page.id
       setEditing(nextId)
-      setSavedEdit({ id: nextId, message: kind === 'split' ? 'Split saved. Review the two pages, then continue.' : 'Crop saved. Continue here or switch to another page.' })
+      setSavedEdit({ id: nextId, message: kind === 'split' ? 'Split saved. Review the two pages, then continue.'
+        : kind === 'rotate' ? 'Rotation saved. Continue here or switch to another page.' : 'Crop saved. Continue here or switch to another page.' })
       setRefresh(current => current + 1)
       return true
     } catch (failure) { setError(failure.message); return false } finally { setBusy(false) }
@@ -112,11 +114,11 @@ function StoredPagePreparation({ documentId, disabled = false }) {
     <p>These are the images readers and the searchable PDF will use. Adjust any page, including NEF images decoded by the server, before starting text recognition.</p>
     {recognitionAction}
     {pagesRequest.loading ? <p>Loading pages…</p> : pagesRequest.error ? <p role="alert">{pagesRequest.error.message}</p> : pages.map((page, index) => <div key={page.id} className={styles.preparedPage}>
-      <figure><ProtectedImage src={`/api/documents/${documentId}/images/${page.id}/file?variant=full`} alt={`Final page ${page.filename}`} /><figcaption>{page.position}. {page.filename}</figcaption></figure>
-      <button type="button" disabled={busy || processing} onClick={() => setEditing(current => current === page.id ? null : page.id)}>Crop / split</button>
+      <figure><ProtectedImage src={pageImageUrl(documentId, page.id, 'full', page.image_version)} alt={`Final page ${page.filename}`} /><figcaption>{page.position}. {page.filename}</figcaption></figure>
+      <button type="button" disabled={busy || processing} onClick={() => setEditing(current => current === page.id ? null : page.id)}>Crop / split / rotate</button>
       {page.crop_box && JSON.stringify(page.crop_box) !== JSON.stringify(page.crop_base_box) && <button type="button" disabled={busy || processing} onClick={() => undo('crop', page)}>Undo crop</button>}
       {page.split_id && pages.filter(other => other.split_id === page.split_id).length === 2 && <button type="button" disabled={busy || processing} onClick={() => undo('split', page)}>Undo split</button>}
-      {editing === page.id && <PageImageEditor key={`${page.id}:${page.image_key}`} documentId={documentId} image={page} onApply={apply} onClose={() => setEditing(null)}
+      {editing === page.id && <PageImageEditor key={`${page.id}:${page.image_version}`} documentId={documentId} image={page} onApply={apply} onClose={() => setEditing(null)}
         savedMessage={savedEdit?.id === page.id ? savedEdit.message : null}
         onPrevious={index > 0 ? () => setEditing(pages[index - 1].id) : null}
         onNext={index < pages.length - 1 ? () => setEditing(pages[index + 1].id) : null} busy={busy || ocrDirty} />}

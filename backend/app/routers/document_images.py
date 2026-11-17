@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.auth import ArchiveUser, require_editor
-from app.schemas.document_images import DocumentImageOrder, DocumentImageRead, DocumentImageUpdate, ImageCrop, ImageSplit, OcrRegion, TranscriptUpdate
+from app.schemas.document_images import DocumentImageOrder, DocumentImageRead, DocumentImageUpdate, ImageCrop, ImageRotation, ImageSplit, OcrRegion, TranscriptUpdate
 from app.services import document_images, image_edits
 
 router = APIRouter(prefix="/documents", tags=["document-images"])
@@ -61,6 +61,12 @@ def crop_image(document_id: int, image_id: int, body: ImageCrop, db: DbSession,
 def undo_crop(document_id: int, image_id: int, db: DbSession,
               user: Annotated[ArchiveUser, Depends(require_editor)]):
     return image_edits.undo_crop(db, document_id, image_id)
+
+
+@router.post("/{document_id}/images/{image_id}/rotate", response_model=DocumentImageRead)
+def rotate_image(document_id: int, image_id: int, body: ImageRotation, db: DbSession,
+                 user: Annotated[ArchiveUser, Depends(require_editor)]):
+    return image_edits.rotate_image(db, document_id, image_id, body)
 
 
 @router.post("/{document_id}/images/{image_id}/split", response_model=list[DocumentImageRead])

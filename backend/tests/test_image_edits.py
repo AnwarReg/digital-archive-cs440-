@@ -101,6 +101,92 @@ def test_crop_and_undo_keep_uploaded_original(client, db_session, private_media_
     assert private_media_root.joinpath(source_key).is_file()
 
 
+def test_rotation_changes_saved_pixels_and_preserves_crop_split_undo(client, db_session, private_media_root):
+    document = Document(reference="ROTATE-1")
+    db_session.add(document)
+    db_session.commit()
+    page = _upload(client, document.id)
+    row = db_session.get(DocumentImage, page["id"])
+    source_key = row.original_key
+    row.ocr_text = "Text for the previous orientation"
+    row.ocr_corrected = True
+    old_pdf = private_media_root / "ocr" / str(document.id) / "searchable-old.pdf"
+    old_pdf.parent.mkdir(parents=True)
+    old_pdf.write_bytes(b"%PDF-1.4 old")
+    document.ocr_pdf_key = f"ocr/{document.id}/{old_pdf.name}"
+    db_session.commit()
+    route = f"/api/documents/{document.id}/images/{page['id']}"
+
+    turned_response = client.post(f"{route}/rotate", json={"degrees": 90})
+    assert turned_response.status_code == 200, turned_response.text
+    turned = turned_response.json()
+    assert turned["rotation"] == 90
+    assert turned["image_version"] != page["image_version"]
+    assert "image_key" not in turned
+    assert turned["thumbnail_url"].endswith(f"&v={turned['image_version']}")
+    listing = client.get("/api/documents").json()["items"]
+    assert next(item for item in listing if item["id"] == document.id)["thumbnail_url"] == turned["thumbnail_url"]
+    assert not old_pdf.exists()
+    assert client.get(f"/api/documents/{document.id}").json()["has_searchable_pdf"] is False
+    assert turned["ocr_text"] is None
+    assert turned["ocr_corrected"] is False
+    with Image.open(private_media_root / db_session.get(DocumentImage, page["id"]).image_key) as image:
+        assert image.size == (60, 100)
+        assert image.getpixel((30, 20))[0] > image.getpixel((30, 20))[2]
+        assert image.getpixel((30, 80))[2] > image.getpixel((30, 80))[0]
+
+    cropped = client.post(f"{route}/crop", json={"left": 0, "top": 0, "right": 1, "bottom": 0.5})
+    assert cropped.status_code == 200, cropped.text
+    assert cropped.json()["crop_box"] == [0, 0, 60, 50]
+    assert client.post(f"{route}/undo-crop").json()["rotation"] == 90
+    halves_response = client.post(f"{route}/split", json={"fraction": 0.5})
+    assert halves_response.status_code == 200, halves_response.text
+    halves = halves_response.json()
+    assert [half["rotation"] for half in halves] == [90, 90]
+    for half in halves:
+        with Image.open(private_media_root / db_session.get(DocumentImage, half["id"]).image_key) as image:
+            assert image.size == (30, 100)
+
+    left_id = halves[0]["id"]
+    assert client.post(f"/api/documents/{document.id}/images/{left_id}/rotate", json={"degrees": -90}).json()["rotation"] == 0
+    restored = client.post(f"/api/documents/{document.id}/images/{left_id}/undo-split")
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["rotation"] == 90
+    with Image.open(private_media_root / db_session.get(DocumentImage, restored.json()["id"]).image_key) as image:
+        assert image.size == (60, 100)
+    assert private_media_root.joinpath(source_key).is_file()
+
+
+def test_rotation_rejects_unsupported_angles(client, db_session):
+    document = Document(reference="ROTATE-INVALID")
+    db_session.add(document)
+    db_session.commit()
+    page = _upload(client, document.id)
+    response = client.post(f"/api/documents/{document.id}/images/{page['id']}/rotate", json={"degrees": 45})
+    assert response.status_code == 422
+
+
+def test_rotate_after_crop_keeps_undo_crop_in_the_new_orientation(client, db_session, private_media_root):
+    document = Document(reference="ROTATE-CROP")
+    db_session.add(document)
+    db_session.commit()
+    page = _upload(client, document.id)
+    route = f"/api/documents/{document.id}/images/{page['id']}"
+    assert client.post(f"{route}/crop", json={"left": 0, "top": 0, "right": 0.5, "bottom": 1}).status_code == 200
+
+    rotated = client.post(f"{route}/rotate", json={"degrees": 90})
+    assert rotated.status_code == 200, rotated.text
+    assert rotated.json()["crop_box"] == [0, 0, 60, 50]
+    with Image.open(private_media_root / db_session.get(DocumentImage, page["id"]).image_key) as image:
+        assert image.size == (60, 50)
+
+    restored = client.post(f"{route}/undo-crop")
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["rotation"] == 90
+    with Image.open(private_media_root / db_session.get(DocumentImage, page["id"]).image_key) as image:
+        assert image.size == (60, 100)
+
+
 def test_deleting_one_split_half_keeps_shared_source(client, db_session, private_media_root):
     document = Document(reference="SPLIT-DELETE")
     db_session.add(document)

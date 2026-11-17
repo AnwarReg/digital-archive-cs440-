@@ -2,7 +2,10 @@
 .header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .header strong{font-size:14px;overflow-wrap:anywhere}
 .header button{padding:7px 11px}
-.mode,.actions,.edges{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.mode,.rotate,.actions,.edges{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.rotate{padding:10px 0;border-block:1px solid #cfc3a8}
+.rotate span{font-size:13px;font-weight:600}
+.rotate button{padding:7px 11px}
 .mode label,.edges label,.slider{display:flex;align-items:center;gap:7px;font-size:13px}
 .preview{position:relative;display:inline-block;justify-self:start;max-width:100%;line-height:0;background:#28251f;touch-action:none}
 .preview img{display:block;max-width:100%;max-height:460px;width:auto;height:auto}

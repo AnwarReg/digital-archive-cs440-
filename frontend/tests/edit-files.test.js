@@ -163,12 +163,12 @@ test('editor splits a page and offers undo on the new halves', async () => {
     throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
   })
   try {
-    await click(button('Crop / split'))
+    await click(button('Crop / split / rotate'))
     assert.match(host.textContent, /Split position: 50%/)
     await click(button('× Close editor'))
     assert.equal(host.querySelector('form[aria-label="Edit image spread"]'), null)
     assert.equal(requests.filter(([, method]) => method === 'POST').length, 0, 'closing a draft sends no edit')
-    await click(button('Crop / split'))
+    await click(button('Crop / split / rotate'))
     await click(button('Create two pages'))
     assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/split'))[2]), { fraction: 0.5 })
     assert.equal([...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Undo split').length, 2)
@@ -176,6 +176,34 @@ test('editor splits a page and offers undo on the new halves', async () => {
     assert.ok(host.querySelector('form[aria-label="Edit image spread-left"]'), 'saving keeps the image editor open')
     await click(button('Next image →'))
     assert.ok(host.querySelector('form[aria-label="Edit image spread-right"]'), 'the next page opens without closing the editor first')
+    assert.ok(button('Start text recognition'))
+  } finally { await cleanup() }
+})
+
+test('editor rotates a saved page and keeps the crop and split controls available', async () => {
+  let page = { id: 12, filename: 'upside-down', position: 1, page_label: null,
+    image_key: 'before.jpg', thumbnail_url: '/page-1.jpg', rotation: 0,
+    crop_box: null, crop_base_box: null, split_id: null }
+  const requests = []
+  await mount(async (url, options = {}) => {
+    requests.push([url, options.method || 'GET', options.body])
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [] })
+    if (url === '/api/documents/7/images') return response([page])
+    if (url === '/api/ocr-jobs/7') return response({ status: 'done', pages_done: 1, pages_total: 1 })
+    if (url === '/api/locations') return response([])
+    if (url === '/api/documents/7/images/12/rotate' && options.method === 'POST') {
+      page = { ...page, rotation: 180, image_key: 'turned.jpg', ocr_text: null }
+      return response(page)
+    }
+    if (url.endsWith('/file?variant=full')) return response({}, 404)
+    throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
+  })
+  try {
+    await click(button('Crop / split / rotate'))
+    await click(button('Rotate 180°'))
+    assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/rotate'))[2]), { degrees: 180 })
+    assert.match(host.textContent, /Orientation: 180° clockwise/)
+    assert.ok(button('Create two pages'))
     assert.ok(button('Start text recognition'))
   } finally { await cleanup() }
 })

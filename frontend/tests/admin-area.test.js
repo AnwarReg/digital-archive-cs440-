@@ -155,7 +155,7 @@ test('OCR status polling resumes after a temporary status request failure', asyn
   const original = globalThis.fetch
   const originalSetInterval = window.setInterval
   const originalClearInterval = window.clearInterval
-  const record = { id: 12, reference: 'DOC-12', authors: [], subjects: [], locations: [], summary: 'OCR summary' }
+  const record = { id: 12, reference: 'DOC-12', authors: [], subjects: [], locations: [], summary: 'OCR summary', has_searchable_pdf: true }
   const intervals = []
   let jobRequests = 0
   window.setInterval = (callback, delay) => {
@@ -219,5 +219,24 @@ test('reader displays corrected transcript and explains why the PDF is unavailab
     assert.match(host.textContent, /Searchable PDF unavailable after transcript corrections/)
     assert.equal(button('↓ Download searchable PDF').disabled, true)
     assert.equal(host.querySelector('textarea'), null)
+  } finally { await cleanup(); globalThis.fetch = oldFetch; globalThis.ResizeObserver = oldResizeObserver }
+})
+
+test('reader does not offer an invalidated PDF after an image edit', async () => {
+  const oldFetch = globalThis.fetch
+  const oldResizeObserver = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} }
+  dom.window.HTMLElement.prototype.scrollTo = () => {}
+  globalThis.fetch = async url => {
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [], has_searchable_pdf: false })
+    if (url === '/api/documents/7/images') return response([{ id: 12, filename: 'turned', position: 1, page_label: null, ocr_corrected: false }])
+    if (url === '/api/ocr-jobs/7') return response({ status: 'done' })
+    return { ok: false, status: 404 }
+  }
+  try {
+    await mount(App, '#view=document&id=7')
+    await settle()
+    assert.equal(button('↓ Download searchable PDF').disabled, true)
+    assert.match(host.textContent, /Text recognition needed after image edits/)
   } finally { await cleanup(); globalThis.fetch = oldFetch; globalThis.ResizeObserver = oldResizeObserver }
 })

@@ -103,7 +103,7 @@ test('saving an adjustment keeps the upload editor open and can switch images', 
       new File(['left'], 'first.jpg'), new File(['right'], 'second.jpg'),
     ] })
     await act(async () => imageInput.dispatchEvent(new Event('change', { bubbles: true })))
-    const cropButtons = [...host.querySelectorAll('button')].filter(button => button.textContent === 'Crop / split')
+    const cropButtons = [...host.querySelectorAll('button')].filter(button => button.textContent === 'Crop / split / rotate')
     await act(async () => cropButtons[0].click())
     const split = host.querySelector('input[type="radio"][value="split"]') || host.querySelector('input[type="radio"]')
     await act(async () => split.click())
@@ -167,7 +167,7 @@ test('a successful page keeps its crop and split through another page upload ret
   globalThis.fetch = async (url, options = {}) => {
     if (url === '/api/documents/9/images') return response([...stored])
     if (url === '/api/ocr-jobs/9') return response({}, 404)
-    if (url.endsWith('/crop') || url.endsWith('/split')) {
+    if (url.endsWith('/rotate') || url.endsWith('/crop') || url.endsWith('/split')) {
       adjustments.push([url, JSON.parse(options.body)])
       return response({})
     }
@@ -200,6 +200,7 @@ test('a successful page keeps its crop and split through another page upload ret
   try {
     await act(async () => queue.add([new File(['a'], 'first.jpg'), new File(['b'], 'second.jpg')]))
     const crop = { left: 0.1, top: 0.1, right: 0.9, bottom: 0.9 }
+    await act(async () => queue.prepareRotation('first', 180))
     await act(async () => queue.prepare('first', 'crop', crop))
     await act(async () => queue.prepare('first', 'split', 0.5))
 
@@ -211,6 +212,7 @@ test('a successful page keeps its crop and split through another page upload ret
     assert.deepEqual(queue.items.map(item => item.status), ['uploaded', 'uploaded'])
     assert.equal(queue.completion.state, 'saved')
     assert.deepEqual(adjustments, [
+      ['/api/documents/9/images/21/rotate', { degrees: 180 }],
       ['/api/documents/9/images/21/crop', crop],
       ['/api/documents/9/images/21/split', { fraction: 0.5 }],
     ])

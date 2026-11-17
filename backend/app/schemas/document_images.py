@@ -1,4 +1,5 @@
 from datetime import datetime
+from hashlib import sha256
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
@@ -19,6 +20,18 @@ class ImageCrop(BaseModel):
 class ImageSplit(BaseModel):
     # The editor defaults to the center but may move the dividing line.
     fraction: float = Field(gt=0, lt=1)
+
+
+class ImageRotation(BaseModel):
+    # One quarter-turn in either direction, or an upside-down correction.
+    degrees: int = Field()
+
+    @field_validator("degrees")
+    @classmethod
+    def supported_turn(cls, value: int) -> int:
+        if value not in (-90, 90, 180):
+            raise ValueError("rotation must be -90, 90, or 180 degrees")
+        return value
 
 
 class OcrRegion(BaseModel):
@@ -77,13 +90,21 @@ class DocumentImageRead(BaseModel):
     ocr_text: str | None
     crop_box: list[int] | None
     crop_base_box: list[int] | None
+    rotation: int
     split_id: str | None
     split_side: str | None
     ocr_region: dict | None
     ocr_corrected: bool
+    image_key: str = Field(exclude=True)
     # Saved OCR lines with word positions; only their outline is sent (text_lines).
     ocr_lines: list[dict] | None = Field(default=None, exclude=True)
     created_at: datetime
+
+    @computed_field
+    @property
+    def image_version(self) -> str:
+        # A new derivative path changes both display URLs without exposing storage paths.
+        return sha256(self.image_key.encode()).hexdigest()[:12]
 
     @computed_field
     @property
@@ -101,4 +122,4 @@ class DocumentImageRead(BaseModel):
     @computed_field
     @property
     def thumbnail_url(self) -> str:
-        return f"/api/documents/{self.document_id}/images/{self.id}/file?variant=thumbnail"
+        return f"/api/documents/{self.document_id}/images/{self.id}/file?variant=thumbnail&v={self.image_version}"
