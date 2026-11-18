@@ -142,6 +142,72 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
   } finally { await cleanup() }
 })
 
+test('large page lists mount nearby rows and still allow a distant page to be selected and reordered', async () => {
+  const observers = []
+  dom.window.IntersectionObserver = class {
+    constructor(callback) { this.callback = callback; this.elements = new Set(); observers.push(this) }
+    observe(element) { this.elements.add(element) }
+    unobserve(element) { this.elements.delete(element) }
+    disconnect() { this.elements.clear() }
+    show(element) { this.callback([{ target: element, isIntersecting: true }]) }
+    hide(element) { this.callback([{ target: element, isIntersecting: false }]) }
+  }
+  let pages = Array.from({ length: 80 }, (_, index) => ({
+    id: index + 1, position: index + 1, page_label: null,
+    thumbnail_url: `/api/documents/7/images/${index + 1}/file?variant=thumbnail&v=original`,
+  }))
+  const imageRequests = []
+  let savedOrder
+  await mount(async (url, options = {}) => {
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [] })
+    if (url === '/api/documents/7/images') return response(pages)
+    if (url === '/api/ocr-jobs/7') return response({ status: 'done', pages_done: 80, pages_total: 80 })
+    if (url === '/api/locations') return response([])
+    if (url.startsWith('/api/documents?') || url === '/api/documents') return response({ items: [], total: 0, page: 1, page_size: 20 })
+    if (url === '/api/documents/7/images/order' && options.method === 'PUT') {
+      savedOrder = JSON.parse(options.body).image_ids
+      pages = savedOrder.map((imageId, index) => ({ ...pages.find(page => page.id === imageId), position: index + 1 }))
+      return response(pages)
+    }
+    if (url.includes('/file?')) { imageRequests.push(url); return response({}, 404) }
+    throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
+  })
+  try {
+    const rows = [...host.querySelectorAll('ol li')]
+    assert.equal(rows.length, 80, 'all page positions remain in the scrollable list')
+    assert.ok(rows[0].querySelector('[aria-label="Move 1 later"]'), 'the selected row is ready to edit')
+    assert.equal(rows.filter(row => row.querySelector('[aria-label^="Move "]')).length, 1, 'off-screen controls stay unmounted')
+    assert.ok(imageRequests.length < 10, 'off-screen thumbnails do not start image requests')
+
+    const farRow = host.querySelector('#edit-page-7-70')
+    await act(async () => observers.find(observer => observer.elements.has(farRow)).show(farRow))
+    await settle()
+    assert.ok(farRow.querySelector('[aria-label="Move 70 earlier"]'))
+    assert.ok(imageRequests.some(url => url.includes('/images/70/file?variant=thumbnail')), 'the newly visible thumbnail is requested')
+    await click(farRow.querySelector('[aria-label="Move 70 earlier"]'))
+    await click(button('Save page order'))
+    assert.equal(savedOrder.length, 80, 'reordering submits the complete page list')
+    assert.deepEqual(savedOrder.slice(68, 71), [70, 69, 71])
+
+    const refreshedFarRow = host.querySelector('#edit-page-7-70')
+    await act(async () => observers.find(observer => observer.elements.has(refreshedFarRow)).hide(refreshedFarRow))
+    assert.equal(refreshedFarRow.querySelector('button'), null, 'distant row controls unmount again')
+
+    const galleryJump = host.querySelector('select')
+    await act(async () => { galleryJump.value = '50'; galleryJump.dispatchEvent(new dom.window.Event('change', { bubbles: true })) })
+    assert.equal(galleryJump.value, '50')
+    assert.ok(host.querySelector('#edit-page-7-50 [aria-label^="Move "]'), 'gallery selection keeps the active row mounted')
+
+    const jump = host.querySelector('ol').previousElementSibling.querySelector('select')
+    await act(async () => { jump.value = '70'; jump.dispatchEvent(new dom.window.Event('change', { bubbles: true })) })
+    assert.equal(jump.value, '70')
+    assert.ok(host.querySelector('#edit-page-7-70 [aria-label^="Move "]'))
+  } finally {
+    await cleanup()
+    delete dom.window.IntersectionObserver
+  }
+})
+
 test('editor splits a page and offers undo on the new halves', async () => {
   let pages = [{ id: 12, filename: 'spread', position: 1, page_label: null, thumbnail_url: '/page-1.jpg', crop_box: null, crop_base_box: null, split_id: null }]
   const requests = []
