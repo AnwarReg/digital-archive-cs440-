@@ -154,13 +154,13 @@ test('the public place page shows the record without any editing controls', asyn
   } finally { await cleanup() }
 })
 
-test('only the editor area can add places', async () => {
+test('the edit places list has no create control and the public list stays read-only', async () => {
   for (const editable of [false, true]) {
     await mount(async () => response([]), { editable, Component: LocationsList })
     try {
-      assert.equal(Boolean(button('＋ Add place')), editable)
-      assert.equal(Boolean(button('Add a place')), editable)
+      assert.equal(Boolean(button('Add a place')), false)
       if (!editable) assert.match(host.textContent, /No places yet/)
+      else assert.match(host.querySelector('h1').textContent, /Edit places/)
     } finally { await cleanup() }
   }
 })

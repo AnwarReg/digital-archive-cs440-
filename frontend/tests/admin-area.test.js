@@ -65,33 +65,35 @@ test('the public site links to the protected editor page without opening editor 
   }
 })
 
-test('the editor area holds adding documents, editing files and editing places', async () => {
+test('the editor area separates add and edit sections for files and places', async () => {
   await mount(AdminApp, '#view=locations')
   try {
-    assert.deepEqual(navLabels(), ['Add documents', 'Edit files', 'Places'])
-    assert.equal(host.querySelector('nav a[aria-current=page]').textContent, 'Places')
-    assert.ok([...host.querySelectorAll('button')].some(node => node.textContent.trim() === '＋ Add place'))
+    assert.deepEqual(navLabels(), ['Add files', 'Edit files', 'Add places', 'Edit places'])
+    assert.equal(host.querySelector('nav a[aria-current=page]').textContent, 'Edit places')
+    assert.ok(host.querySelector('h1').textContent.includes('Edit places'))
     assert.ok(host.querySelector('header a[href="/"]'), 'Link back to the public archive')
-    assert.equal(document.title, 'Places · Editor area | A Digital Archive')
+    assert.equal(document.title, 'Edit places · Editor area | A Digital Archive')
+    await go('#view=add-location')
+    assert.ok(host.querySelector('h1').textContent.includes('Add places'))
+    assert.ok(host.querySelector('form[aria-label="Add a place"]'))
   } finally { await cleanup() }
 })
 
 test('switching editor screens asks first when there is unsaved work', async () => {
-  await mount(AdminApp, '#view=locations')
+  await mount(AdminApp, '#view=add-location')
   try {
     let asked = answerLeave(true)
-    await go('#view=upload')
+    await go('#view=edit')
     assert.equal(asked.length, 0, 'Nothing unsaved, no question')
-    assert.equal(currentTab(), 'Add documents')
+    assert.equal(currentTab(), 'Edit files')
 
-    await go('#view=locations')
-    await click(button('＋ Add place'))
+    await go('#view=add-location')
     await type('name', 'Unsaved place')
     asked = answerLeave(false)
     await go('#view=edit')
     assert.equal(asked.length, 1, 'Asked before leaving')
-    assert.equal(currentTab(), 'Places', 'Cancel keeps the screen')
-    assert.equal(window.location.hash, '#view=locations', 'Cancel restores the address')
+    assert.equal(currentTab(), 'Add places', 'Cancel keeps the screen')
+    assert.equal(window.location.hash, '#view=add-location', 'Cancel restores the address')
     assert.equal(host.querySelector('[name="name"]').value, 'Unsaved place', 'Cancel keeps the work')
 
     asked = answerLeave(true)
@@ -101,7 +103,7 @@ test('switching editor screens asks first when there is unsaved work', async () 
   } finally { await cleanup() }
 })
 
-test('the editor header shows archive visibility status', async () => {
+test('the editor header links to the public archive without a visibility toggle', async () => {
   globalThis.fetch = async (url) => {
     if (url === '/api/site') return response({ public_read: false, updated_by: null, updated_at: null })
     return response(url.startsWith('/api/locations') ? [] : { items: [], total: 0, page: 1, page_size: 10 })
@@ -109,28 +111,23 @@ test('the editor header shows archive visibility status', async () => {
   await mount(AdminApp, '#view=upload')
   try {
     await settle()
-    assert.ok(
-      [...host.querySelectorAll('button')].some(b => b.textContent.includes('Make public')),
-      'Shows Make public button when archive is private'
-    )
+    assert.ok(host.querySelector('header a[href="/"]'), 'Link back to the public archive')
+    assert.equal([...host.querySelectorAll('button')].some(b => /Make public|Make private/.test(b.textContent)), false)
   } finally { await cleanup() }
 })
 
-test('make public button shows confirmation and updates visibility', async () => {
+test('the editor header does not update archive visibility', async () => {
   let patchCalled = false
   globalThis.fetch = async (url, opts = {}) => {
     if (url === '/api/site' && opts.method === 'PATCH') { patchCalled = true; return response({ public_read: true, updated_by: 'editor@example.test', updated_at: null }) }
     if (url === '/api/site') return response({ public_read: false, updated_by: null, updated_at: null })
     return response(url.startsWith('/api/locations') ? [] : { items: [], total: 0, page: 1, page_size: 10 })
   }
-  window.confirm = () => true
   await mount(AdminApp, '#view=upload')
   try {
     await settle()
-    const makePublicBtn = [...host.querySelectorAll('button')].find(b => b.textContent.includes('Make public'))
-    await click(makePublicBtn)
-    assert.ok(patchCalled, 'PATCH /api/site was called')
-    assert.ok([...host.querySelectorAll('button')].some(b => b.textContent.includes('Make private')), 'Button updates to Make private')
+    assert.equal([...host.querySelectorAll('button')].some(b => b.textContent.includes('Make public')), false)
+    assert.equal(patchCalled, false, 'No visibility update was sent')
   } finally { await cleanup() }
 })
 
@@ -147,7 +144,7 @@ test('moving on after a delete does not ask, even with the form still open', asy
     await settle()
     assert.equal(asked.length, 0)
     assert.equal(window.location.hash, '#view=locations')
-    assert.equal(currentTab(), 'Places')
+    assert.equal(currentTab(), 'Edit places')
   } finally { await cleanup() }
 })
 

@@ -1,4 +1,4 @@
-import { matchesPlaceSearch } from './placeSearch'
+import { matchesPlaceSearch } from './placeSearch.js'
 
 export const hasCoordinates = place => Number.isFinite(place.latitude) && Number.isFinite(place.longitude)
   && Math.abs(place.latitude) <= 90 && Math.abs(place.longitude) <= 180
