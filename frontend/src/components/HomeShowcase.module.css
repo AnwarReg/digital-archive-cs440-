@@ -127,6 +127,7 @@
 .featuredGrid li{min-width:0}
 .featuredCard{display:block;overflow:hidden;border-radius:14px;background:#526b70;color:#fff;text-decoration:none;transition:transform .2s ease,box-shadow .2s ease}
 .featuredPhoto{position:relative;aspect-ratio:4 / 3;overflow:hidden;background:var(--beige)}
+.chapterImage{position:absolute;inset:0}
 .featuredPhoto .image{object-fit:cover;padding:0}
 .featuredPhoto .imagePlaceholder{font-size:20px}
 .featuredCardFooter{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:28px;font-size:15px;font-weight:600}
