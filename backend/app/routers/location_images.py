@@ -62,6 +62,9 @@ def delete_image(location_id: PositiveId, image_id: PositiveId, db: DbSession,
 def get_image_file(location_id: PositiveId, image_id: PositiveId, db: DbSession,
                    variant: Literal["full", "thumbnail"] = "full"):
     path = location_images.get_image_file(db, location_id, image_id, variant)
+    # Keep protected photos in the requesting browser; session changes must vary cache entries.
     return FileResponse(path, media_type="image/jpeg", headers={
-        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=600",
+        "Vary": "Authorization",
+        "X-Content-Type-Options": "nosniff",
     })

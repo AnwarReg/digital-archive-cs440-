@@ -406,6 +406,8 @@ def test_shared_derivative_delivery(client, document, fake_image):
         response = client.get(f"/api/documents/{document.id}/images/{image_id}/file?variant={variant}")
         assert response.status_code == 200
         assert response.headers["content-type"] == "image/jpeg"
+        assert response.headers["cache-control"] == "private, max-age=600"
+        assert response.headers["vary"] == "Authorization"
         with Image.open(io.BytesIO(response.content)) as decoded:
             assert decoded.size == (100, 100)
 

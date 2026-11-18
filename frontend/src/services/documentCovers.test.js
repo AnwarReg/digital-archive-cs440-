@@ -30,8 +30,8 @@ test('missing scans and missing or unrelated place photos produce no invented pr
 
 
 test('large homepage viewer explicitly requests full web images', () => {
-  const covers = documentCoverCandidates({ reference: 'T 70/30', thumbnail_url: '/scan?variant=thumbnail', locations: ['Coast'] }, [
-    { name: 'Coast', thumbnail: '/place?variant=thumbnail' },
+  const covers = documentCoverCandidates({ reference: 'T 70/30', thumbnail_url: '/scan?variant=thumbnail&v=scan-2', locations: ['Coast'] }, [
+    { name: 'Coast', thumbnail: '/place?variant=thumbnail&v=place-2' },
   ], { fullSize: true })
-  assert.deepEqual(covers.map(cover => cover.src), ['/scan?variant=full', '/place?variant=full'])
+  assert.deepEqual(covers.map(cover => cover.src), ['/scan?variant=full&v=scan-2', '/place?variant=full&v=place-2'])
 })

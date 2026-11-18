@@ -42,7 +42,12 @@ def get_image_file(
     variant: Literal["full", "thumbnail"] = "full",
 ):
     path, media_type = document_images.get_image_file(db, document_id, image_id, variant)
-    return FileResponse(path, media_type=media_type)
+    # A changed derivative gets a new versioned URL; the browser may reuse this copy briefly.
+    return FileResponse(path, media_type=media_type, headers={
+        "Cache-Control": "private, max-age=600",
+        "Vary": "Authorization",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.patch("/{document_id}/images/{image_id}", response_model=DocumentImageRead)
