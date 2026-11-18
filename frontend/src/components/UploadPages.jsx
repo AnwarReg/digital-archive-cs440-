@@ -10,6 +10,7 @@ import PageTray from './PageTray'
 import PageImageEditor from './PageImageEditor'
 import ProtectedImage from './ProtectedImage'
 import OcrReview from './OcrReview'
+import EditorPageHeading from './EditorPageHeading'
 import styles from './UploadPages.module.css'
 
 const uploadHash = id => `#${new URLSearchParams({ view: 'upload', ...(id ? { id } : {}) })}`
@@ -136,23 +137,6 @@ function StoredPagePreparation({ documentId, disabled = false }) {
   </section>
 }
 
-function ExistingDocumentPicker() {
-  const request = useArchive('list', { page: 1, page_size: 100, sort: 'reference' })
-  const documents = request.data?.items
-  return <section className={styles.picker} aria-labelledby="existing-heading">
-    <h2 id="existing-heading">Add images to an existing document</h2>
-    {!documents ? <Notice request={request} /> : documents.length === 0
-      ? <p className={styles.muted}>No documents yet. Create the first one above.</p>
-      : <label className={styles.field}><span>Document</span>
-        <select defaultValue="" onChange={event => { window.location.hash = uploadHash(event.target.value) }}>
-          <option value="" disabled>Select a document…</option>
-          {documents.map(document => <option key={document.id} value={document.id}>{document.reference}</option>)}
-        </select>
-        {request.data.total > documents.length && <small>Showing the first {documents.length} of {request.data.total} documents by reference.</small>}
-      </label>}
-  </section>
-}
-
 // One step: describe the document, arrange its images, create it, upload them in that order.
 function NewDocument({ onReset }) {
   const queue = useUploadQueue()
@@ -212,9 +196,8 @@ function NewDocument({ onReset }) {
   }
 
   return <div className={styles.page}>
-    <p className={styles.eyebrow}>ADD TO THE ARCHIVE</p>
-    <h1>New document</h1>
-    <p className={styles.lead}>Describe the document and add its scanned images in reading order.</p>
+    <EditorPageHeading eyebrow="ADD TO THE ARCHIVE" title="New document"
+      description="Describe the document and add its scanned images in reading order." />
     <div className={styles.workspace}>
       <section aria-label="Document details">
         {created ? <div className={styles.success} role="status">
@@ -252,7 +235,6 @@ function NewDocument({ onReset }) {
       <PageTray queue={queue} />
       {created && queue.completion.state === 'saved' && <StoredPagePreparation documentId={created.id} />}
     </div>
-    <ExistingDocumentPicker />
   </div>
 }
 
@@ -270,11 +252,9 @@ function ExistingDocument({ id }) {
 
   return <div className={styles.page}>
     <a href={uploadHash()}>← Back to add documents</a>
-    <p className={styles.eyebrow}>ADD IMAGES</p>
-    <h1>{record.reference}</h1>
-    <p className={styles.lead}>{pagesRequest.data
+    <EditorPageHeading eyebrow="ADD IMAGES" title={record.reference} description={pagesRequest.data
       ? `This document has ${plural(pagesRequest.data.length, 'image')} stored. New images are added after them, in the order shown.`
-      : pagesRequest.error ? 'Stored images could not be counted.' : 'Counting stored images…'}</p>
+      : pagesRequest.error ? 'Stored images could not be counted.' : 'Counting stored images…'} />
     <div className={styles.workspace}>
       <section aria-label="Upload">
         <dl className={styles.facts}>

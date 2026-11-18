@@ -14,7 +14,7 @@ function Preview({ photo, alt }) {
 }
 
 // Reuse the reader's native modal and protected image transport in both editors.
-export default function EditorGallery({ photos, name, selectedId, onSelect, onDelete, disabled = false, deleting = false, selectionDisabled = false }) {
+export default function EditorGallery({ photos, name, selectedId, onSelect }) {
   const [expanded, setExpanded] = useState(false)
   const index = Math.max(0, photos.findIndex(photo => photo.id === selectedId))
   const photo = photos[index]
@@ -24,14 +24,8 @@ export default function EditorGallery({ photos, name, selectedId, onSelect, onDe
     <div className={styles.toolbar}>
       <p>{photo.caption || `Photo ${index + 1}`} <span>· {index + 1} of {photos.length}</span></p>
       <button type="button" onClick={() => setExpanded(true)}>Enlarge preview</button>
-      {onDelete && <button type="button" disabled={disabled} onClick={() => onDelete(photo)}>{deleting ? 'Deleting…' : 'Delete selected photo'}</button>}
     </div>
-    <ul className={styles.thumbnails} aria-label={`Choose a photo of ${name}`}>{photos.map((image, i) => <li key={image.id}>
-      <button type="button" aria-pressed={i === index} aria-label={`Preview ${image.caption || `photo ${i + 1}`}`} disabled={deleting || selectionDisabled} onClick={() => onSelect(image.id)}>
-        <ProtectedImage src={image.thumbnail_url} alt="" loading="lazy" /><span>{image.caption || `Photo ${i + 1}`}</span>
-      </button>
-    </li>)}</ul>
-    {expanded && <PhotoLightbox photo={photo} index={index} total={photos.length} name={name}
+    {expanded && <PhotoLightbox photo={photo} index={index} total={photos.length} name={name} allowZoom
       onPrevious={() => { if (index > 0) onSelect(photos[index - 1].id) }}
       onNext={() => { if (index < photos.length - 1) onSelect(photos[index + 1].id) }} onClose={() => setExpanded(false)} />}
   </div>

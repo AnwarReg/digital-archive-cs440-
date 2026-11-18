@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useArchive } from '../hooks/useArchive'
+import { useUploadQueue } from '../hooks/useUploadQueue'
 import { navigateWithoutWarning, useLeaveWarning } from '../hooks/useLeaveWarning'
 import { documentsApi } from '../services/documentsApi'
 import { parseLines } from '../services/documentForm'
@@ -10,6 +11,8 @@ import PageImageEditor from './PageImageEditor'
 import EditorGallery from './EditorGallery'
 import TranscriptEditor from './TranscriptEditor'
 import DocumentPlaces from './DocumentPlaces'
+import PageTray from './PageTray'
+import EditorPageHeading from './EditorPageHeading'
 import styles from './EditFiles.module.css'
 
 const emptyForm = { reference: '', authors: '', subjects: '', year_from: '', year_to: '' }
@@ -19,11 +22,12 @@ export default function EditFiles({ route }) {
   const [search, setSearch] = useState(route.q || '')
   const [pageNumber, setPageNumber] = useState(1)
   const [refresh, setRefresh] = useState(0)
-  const listing = useArchive('list', { q: search, page: pageNumber, page_size: 20 }, refresh)
+  const listing = useArchive('list', { q: search, page: pageNumber, page_size: 10 }, refresh)
   const id = /^[1-9]\d*$/.test(route.id ?? '') ? route.id : null
   const recordRequest = useArchive('get', id, refresh)
   const pagesRequest = useArchive('images', id, refresh)
   const jobRequest = useArchive('ocrJob', id, refresh)
+  const pageUpload = useUploadQueue({ onSettled: () => { pagesRequest.retry(); jobRequest.retry() } })
   const record = recordRequest.data
   const [formDraft, setFormDraft] = useState(null)
   const form = formDraft && formDraft.documentId === record?.id
@@ -44,11 +48,15 @@ export default function EditFiles({ route }) {
   const labelSavePromises = useRef(new Map())
   const savedPageLabels = useRef(new Map())
   const [pageOrder, setPageOrder] = useState(null)
+  const [draggingPageId, setDraggingPageId] = useState(null)
+  const [dropTargetPageId, setDropTargetPageId] = useState(null)
+  const draggingPageRef = useRef(null)
   const [selectedId, setSelectedId] = useState(null)
   const [transcriptDirty, setTranscriptDirty] = useState(false)
   const [transcriptSaving, setTranscriptSaving] = useState(false)
   const [pageOverrides, setPageOverrides] = useState({})
   const [deletingId, setDeletingId] = useState(null)
+  const [addingPages, setAddingPages] = useState(false)
   const mutationPending = useRef(false)
   useLeaveWarning(transcriptDirty || busy)
   const pages = pagesRequest.data ? orderPages(pagesRequest.data.filter(image => pageOverrides[image.id] !== null).map(image => ({ ...image, ...pageOverrides[image.id] }))) : []
@@ -91,6 +99,9 @@ export default function EditFiles({ route }) {
     // The OCR worker updates page text separately from the job status response.
     if (jobRequest.data?.status === 'done') pagesRequest.retry()
   }, [jobRequest.data?.status, pagesRequest.retry])
+  useEffect(() => {
+    if (pageUpload.completion.state === 'saved') setAddingPages(false)
+  }, [pageUpload.completion.state])
 
   async function save(event) {
     event.preventDefault()
@@ -106,7 +117,7 @@ export default function EditFiles({ route }) {
     setFormDraft({ documentId: record.id, values: { ...form, ...patch } })
   }
   async function removePage(image) {
-    if (busy || mutationPending.current || transcriptDirty || labelSavePending || ocrActive) return
+    if (busy || pageUpload.busy || mutationPending.current || transcriptDirty || labelSavePending || ocrActive) return
     if (!window.confirm(`Delete page ${displayPageLabel(image)} from “${record.reference}”? This cannot be undone. This can queue OCR/PDF processing, rebuild the searchable PDF, and rerun OCR if saved text cannot be reused.`)) return
     mutationPending.current = true; setDeletingId(image.id); setBusy(true); setPageNotice(null)
     try {
@@ -124,7 +135,7 @@ export default function EditFiles({ route }) {
     finally { mutationPending.current = false; setDeletingId(null); setBusy(false) }
   }
   async function applyImageEdit(kind, image, value) {
-    if (busy || transcriptDirty || labelSavePending || ocrProcessing) return
+    if (busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrProcessing) return
     setBusy(true); setPageNotice(null)
     try {
       const result = kind === 'split'
@@ -142,7 +153,7 @@ export default function EditFiles({ route }) {
     } catch (error) { setPageNotice({ kind: 'error', text: error.message }); return false } finally { setBusy(false) }
   }
   async function undoImageEdit(kind, image) {
-    if (busy || transcriptDirty || labelSavePending || ocrProcessing) return
+    if (busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrProcessing) return
     const warning = kind === 'split'
       ? 'Restore the original page? The two split pages, their labels, order, and OCR will be replaced.'
       : 'Restore this page before its crop? Its current OCR will be replaced.'
@@ -205,8 +216,18 @@ export default function EditFiles({ route }) {
     ;[current[index], current[target]] = [current[target], current[index]]
     setPageOrder({ key: orderKey, ids: current })
   }
+  function movePageTo(imageId, targetId, after) {
+    if (ocrActive || imageId === targetId) return
+    const current = orderedPages.map(image => image.id)
+    const from = current.indexOf(imageId)
+    if (from < 0 || !current.includes(targetId)) return
+    const [moving] = current.splice(from, 1)
+    const targetIndex = current.indexOf(targetId)
+    current.splice(targetIndex + (after ? 1 : 0), 0, moving)
+    setPageOrder({ key: orderKey, ids: current })
+  }
   async function savePageOrder() {
-    if (!orderChanged || busy || transcriptDirty || labelSavePending || ocrActive) return
+    if (!orderChanged || busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrActive) return
     if (!window.confirm('Save this new page order? This can queue OCR/PDF processing, rebuild the searchable PDF, and rerun OCR if saved text cannot be reused.')) return
     setBusy(true); setPageNotice(null)
     try {
@@ -216,7 +237,7 @@ export default function EditFiles({ route }) {
     } catch (error) { setPageNotice({ kind: 'error', text: error.message }) } finally { setBusy(false) }
   }
   async function startOcr() {
-    if (busy || transcriptDirty) return
+    if (busy || pageUpload.busy || transcriptDirty) return
     setBusy(true); setPageNotice(null)
     try {
       await documentsApi.completeUpload(id)
@@ -246,8 +267,8 @@ export default function EditFiles({ route }) {
   }
 
   return <div className={styles.page}>
-    <p className={styles.eyebrow}>ARCHIVE MANAGEMENT</p><h1>Edit files</h1>
-    <p className={styles.lead}>Choose a document to update metadata, crop or split scanned pages, and correct transcripts.</p>
+    <EditorPageHeading eyebrow="ARCHIVE MANAGEMENT" title="Edit files"
+      description="Choose a document to update metadata, crop or split scanned pages, and correct transcripts." />
     {!id ? <section className={styles.catalog} aria-label="Choose a document">
       <div className={styles.sectionHeading}><div><p className={styles.sectionKicker}>COLLECTION</p><h2>Choose a document</h2></div><span className={styles.count}>{listing.data?.total ?? '—'} files</span></div>
       <form className={styles.search} onSubmit={event => { event.preventDefault(); setSearch(query.trim()); setPageNumber(1) }}>
@@ -255,7 +276,22 @@ export default function EditFiles({ route }) {
       </form>
       {listNotice && <p className={listNotice.kind === 'error' ? styles.error : styles.success} role={listNotice.kind === 'error' ? 'alert' : 'status'}>{listNotice.text}</p>}
       {!listing.data ? <p role={listing.error ? 'alert' : 'status'}>{listing.error?.message || 'Loading documents…'} {listing.error && <button onClick={listing.retry}>Try again</button>}</p> : listing.data.items.length === 0 ? <p>No documents found.</p> : <>
-        <ul className={styles.list}>{listing.data.items.map(item => <li key={item.id}><span className={styles.fileMark} aria-hidden="true">D</span><div className={styles.fileSummary}><strong>{item.reference}</strong><span>{item.authors.join(', ') || 'No author recorded'} <i aria-hidden="true">·</i> {item.subjects.length ? item.subjects.join(', ') : 'No subjects recorded'}</span></div><a href={`#view=edit&id=${item.id}`}>Edit file <span aria-hidden="true">→</span></a><button type="button" className={styles.danger} aria-label={`Delete document ${item.reference}`} disabled={listBusyId !== null} onClick={() => removeListedDocument(item)}>{listBusyId === item.id ? 'Deleting…' : 'Delete'}</button></li>)}</ul>
+        <ul className={styles.list}>{listing.data.items.map(item => {
+          const editHref = `#view=edit&id=${item.id}`
+          return <li key={item.id}>
+            <span className={styles.fileMark} aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                <path className={styles.filePaper} d="M6 3.75h8l4 4v12.5H6z" />
+                <path className={styles.fileLines} d="M14 3.75v4h4M9 12h6M9 15.5h6" />
+              </svg>
+            </span>
+            <a className={styles.fileSummary} href={editHref} aria-label={`Edit file ${item.reference}`}>
+              <strong>{item.reference}</strong>
+              <span>{item.authors.join(', ') || 'No author recorded'} <i aria-hidden="true">·</i> {item.subjects.length ? item.subjects.join(', ') : 'No subjects recorded'}</span>
+            </a>
+            <button type="button" className={styles.danger} aria-label={`Delete document ${item.reference}`} disabled={listBusyId !== null} onClick={() => removeListedDocument(item)}>{listBusyId === item.id ? 'Deleting…' : 'Delete'}</button>
+          </li>
+        })}</ul>
         <nav className={styles.pagination}><button disabled={pageNumber <= 1} onClick={() => setPageNumber(pageNumber - 1)}>← Previous</button><span>Page {listing.data.page} of {Math.max(1, Math.ceil(listing.data.total / listing.data.page_size))}</span><button disabled={pageNumber * listing.data.page_size >= listing.data.total} onClick={() => setPageNumber(pageNumber + 1)}>Next →</button></nav>
       </>}
     </section> : <>
@@ -268,38 +304,71 @@ export default function EditFiles({ route }) {
           <label>Authors <small>One per line, as written in the record (for example “Hutchinson, Thomas”).</small><textarea rows="3" value={form.authors} onChange={event => updateForm({ authors: event.target.value })} /></label>
           <label>Subjects <small>One per line.</small><textarea rows="3" value={form.subjects} onChange={event => updateForm({ subjects: event.target.value })} /></label>
           <fieldset><legend>Year range</legend><label>From<input type="number" min="1" max="9999" value={form.year_from} onChange={event => updateForm({ year_from: event.target.value })} /></label><label>To<input type="number" min="1" max="9999" value={form.year_to} onChange={event => updateForm({ year_to: event.target.value })} /></label></fieldset>
+          <section className={styles.formPlaces} aria-labelledby="document-places-heading">
+            <div className={styles.formPlacesHeading}><div><p className={styles.sectionKicker}>DOCUMENT PLACES</p><h3 id="document-places-heading">Places</h3></div><p>Add a place to this file or remove an existing link. Changes save immediately.</p></div>
+            <DocumentPlaces documentId={id} initial={record.locations ?? []} key={id} hideLabel editorMode />
+          </section>
           {notice && <p className={notice.kind === 'error' ? styles.error : styles.success} role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.text}</p>}
           <button className={styles.save} disabled={busy || transcriptDirty}>Save metadata</button>
         </form>
-        <section className={styles.pages} aria-label="Document locations"><div className={styles.sectionHeading}><div><p className={styles.sectionKicker}>DOCUMENT LOCATIONS</p><h2>Places</h2></div></div><DocumentPlaces documentId={id} initial={record.locations ?? []} key={id} hideLabel /></section>
         <section className={styles.pages}>
-          <div className={styles.sectionHeading}><div><p className={styles.sectionKicker}>IMAGE MANAGEMENT</p><h2>Scanned pages</h2></div><span className={styles.count}>{pagesRequest.data?.length ?? '—'} pages</span></div>
+          <div className={styles.sectionHeading}><div><p className={styles.sectionKicker}>IMAGE MANAGEMENT</p><h2>Scanned pages</h2></div><div className={styles.pageHeadingActions}><span className={styles.count}>{pagesRequest.data?.length ?? '—'} pages</span><button type="button" disabled={busy || transcriptDirty || transcriptSaving || labelSavePending || ocrActive} onClick={() => setAddingPages(value => !value)}>{addingPages ? 'Close uploader' : 'Add page'}</button></div></div>
           <p className={styles.ocrImpact}>Prepare crops, splits, and page order first. When the pages are ready, start text recognition below. Image changes remove an outdated searchable PDF until recognition runs again.</p>
+          {addingPages && <div className={styles.addPagesPanel}>
+            <p>Choose one or more page images. They will be added after the existing pages in the order shown.</p>
+            <PageTray queue={pageUpload} heading="Pages to add" />
+            {pageUpload.error && <p className={styles.error} role="alert">{pageUpload.error.message}</p>}
+            {pageUpload.counts.failed > 0 && !pageUpload.busy && <button type="button" onClick={() => pageUpload.retryFailed(id)}>Retry {pageUpload.counts.failed} failed</button>}
+            {pageUpload.counts.ready > 0 && <button type="button" className={styles.saveOrder} disabled={busy || transcriptDirty || transcriptSaving || labelSavePending || ocrActive || pageUpload.busy} onClick={() => pageUpload.upload(id)}>{pageUpload.busy ? 'Uploading pages…' : `Upload ${pageUpload.counts.ready} ${pageUpload.counts.ready === 1 ? 'page' : 'pages'}`}</button>}
+            {pageUpload.completion.state === 'saved' && <p className={styles.success} role="status">Pages uploaded. Review the updated page list, then run text recognition if the OCR status says it is needed.</p>}
+          </div>}
           <div className={styles.ocrStatus} role={jobRequest.data?.status === 'failed' ? 'alert' : 'status'}>
             <span>OCR status: {needsRecognition && !ocrActive && pages.length ? 'Pages need text recognition' : ocrStatusLabel(jobRequest.data, !jobRequest.loading, jobRequest.error)}</span>
             {ocrActive && <span>Page order and deletion wait for OCR to finish. Crop and split can cancel a queued job.</span>}
             {jobRequest.data?.status === 'failed' && <span>{jobRequest.data.error || 'The OCR job failed.'}</span>}
-            {pages.length > 0 && needsRecognition && !ocrActive && <button type="button" disabled={busy || transcriptDirty || labelSavePending} onClick={startOcr}>{jobRequest.data?.status === 'failed' ? 'Retry OCR' : 'Start text recognition'}</button>}
+            {pages.length > 0 && needsRecognition && !ocrActive && <button type="button" disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending} onClick={startOcr}>{jobRequest.data?.status === 'failed' ? 'Retry OCR' : 'Start text recognition'}</button>}
             {jobRequest.error && <button type="button" onClick={jobRequest.retry}>Check status again</button>}
           </div>
           {!pagesRequest.data ? <p role={pagesRequest.error ? 'alert' : 'status'}>{pagesRequest.error?.message || 'Loading pages…'} {pagesRequest.error && <button type="button" onClick={pagesRequest.retry}>Retry loading pages</button>}</p> : pages.length === 0 ? <p>This document has no scanned pages.</p> : <>
-            <EditorGallery photos={orderedPages.map(image => ({ ...image, caption: `Page ${displayPageLabel(image)}`, image_url: pageImageUrl(id, image.id) }))}
-              name={record.reference} selectedId={selectedPage?.id} onSelect={selectPage} selectionDisabled={busy || transcriptSaving}
-              onDelete={photo => removePage(orderedPages.find(image => image.id === photo.id))}
-              disabled={busy || transcriptDirty || labelSavePending || ocrActive} deleting={deletingId !== null} />
-            {selectedPage && <TranscriptEditor key={`${selectedPage.id}:${selectedPage.image_key}`} documentId={id} page={selectedPage}
-              disabled={busy || ocrActive || jobRequest.loading || Boolean(jobRequest.error)} onDirty={setTranscriptDirty}
-              onBusy={setTranscriptSaving}
-              onSaved={image => setPageOverrides(current => ({ ...current, [image.id]: { ocr_text: image.ocr_text, ocr_corrected: image.ocr_corrected } }))} />}
-            <ol className={styles.pageList}>{orderedPages.map((image, index) => <li key={image.id}>
-              <div className={styles.pageInfo}><span className={styles.thumbSlot}><ProtectedImage className={styles.pageThumbnail} src={image.thumbnail_url} alt={`Thumbnail of ${displayPageLabel(image)}`} loading="lazy" /></span><span className={styles.pageNumber}>{displayPageLabel(image)}</span><label><span className={styles.srOnly}>Page label</span><input placeholder="Page label, e.g. 6–7" disabled={labelStatuses[image.id] === 'Saving…'} value={pageLabels[image.id] ?? image.page_label ?? ''} onChange={event => { setPageLabels(current => ({ ...current, [image.id]: event.target.value })); setLabelStatuses(current => ({ ...current, [image.id]: 'Unsaved · saves when you leave this field' })) }} onBlur={event => savePageLabel(image, event.currentTarget.value)} /><span className={styles.labelStatus} aria-live="polite">{labelStatuses[image.id] || 'Auto-saves when you leave this field'}</span></label>
-                <div className={styles.orderControls} aria-label={`Reorder ${displayPageLabel(image)}`}><button type="button" aria-label={`Move ${displayPageLabel(image)} earlier`} disabled={busy || transcriptDirty || labelSavePending || ocrActive || index === 0} onClick={() => movePage(image.id, -1)}>↑</button><button type="button" aria-label={`Move ${displayPageLabel(image)} later`} disabled={busy || transcriptDirty || labelSavePending || ocrActive || index === orderedPages.length - 1} onClick={() => movePage(image.id, 1)}>↓</button></div>
+            <p className={styles.dragHint}>Drag a whole page card to change its order.</p>
+            <ol className={styles.pageList}>{orderedPages.map((image, index) => <li key={image.id}
+              draggable={!busy && !pageUpload.busy && !transcriptDirty && !labelSavePending && !ocrActive}
+              className={`${styles.pageCard} ${draggingPageId === image.id ? styles.draggingPage : ''} ${dropTargetPageId === image.id && draggingPageId !== image.id ? styles.pageDropTarget : ''}`}
+              onDragStart={event => {
+                if (event.target.closest('button,input,textarea,select,a,[contenteditable="true"]')) { event.preventDefault(); return }
+                draggingPageRef.current = image.id
+                event.dataTransfer.effectAllowed = 'move'
+                event.dataTransfer.setData('text/plain', String(image.id))
+                event.dataTransfer.setData('text/x-archive-page', String(image.id))
+                setDraggingPageId(image.id)
+              }}
+              onDragEnd={() => { draggingPageRef.current = null; setDraggingPageId(null); setDropTargetPageId(null) }}
+              onDragOver={event => {
+                const sourceId = draggingPageRef.current
+                if (sourceId === null) return
+                if (sourceId === image.id) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                setDropTargetPageId(image.id)
+              }}
+              onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDropTargetPageId(null) }}
+              onDrop={event => {
+                event.preventDefault()
+                const source = Number(event.dataTransfer.getData('text/x-archive-page') || event.dataTransfer.getData('text/plain') || draggingPageRef.current)
+                const bounds = event.currentTarget.getBoundingClientRect()
+                const after = event.clientY > bounds.top + bounds.height / 2
+                if (Number.isFinite(source)) movePageTo(source, image.id, after)
+                draggingPageRef.current = null
+                setDraggingPageId(null)
+                setDropTargetPageId(null)
+              }}>
+              <div className={styles.pageInfo}><button type="button" className={styles.thumbSlot} aria-label={`Show page ${displayPageLabel(image)} in the large preview`} aria-pressed={selectedPage?.id === image.id} disabled={busy || transcriptSaving} onClick={() => selectPage(image.id)} title="Select this page; drag elsewhere on the card to reorder"><ProtectedImage draggable="false" className={styles.pageThumbnail} src={image.thumbnail_url} alt={`Thumbnail of ${displayPageLabel(image)}`} loading="lazy" /><span className={styles.dragHandle} aria-hidden="true">Select page · drag card to reorder</span></button><span className={styles.pageNumber}>{displayPageLabel(image)}</span><label><span className={styles.srOnly}>Page label</span><input placeholder="Page label, e.g. 6–7" disabled={labelStatuses[image.id] === 'Saving…'} value={pageLabels[image.id] ?? image.page_label ?? ''} onChange={event => { setPageLabels(current => ({ ...current, [image.id]: event.target.value })); setLabelStatuses(current => ({ ...current, [image.id]: 'Unsaved · saves when you leave this field' })) }} onBlur={event => savePageLabel(image, event.currentTarget.value)} /><span className={styles.labelStatus} aria-live="polite">{labelStatuses[image.id] || 'Auto-saves when you leave this field'}</span></label>
+                <div className={styles.orderControls} aria-label={`Reorder ${displayPageLabel(image)}`}><button type="button" aria-label={`Move ${displayPageLabel(image)} earlier`} disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrActive || index === 0} onClick={() => movePage(image.id, -1)}>↑</button><button type="button" aria-label={`Move ${displayPageLabel(image)} later`} disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrActive || index === orderedPages.length - 1} onClick={() => movePage(image.id, 1)}>↓</button></div>
               </div><div className={styles.imageActions}>
-                <button type="button" disabled={busy || transcriptSaving} aria-pressed={selectedPage?.id === image.id} onClick={() => selectPage(image.id)}>Preview / edit transcript</button>
-                <button type="button" disabled={busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => setEditingImageId(current => current === image.id ? null : image.id)}>Crop / split</button>
-                {image.crop_box && JSON.stringify(image.crop_box) !== JSON.stringify(image.crop_base_box) && <button type="button" disabled={busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => undoImageEdit('crop', image)}>Undo crop</button>}
-                {image.split_id && pages.filter(page => page.split_id === image.split_id).length === 2 && <button type="button" disabled={busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => undoImageEdit('split', image)}>Undo split</button>}
-                <button type="button" disabled={busy || transcriptDirty || labelSavePending || ocrActive} className={styles.danger} onClick={() => removePage(image)}>{deletingId === image.id ? 'Deleting…' : 'Delete page'}</button>
+                <button type="button" disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => setEditingImageId(current => current === image.id ? null : image.id)}>Crop / split</button>
+                {image.crop_box && JSON.stringify(image.crop_box) !== JSON.stringify(image.crop_base_box) && <button type="button" disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => undoImageEdit('crop', image)}>Undo crop</button>}
+                {image.split_id && pages.filter(page => page.split_id === image.split_id).length === 2 && <button type="button" disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => undoImageEdit('split', image)}>Undo split</button>}
+                <button type="button" disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrActive} className={styles.danger} onClick={() => removePage(image)}>{deletingId === image.id ? 'Deleting…' : 'Delete page'}</button>
               </div>
               {editingImageId === image.id && <PageImageEditor key={`${image.id}:${image.image_key}`} documentId={id} image={image} busy={busy || transcriptDirty} onApply={applyImageEdit} onClose={() => setEditingImageId(null)}
                 savedMessage={savedImageEdit?.id === image.id ? savedImageEdit.message : null}
@@ -308,6 +377,16 @@ export default function EditFiles({ route }) {
             </li>)}</ol>
             {hasUnsavedLabels && <button type="button" className={styles.saveLabels} disabled={busy || transcriptDirty} onClick={saveAllPageLabels}>Save all labels</button>}
             {orderChanged && <button type="button" className={styles.saveOrder} disabled={busy || transcriptDirty || labelSavePending || ocrActive} onClick={savePageOrder}>Save page order</button>}
+            <EditorGallery photos={orderedPages.map(image => ({ ...image, caption: `Page ${displayPageLabel(image)}`, image_url: pageImageUrl(id, image.id) }))}
+              name={record.reference} selectedId={selectedPage?.id} onSelect={selectPage} />
+            {selectedPage && <TranscriptEditor key={`${selectedPage.id}:${selectedPage.image_key}`} documentId={id} page={selectedPage}
+              disabled={busy || pageUpload.busy || ocrActive || jobRequest.loading || Boolean(jobRequest.error)}
+              ocrActive={ocrActive} ocrStatus={jobRequest.data?.status} onDirty={setTranscriptDirty}
+              onBusy={setTranscriptSaving}
+              onSaved={image => {
+                setPageOverrides(current => ({ ...current, [image.id]: { ocr_text: image.ocr_text, ocr_corrected: image.ocr_corrected } }))
+                jobRequest.retry()
+              }} />}
           </>}
           {pageNotice && <p className={pageNotice.kind === 'error' ? styles.error : styles.success} role={pageNotice.kind === 'error' ? 'alert' : 'status'}>{pageNotice.text}</p>}
         </section>

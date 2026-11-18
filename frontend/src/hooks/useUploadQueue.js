@@ -109,17 +109,19 @@ export function useUploadQueue({ onSettled } = {}) {
     // RAW conversion is memory-heavy, so send a tray containing NEFs one image at a time.
     }, { signal, limit: queue.some(item => extensionOf(item.file.name) === 'nef') ? 1 : undefined })
     if (signal.aborted) return
-    if (failures === 0 && uploadedCount.current > 0) {
-      // Finish all saved pages after retries so a split cannot change positions mid-batch.
-      for (const [pageId, item] of pendingPreparation.current) {
-        if (item.documentId !== documentId) continue
-        try {
-          await applyPagePreparation(documentId, pageId, item.preparation)
-        } catch (failure) {
-          setError(new Error(`${item.fileName} uploaded, but its image adjustment failed: ${failure.message}. Review it in Edit files.`))
-        }
-        pendingPreparation.current.delete(pageId)
+    // Finish saved-page adjustments after the batch so a split cannot change positions
+    // while uploads are still being assigned. Apply successful items even if another
+    // file in the batch failed; each uploaded page keeps its own preparation.
+    for (const [pageId, item] of pendingPreparation.current) {
+      if (item.documentId !== documentId) continue
+      try {
+        await applyPagePreparation(documentId, pageId, item.preparation)
+      } catch (failure) {
+        setError(new Error(`${item.fileName} uploaded, but its image adjustment failed: ${failure.message}. Review it in Edit files.`))
       }
+      pendingPreparation.current.delete(pageId)
+    }
+    if (failures === 0 && uploadedCount.current > 0) {
       setCompletion({ state: 'saved' })
     }
     onSettled?.()

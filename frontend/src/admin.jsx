@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './ui-polish.css'
 import AdminApp from './AdminApp.jsx'
 import { ClerkProvider } from '@clerk/react'
 import AuthGate from './components/AuthGate.jsx'

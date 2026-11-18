@@ -50,4 +50,12 @@
 .coordinateMatches li>button:hover,.coordinateMatches li>button[aria-pressed=true]{background:rgba(231,221,196,.55)}
 .coordinateMatches strong{font-family:var(--serif);font-size:16px;font-weight:500}
 .coordinateMatches span,.coordinateMatches small{font-size:11px;color:var(--muted)}
+.linkedHeading{display:grid;gap:3px;padding-bottom:8px;border-bottom:1px solid var(--beige)}
+.linkedHeading strong{font-size:13px;color:var(--ink)}
+.linkedHeading span,.emptyLinked{margin:0;font-size:12px;line-height:1.45;color:var(--muted)}
+.picker .editChips{display:grid;gap:7px}
+.picker .editChips li{display:flex;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;padding:8px 10px;border-radius:2px;background:var(--white)}
+.picker .editChips li>span{align-self:center;overflow-wrap:anywhere}
+.picker .editChips button{display:inline-flex;width:auto;height:auto;flex:none;padding:6px 10px;border:1px solid var(--stone);border-radius:2px;background:transparent;color:var(--red);font-size:11px;line-height:1}
+.picker .editChips button:hover:not(:disabled){border-color:var(--red);background:var(--red);color:var(--white)}
 @media(max-width:720px){.pair{grid-template-columns:1fr}}

@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import './ui-polish.css'
 import PublicSite from './PublicSite.jsx'
 import { editorAreaUrl } from './services/site'
 

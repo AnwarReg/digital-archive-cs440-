@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import PlaceDetail from './PlaceDetail'
 import PlaceFlowHero from './PlaceFlowHero'
+import EditorPageHeading from './EditorPageHeading'
 import PlaceGalleryCard from './PlaceGalleryCard'
 import PageTray from './PageTray'
 import LocationDocumentPicker from './LocationDocumentPicker'
@@ -11,6 +12,7 @@ import { locationsApi } from '../services/locationsApi'
 import CoordinateLookup from './CoordinateLookup'
 import { buildLocationPatch, buildLocationPayload, locationDraft } from '../services/locationForm'
 import { linkLocationDocuments } from '../services/locationDocuments'
+import { matchesPlaceSearch } from '../services/placeSearch'
 import styles from './LocationPage.module.css'
 import bentoStyles from './BentoGallery.module.css'
 
@@ -45,47 +47,66 @@ function LoadState({ request }) {
 }
 
 // Only the editor area passes `editable`; the public reader shows no editing controls.
-export function LocationsList({ editable = false }) {
+export function LocationsList({ editable = false, initialCreating = false }) {
   const request = useLocations()
-  const [creating, setCreating] = useState(false)
-  const addButton = useRef(null)
-  const collection = useRef(null)
-  const showIntro = !creating && Boolean(request.data?.some(place => place.thumbnail?.startsWith('/api/')))
+  const [creating, setCreating] = useState(initialCreating)
+  const [placeQuery, setPlaceQuery] = useState('')
+  const [placePage, setPlacePage] = useState(1)
+  const [deletingPlace, setDeletingPlace] = useState(null)
+  const showIntro = !editable && !creating && Boolean(request.data?.some(place => place.thumbnail?.startsWith('/api/')))
   const CollectionHeading = showIntro ? 'h2' : 'h1'
-  function browsePlaces() {
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    collection.current?.scrollIntoView({ block: 'start', behavior: reduced ? 'instant' : 'smooth' })
-    collection.current?.focus({ preventScroll: true })
+  function cancelCreate() {
+    if (initialCreating) navigateWithoutWarning(link('locations'))
+    else setCreating(false)
   }
-  const restoreFocus = useRef(false)
-  useEffect(() => {
-    if (!creating && restoreFocus.current) {
-      addButton.current?.focus()
-      restoreFocus.current = false
-    }
-  }, [creating])
-  function cancelCreate() { restoreFocus.current = true; setCreating(false) }
-  return <div className={styles.page}>
-    {showIntro && <PlaceFlowHero places={request.data} onBrowse={browsePlaces} />}
-    <header ref={collection} tabIndex={-1} className={`${styles.heading} ${showIntro ? styles.collectionStart : ''}`}>
-      <div><p className={styles.eyebrow}>EXPLORE BY PLACE</p><CollectionHeading>Places in the archive</CollectionHeading>
-        <p className={styles.introduction}>The towns, forts, and landscapes behind the records.</p></div>
-      {editable && <button ref={addButton} type="button" className={styles.primary} onClick={() => setCreating(true)} disabled={creating}>
-        <span aria-hidden="true">＋</span> Add place
-      </button>}
-    </header>
-    {creating ? <LocationForm onCancel={cancelCreate} onSave={place => navigateWithoutWarning(link('location', place.id))} /> : <>
+  const filteredPlaces = editable && request.data
+    ? request.data.filter(place => matchesPlaceSearch(place, placeQuery))
+    : request.data
+  const placePageSize = 10
+  const placePageCount = Math.max(1, Math.ceil((filteredPlaces?.length ?? 0) / placePageSize))
+  const visiblePlaces = editable && filteredPlaces
+    ? filteredPlaces.slice((placePage - 1) * placePageSize, placePage * placePageSize)
+    : filteredPlaces
+  useEffect(() => { setPlacePage(1) }, [placeQuery])
+  useEffect(() => { if (placePage > placePageCount) setPlacePage(placePageCount) }, [placePage, placePageCount])
+  return <div className={`${styles.page} ${initialCreating ? styles.addPlacePage : ''}`}>
+    {showIntro && <PlaceFlowHero places={request.data} />}
+    {editable
+      ? <EditorPageHeading eyebrow={initialCreating ? 'ADD TO THE ARCHIVE' : 'ARCHIVE MANAGEMENT'} title={initialCreating ? 'Add places' : 'Edit places'}
+        description={initialCreating ? 'Create a place and connect it to the records in the archive.' : 'Update place details, photographs, and connections to archival records.'} />
+      : <header className={`${styles.heading} ${showIntro ? styles.collectionStart : ''}`}>
+        <div><p className={styles.eyebrow}>EXPLORE BY PLACE</p><CollectionHeading>Places in the archive</CollectionHeading>
+          <p className={styles.introduction}>The towns, forts, and landscapes behind the records.</p></div>
+      </header>}
+    {creating ? <LocationForm hideHeading={initialCreating} onCancel={cancelCreate} onSave={place => navigateWithoutWarning(link('location', place.id))} /> : <>
     <LoadState request={request} />
     {request.data && (request.data.length ? <>
-      <div className={styles.galleryHeading}><p>{request.data.length} {request.data.length === 1 ? 'place' : 'places'} in the collection</p><span>Select a place to explore its photographs and records.</span></div>
-      <ul className={bentoStyles.grid} aria-label="Places in the archive">{request.data.map((place, index) => <li key={place.id}><PlaceGalleryCard place={place} featured={index % 6 === 0} /></li>)}</ul>
+      {editable ? <>
+        <section className={styles.placeCatalog} aria-label="Choose a place to edit">
+          <div className={styles.placeCatalogHeading}><div><p className={styles.placeKicker}>COLLECTION</p><h2>Choose a place</h2></div><span className={styles.placeCount}>{request.data.length} places</span></div>
+          <label className={styles.placeSearch}><span className={styles.placeSearchLabel}>Search places</span><div className={styles.placeSearchBox}><span className={styles.placeSearchIcon} aria-hidden="true">⌕</span><input type="search" value={placeQuery} onChange={event => setPlaceQuery(event.target.value)} placeholder="Name, modern name, region, type or description" /></div></label>
+          <p className={styles.placeResultCount} aria-live="polite">Showing {filteredPlaces.length ? (placePage - 1) * placePageSize + 1 : 0}–{Math.min(placePage * placePageSize, filteredPlaces.length)} of {filteredPlaces.length} matching {filteredPlaces.length === 1 ? 'place' : 'places'} ({request.data.length} total)</p>
+        {filteredPlaces.length ? <><ul className={styles.placeList} aria-label="Places to edit">{visiblePlaces.map(place => <li className={styles.placeRow} key={place.id}>
+          <a className={styles.placeRowLink} href={`#${new URLSearchParams({ view: 'location', id: String(place.id), edit: '1' })}`} aria-label={`Edit ${place.name}`}>
+            <div className={styles.placeIdentity}><span className={styles.placePin} aria-hidden="true"><svg viewBox="0 0 24 30"><path d="M12 1.5a9 9 0 0 0-9 9c0 6.2 9 17.5 9 17.5s9-11.3 9-17.5a9 9 0 0 0-9-9Z" /><circle cx="12" cy="10.5" r="3.2" /></svg></span><div><p className={styles.placeRegion}>{place.region || place.kind || 'Place in the archive'}</p><h2>{place.name}</h2>{place.modern_name && <p className={styles.placeModern}>Modern name: {place.modern_name}</p>}</div></div>
+          </a>
+          <button type="button" className={styles.placeDelete} onClick={() => setDeletingPlace(place)} aria-label={`Delete place ${place.name}`}>Delete</button>
+        </li>)}</ul><nav className={styles.placePagination} aria-label="Place list pages"><button type="button" disabled={placePage <= 1} onClick={() => setPlacePage(page => page - 1)}>← Previous</button><span>Page {placePage} of {placePageCount}</span><button type="button" disabled={placePage >= placePageCount} onClick={() => setPlacePage(page => page + 1)}>Next →</button></nav></> : <section className={styles.noPlaceResults} aria-live="polite"><h2>No matching places</h2><p>Try another name, region, or modern name.</p></section>}
+        </section>
+        {deletingPlace && <DeletePlace location={deletingPlace} onCancel={() => setDeletingPlace(null)} onDeleted={() => {
+          request.setData(request.data.filter(place => place.id !== deletingPlace.id))
+          setDeletingPlace(null)
+        }} />}
+      </> : <>
+        <div className={styles.galleryHeading}><p>{request.data.length} {request.data.length === 1 ? 'place' : 'places'} in the collection</p><span>Select a place to explore its photographs and records.</span></div>
+        <ul className={bentoStyles.grid} aria-label="Places in the archive">{request.data.map((place, index) => <li key={place.id}><PlaceGalleryCard place={place} featured={index % 6 === 0} /></li>)}</ul>
+      </>}
     </> : <section className={styles.emptyPlaces}>
       <svg viewBox="0 0 32 40" aria-hidden="true"><path d="M16 2C8.3 2 2 8.3 2 16c0 10 14 22 14 22s14-12 14-22C30 8.3 23.7 2 16 2Z" /><circle cx="16" cy="15" r="5" /></svg>
       <p className={styles.eyebrow}>EVERY RECORD HAS A SETTING</p>
       {editable ? <>
-        <h2>Add the first place</h2>
-        <p>Start with a historical name. You can add context and coordinates now, or return to them later.</p>
-        <button type="button" className={styles.primary} onClick={() => setCreating(true)}>Add a place</button>
+        <h2>No places have been added</h2>
+        <p>Use the Add places tab to create the first place in the archive.</p>
       </> : <><h2>No places yet</h2><p>Places connected to the records will appear here as the archive grows.</p></>}
     </section>)}
     </>}
@@ -93,7 +114,7 @@ export function LocationsList({ editable = false }) {
 }
 
 // Label / description / validation hierarchy adapted from 21st.dev's coss.com Field reference.
-function LocationForm({ location, onSave, onCancel, onDelete, onPhotosChange }) {
+function LocationForm({ location, onSave, onCancel, onDelete, onPhotosChange, hideHeading = false }) {
   const creating = !location
   const formId = useId()
   const [initialDraft] = useState(() => locationDraft(location ?? {}))
@@ -180,12 +201,12 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPhotosChange }) 
       {hint && <p id={`${id}-hint`} className={styles.fieldHint}>{hint}</p>}
     </div>
   }
-  return <form className={styles.editor} onSubmit={save} aria-labelledby={`${formId}-heading`} aria-busy={busy}>
-    <header className={styles.formHeader}>
+  return <form className={styles.editor} onSubmit={save} aria-labelledby={hideHeading ? undefined : `${formId}-heading`} aria-label={hideHeading ? 'Add a place' : undefined} aria-busy={busy}>
+    {!hideHeading && <header className={styles.formHeader}>
       <p className={styles.eyebrow}>{creating ? 'GIVE THE RECORDS A PLACE' : 'CARE FOR THE RECORD'}</p>
       <h2 id={`${formId}-heading`}>{creating ? 'Add a place' : 'Edit place'}</h2>
       <p>{creating ? 'Record a place as it appears in the archive. Only its name is required.' : 'Update this place’s details. Leave optional fields blank to clear them.'}</p>
-    </header>
+    </header>}
     <fieldset disabled={busy || Boolean(savedPlace)} className={styles.formSection}>
       <legend>Place details</legend>
       <div className={styles.fields}>
@@ -214,7 +235,7 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPhotosChange }) 
       <legend>Photographs <span className={styles.optional}>Optional</span></legend>
       {location && <LocationPhotoEditor location={location} disabled={busy || Boolean(savedPlace)} onChange={onPhotosChange} onBusy={setPhotoBusy} />}
       <p id={`${formId}-photos-hint`} className={styles.sectionHint}>Choose multiple JPEG or PNG photos, up to 20 MB each. Add captions and arrange them before saving. New photos follow any already saved for this place.</p>
-      <div className={styles.photoUpload}><PageTray queue={photos} heading="Selected photos" captions /></div>
+      <div className={styles.photoUpload}><PageTray queue={photos} heading="Selected photos" captions allowPreparation={false} /></div>
       {savedPlace && <p role="status" className={styles.sectionHint}>Place details are saved. {photos.counts.uploaded || 0} of {photos.items.length} selected photos uploaded.</p>}
     </fieldset>
     <fieldset disabled={busy || photoBusy} className={styles.formFooter}>
@@ -228,7 +249,7 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPhotosChange }) 
   </form>
 }
 
-function DeletePlace({ location, onCancel }) {
+function DeletePlace({ location, onCancel, onDeleted }) {
   const dialog = useRef(null)
   const pending = useRef(null)
   const [busy, setBusy] = useState(false)
@@ -244,7 +265,10 @@ function DeletePlace({ location, onCancel }) {
     pending.current = controller
     try {
       await locationsApi.remove(location.id, { signal: controller.signal })
-      if (!controller.signal.aborted) navigateWithoutWarning(link('locations'))
+      if (!controller.signal.aborted) {
+        if (onDeleted) onDeleted()
+        else navigateWithoutWarning(link('locations'))
+      }
     } catch (failure) {
       if (!controller.signal.aborted) { setError(failure.message); setBusy(false) }
     }
@@ -258,15 +282,15 @@ function DeletePlace({ location, onCancel }) {
   </dialog>
 }
 
-export default function LocationPage({ id, editable = false }) {
+export default function LocationPage({ id, editable = false, startEditing = false }) {
   const request = useLocations(id ?? '')
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(startEditing)
   const [deleting, setDeleting] = useState(false)
   const [notice, setNotice] = useState('')
   const place = request.data
   const page = useRef(null)
   function editPlace() { setEditing(true); setNotice(''); page.current?.scrollIntoView({ block: 'start' }) }
-  return <div ref={page} className={styles.page}>
+  return <div ref={page} className={`${styles.page} ${editable && editing ? styles.editPlaceFormPage : ''}`}>
     <nav aria-label="Breadcrumb"><a href={link('locations')}>← All places</a></nav>
     <LoadState request={request} />
     {place && <>
