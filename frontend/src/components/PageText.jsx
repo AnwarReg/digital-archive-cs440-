@@ -47,27 +47,25 @@ export default function PageText({ page, label, ocrStatus, hoverLine, pinnedLine
   const shown = hoverLine ?? pinnedLine
 
   return <section className={styles.panel} aria-labelledby="page-text-heading">
+    {/* One slim bar, so the lines and the scan keep the height. */}
     <header className={styles.head}>
-      <div className={styles.titleRow}>
-        <h2 id="page-text-heading">Transcription</h2>
-        {label && <span className={styles.pageLabel}>{label}</span>}
-      </div>
-      {text && <p className={styles.source}>
-        <span className={page.ocr_corrected ? styles.checkedDot : styles.autoDot} aria-hidden="true" />
-        {page.ocr_corrected ? 'Checked by an archive editor' : 'Read automatically, so it may contain mistakes. Check it against the scan.'}
-      </p>}
+      <h2 id="page-text-heading">Transcription</h2>
+      <p className={styles.meta}>
+        {/* Only an editor-checked page is marked; text read automatically needs no label here. */}
+        {text && page.ocr_corrected && <span className={styles.source}>
+          <span className={styles.checkedDot} aria-hidden="true" />Checked by an archive editor
+        </span>}
+        {[label, text && (positioned ? `${lines.length} ${lines.length === 1 ? 'line' : 'lines'}` : null)].filter(Boolean)
+          .map((part, index) => <span key={part}>{((text && page.ocr_corrected) || index > 0) && <span className={styles.dotSep} aria-hidden="true">·</span>}{part}</span>)}
+      </p>
+      {text && <div className={styles.toolGroup} role="toolbar" aria-label="Transcription tools">
+        <button type="button" aria-label="Smaller text" title="Smaller text" disabled={size === TEXT_SIZES[0]} onClick={() => step(-1)}>A<span aria-hidden="true">−</span></button>
+        <button type="button" aria-label="Larger text" title="Larger text" disabled={size === TEXT_SIZES.at(-1)} onClick={() => step(+1)}>A<span aria-hidden="true">+</span></button>
+        <button type="button" className={styles.copy} onClick={copy}>{copied ? 'Copied ✓' : 'Copy text'}</button>
+      </div>}
     </header>
 
     {text ? <>
-      <div className={styles.tools} role="toolbar" aria-label="Transcription tools">
-        <span className={styles.count}>{positioned ? `${lines.length} ${lines.length === 1 ? 'line' : 'lines'}` : 'Text'}</span>
-        <div className={styles.toolGroup}>
-          <button type="button" aria-label="Smaller text" title="Smaller text" disabled={size === TEXT_SIZES[0]} onClick={() => step(-1)}>A<span aria-hidden="true">−</span></button>
-          <button type="button" aria-label="Larger text" title="Larger text" disabled={size === TEXT_SIZES.at(-1)} onClick={() => step(+1)}>A<span aria-hidden="true">+</span></button>
-          <button type="button" className={styles.copy} onClick={copy}>{copied ? 'Copied ✓' : 'Copy text'}</button>
-        </div>
-      </div>
-
       {positioned
         ? <ol className={styles.lines} style={{ fontSize: `${size}px` }} onMouseLeave={() => onHoverLine(null)}
           onKeyDown={event => { if (event.key === 'Escape' && pinnedLine != null) onPickLine(pinnedLine) }}>

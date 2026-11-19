@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_ZOOM, MIN_ZOOM, anchorCorrection, centreOffset, clampZoom, fitSize, fractionAlong, frameHeight, fullyInside, highlightStyle, pageShape, stepZoom, wheelZoom } from './viewerZoom.js'
+import { DOUBLE_CLICK_ZOOM, MAX_ZOOM, MIN_ZOOM, anchorCorrection, centreOffset, clampZoom, fitSize, fractionAlong, frameHeight, fullyInside, highlightStyle, lineZoom, pageShape, stepZoom, wheelZoom } from './viewerZoom.js'
 
 test('buttons step through fixed zoom levels and stop at the ends', () => {
   assert.equal(stepZoom(1, +1), 1.25)
@@ -82,4 +82,17 @@ test('a target sticking out of the container is not fully inside', () => {
   const container = { left: 0, top: 0, right: 400, bottom: 300 }
   assert.equal(fullyInside(container, { left: 10, top: 10, right: 390, bottom: 40 }), true)
   assert.equal(fullyInside(container, { left: 10, top: 290, right: 390, bottom: 320 }), false)
+})
+
+test('a clicked line is zoomed in on, but never so far that its ends are cut off', () => {
+  const natural = { width: 2000, height: 3000 }
+  const box = { width: 900, height: 900 }  // the page fits at 600 px wide
+  // A full-width line (1800 px of 2000) is 540 px at 100%: 900 * 0.92 / 540 ≈ 1.53.
+  assert.equal(lineZoom([100, 0, 1900, 50], natural, box).toFixed(2), '1.53')
+  // A short line can use the usual reading zoom.
+  assert.equal(lineZoom([100, 0, 500, 50], natural, box), DOUBLE_CLICK_ZOOM)
+  // A line wider than the viewer at 100% stays at 100%; no line, or no size yet, keeps the default.
+  assert.equal(lineZoom([0, 0, 2000, 50], { width: 2000, height: 600 }, { width: 900, height: 900 }), MIN_ZOOM)
+  assert.equal(lineZoom(undefined, natural, box), DOUBLE_CLICK_ZOOM)
+  assert.equal(lineZoom([0, 0, 10, 10], null, box), DOUBLE_CLICK_ZOOM)
 })

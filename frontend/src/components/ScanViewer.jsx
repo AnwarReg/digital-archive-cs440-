@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import ProtectedImage from './ProtectedImage'
-import { DOUBLE_CLICK_ZOOM, MAX_ZOOM, MIN_ZOOM, anchorCorrection, centreOffset, fitSize, fractionAlong, frameHeight, fullyInside, highlightStyle, pageShape, stepZoom, wheelZoom } from '../services/viewerZoom'
+import { DOUBLE_CLICK_ZOOM, MAX_ZOOM, MIN_ZOOM, anchorCorrection, centreOffset, fitSize, fractionAlong, frameHeight, fullyInside, highlightStyle, lineZoom, pageShape, stepZoom, wheelZoom } from '../services/viewerZoom'
 import styles from './ScanViewer.module.css'
 
 // The scan on a dark reading table: fitted whole at 100%, zoomable to 500%, draggable when zoomed.
@@ -84,11 +84,15 @@ export default function ScanViewer({ src, alt, pager, highlight, tall = false, f
     centreHighlight()
   }, [zoom, centreHighlight])
 
+  // Clicking a line zooms to read it whole: close up, but with its start and end in view.
+  const focusZoomRef = useRef(DOUBLE_CLICK_ZOOM)
+  useLayoutEffect(() => { focusZoomRef.current = lineZoom(highlight, natural?.src === src ? natural : null, box) })
   useEffect(() => {
     if (!focus || !marker.current) return
-    if (zoomRef.current < DOUBLE_CLICK_ZOOM) {
+    const target = focusZoomRef.current
+    if (Math.abs(zoomRef.current - target) > 0.01) {
       focusPending.current = true
-      zoomTo(DOUBLE_CLICK_ZOOM)
+      zoomTo(target)
     } else centreHighlight()
   }, [focus, zoomTo, centreHighlight])
 

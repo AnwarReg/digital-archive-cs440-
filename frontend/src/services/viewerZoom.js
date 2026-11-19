@@ -9,6 +9,15 @@ export const DOUBLE_CLICK_ZOOM = 2.5
 
 export const clampZoom = zoom => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom))
 
+// The zoom for reading one line: as close as the reading zoom, but never so close that the line's
+// start or end is cut off. `line` is [x0, y0, x1, y1] in image pixels; `box` is the viewer's space.
+export function lineZoom(line, natural, box, margin = 0.92) {
+  const fitted = fitSize(natural, box)
+  const lineWidth = line && fitted ? (line[2] - line[0]) / natural.width * fitted.width : 0
+  if (!(lineWidth > 0)) return DOUBLE_CLICK_ZOOM
+  return clampZoom(Math.min(DOUBLE_CLICK_ZOOM, box.width * margin / lineWidth))
+}
+
 // The next button step up (direction > 0) or down from the current zoom, which may sit between steps.
 export function stepZoom(zoom, direction) {
   const epsilon = 1e-6
