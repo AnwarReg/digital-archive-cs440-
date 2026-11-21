@@ -252,7 +252,7 @@ function DeletePlace({ location, onCancel }) {
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby="delete-place-heading" aria-describedby="delete-place-description"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel() }}>
     <h2 id="delete-place-heading">Delete {location.name}?</h2>
-    <p id="delete-place-description">This place will disappear from the archive’s places, document links, and search filters. Its record, photographs, and stored associations will be retained for recovery.</p>
+    <p id="delete-place-description">This permanently deletes the place and its photographs and removes its links to documents. The linked documents will remain. This cannot be undone.</p>
     {error && <p role="alert" className={styles.error}>{error}</p>}
     <div className={styles.actions}><button type="button" disabled={busy} onClick={onCancel} autoFocus>Keep place</button><button type="button" disabled={busy} onClick={remove}>{busy ? 'Deleting…' : 'Confirm delete'}</button></div>
   </dialog>

@@ -220,7 +220,7 @@ def test_patch_duplicate_name_rolls_back_all_changes(client, db_session, deleted
     assert client.patch(url, json={"name": "Original"}).status_code == 200
 
 
-def test_soft_delete_hides_location_and_preserves_links_photos_and_files(client, db_session, private_media_root):
+def test_delete_removes_location_links_photos_and_files(client, db_session, private_media_root):
     from app.models import Document, DocumentLocation
 
     location = Location(name="Disappear", latitude=0, longitude=0)
@@ -229,13 +229,16 @@ def test_soft_delete_hides_location_and_preserves_links_photos_and_files(client,
     db_session.add_all([location, survivor, document])
     db_session.flush()
     photo = LocationImage(location_id=location.id, position=1,
-                          image_key="full.jpg", thumbnail_key="thumb.jpg")
+                          image_key=f"locations/{location.id}/photo/full.jpg", thumbnail_key=f"locations/{location.id}/photo/thumb.jpg")
     db_session.add(photo)
     db_session.add_all(DocumentLocation(document_id=document.id, location_id=place.id)
                        for place in (location, survivor))
     db_session.commit()
+    location_id, photo_id, document_id = location.id, photo.id, document.id
+    photo_folder = private_media_root / "locations" / str(location.id) / "photo"
+    photo_folder.mkdir(parents=True)
     for filename in ("full.jpg", "thumb.jpg"):
-        (private_media_root / filename).write_bytes(b"synthetic photo")
+        (photo_folder / filename).write_bytes(b"synthetic photo")
     url = f"/api/locations/{location.id}"
     document_url = f"/api/documents/{document.id}"
     assert len(client.get(document_url).json()["locations"]) == 2
@@ -255,13 +258,36 @@ def test_soft_delete_hides_location_and_preserves_links_photos_and_files(client,
     assert listed[0]["locations"] == ["Remain"]
     assert client.get("/api/documents", params={"location_id": location.id}).json()["total"] == 0
     assert client.get("/api/documents", params={"q": "Disappear"}).json()["total"] == 0
-    assert client.get(f"{url}/images/{photo.id}/file").status_code == 404
+    assert client.get(f"{url}/images/{photo_id}/file").status_code == 404
     db_session.expire_all()
-    assert db_session.get(Location, location.id).deleted_at is not None
-    assert db_session.get(DocumentLocation, (document.id, location.id)) is not None
-    assert db_session.get(LocationImage, photo.id) is not None
-    for filename in ("full.jpg", "thumb.jpg"):
-        assert (private_media_root / filename).read_bytes() == b"synthetic photo"
+    assert db_session.get(Location, location_id) is None
+    assert db_session.get(DocumentLocation, (document_id, location_id)) is None
+    assert db_session.get(LocationImage, photo_id) is None
+    assert db_session.get(Document, document_id) is not None
+    assert not photo_folder.exists()
+    assert client.post("/api/locations", json={"name": "Disappear"}).status_code == 201
+
+
+def test_delete_location_storage_unavailable_preserves_record(client, db_session, monkeypatch):
+    from app.config import settings
+    location = Location(name="Storage unavailable")
+    db_session.add(location)
+    db_session.commit()
+    location_id = location.id
+    monkeypatch.setattr(settings, "storage_path", "")
+    assert client.delete(f"/api/locations/{location_id}").status_code == 503
+    db_session.expire_all()
+    assert db_session.get(Location, location_id) is not None
+
+
+def test_delete_previously_soft_deleted_location_preserves_record(client, db_session):
+    location = Location(name="Legacy deleted", deleted_at=datetime.now(timezone.utc))
+    db_session.add(location)
+    db_session.commit()
+    location_id = location.id
+    assert client.delete(f"/api/locations/{location_id}").status_code == 404
+    db_session.expire_all()
+    assert db_session.get(Location, location_id) is not None
 
 
 @pytest.mark.parametrize("method", ["patch", "delete"])

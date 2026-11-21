@@ -74,6 +74,19 @@ def remove_document_media(document_id: int) -> None:
         shutil.rmtree(folder)
 
 
+def remove_location_media(location_id: int) -> None:
+    root = storage_root()
+    if not root.is_dir():
+        raise MediaError(503, "Media storage is unavailable")
+    parent = root / "locations"
+    folder = parent / str(location_id)
+    if not folder.exists() and not folder.is_symlink():
+        return
+    if parent.is_symlink() or folder.is_symlink() or folder.resolve().parent != parent.resolve():
+        raise MediaError(500, "Location media path is unsafe")
+    shutil.rmtree(folder)
+
+
 def decode_photo(stream: BinaryIO, content_type: str | None) -> Image.Image:
     raw = stream.read(MAX_UPLOAD_BYTES + 1)
     if len(raw) > MAX_UPLOAD_BYTES:

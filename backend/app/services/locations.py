@@ -3,6 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Document, DocumentLocation, Location, LocationImage
+from app.services import media
 from app.schemas.location import LocationCreate, LocationDetail, LocationDocumentRead, LocationImageRead, LocationPatch, LocationRead
 
 
@@ -62,9 +63,11 @@ def update_location(db: Session, location_id: int, payload: LocationPatch) -> Lo
 
 def delete_location(db: Session, location_id: int) -> None:
     location = _lock_location(db, location_id)
-    location.deleted_at = func.clock_timestamp()
-    location.updated_at = func.clock_timestamp()
-    _commit_location(db)
+    if not media.storage_root().is_dir():
+        raise media.MediaError(503, "Media storage is unavailable")
+    db.delete(location)
+    db.commit()
+    media.remove_location_media(location_id)
 
 
 def list_locations(db: Session, has_coordinates: bool = False, document_id: int | None = None) -> list[LocationRead]:

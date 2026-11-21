@@ -238,7 +238,7 @@ erDiagram
 
 - A document can mention **many** locations; a location can appear in **many** documents. The association is recorded in `document_locations` (composite PK, no extra columns).
 - Deleting a **document** permanently removes its database row, pages, location links, OCR jobs, and stored image/PDF files. Active OCR must finish first. Deleting an image nulls `ocr_pdf_key` to flag a re-run. Previously soft-deleted documents are not purged by this change.
-- Deleting a **location** soft-deletes it; existing `document_locations` rows are preserved but the location is excluded from map and filter results.
+- Deleting a **location** permanently removes its record, photos, stored files, and document links; linked documents remain. Previously soft-deleted locations are not purged.
 - Image and PDF bytes are **never** stored in the database — only their relative storage keys. Keys are never sent to browsers; images and searchable PDFs are delivered through authenticated API endpoints (SRS 5.1).
 
 Document uploads accept JPEG and PNG files up to 20 MiB, or Nikon NEF files up to 64 MiB. Decoded images must be no larger than 40 million pixels or 12,000 pixels on either side; this excludes some 45 MP cameras unless their scans are resized first. The API prepares at most two uploads at once per backend process to limit memory use during RAW conversion.
@@ -310,7 +310,7 @@ Invalid parameters return 422. The full endpoint list with request/response shap
 - `GET /api/locations` — implemented authenticated location list with original and modern names and their IDs; `has_coordinates=true` filters to map-ready records; optional `document_id` filters to places linked to an active document, and `document_count` reports active linked writings. See [Map explorer](docs/map-view.md)
 - `GET /api/locations/{id}` — full detail with nested `images[]` and linked `documents[]`
 - `PATCH /api/locations/{id}` — implemented: partial metadata update; coordinates must be sent together (both null clears them); returns updated location detail
-- `DELETE /api/locations/{id}` — implemented: soft-delete; preserves `document_locations` rows, photos, and stored files
+- `DELETE /api/locations/{id}` — permanently delete the location, its photos, files, and document links; linked documents remain
 - `POST /api/locations/{id}/images` — upload a location photograph
 - `POST /api/documents/{id}/locations` — implemented: link a location to a document
 - `DELETE /api/documents/{id}/locations/{location_id}` — implemented: remove the association
@@ -358,9 +358,9 @@ Coordinates must be sent together, within their geographic bounds, or both
 `null` to remove the map position. Unknown fields and invalid input return 422;
 names reserved by another location (including a deleted one) return 409.
 
-DELETE returns an empty 204 and soft-deletes the place. It disappears from
-location lists, document places, search, and filters; its document links,
-photo rows, and files remain stored. Missing and already deleted locations
+DELETE returns an empty 204 and permanently deletes the place, its photos,
+stored files, and document links. Linked documents remain. Previously soft-deleted
+places remain stored and continue to reserve their names. Missing and already deleted locations
 return 404 for both write endpoints. Writes lock only the location row through
 commit, coordinating with association writes without acquiring document locks
 in reverse order. No migration is needed.
@@ -387,6 +387,6 @@ L3 owns the additive `DocumentRead.locations` integration specified by #35;
 #26's list/create behavior is preserved. Association transactions acquire
 `FOR UPDATE` locks on the live document first, then the live location, and hold
 them through commit. Future #27 and location lifecycle writers must coordinate
-this same order when locking both parents; soft deletion preserves associations.
+this same order when locking both parents; permanent location deletion removes associations.
 The existing composite primary key enforces uniqueness, and only its PostgreSQL
 unique-violation error is translated to `409`. No schema migration is added.
