@@ -1,9 +1,9 @@
+import { matchesPlaceSearch } from './placeSearch.js'
+
 export const hasCoordinates = place => Number.isFinite(place.latitude) && Number.isFinite(place.longitude)
   && Math.abs(place.latitude) <= 90 && Math.abs(place.longitude) <= 180
 export function filterMapPlaces(places, query = '') {
-  const term = query.trim().toLocaleLowerCase()
-  return places.filter(place => !term || [place.name, place.modern_name, place.region, place.kind]
-    .some(value => value?.toLocaleLowerCase().includes(term)))
+  return places.filter(place => matchesPlaceSearch(place, query))
 }
 export function groupMapPlaces(places) {
   const groups = new Map()

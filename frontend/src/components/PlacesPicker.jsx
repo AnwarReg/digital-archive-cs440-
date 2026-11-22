@@ -9,7 +9,7 @@ import styles from './PlacesPicker.module.css'
 // archive yet can be created here ("+ New place") and is chosen straight away. Controlled: `chosen`
 // is a list of { id, name }, and the parent decides what adding or removing means.
 // `hideLabel` keeps the label for screen readers only, for pages that already head the section "Places".
-export default function PlacesPicker({ chosen, onAdd, onRemove, disabled = false, hint, hideLabel = false }) {
+export default function PlacesPicker({ chosen, onAdd, onRemove, disabled = false, hint, hideLabel = false, editorMode = false }) {
   const [places, setPlaces] = useState(null)
   const [loadError, setLoadError] = useState(null)
   const [attempt, setAttempt] = useState(0)
@@ -68,19 +68,26 @@ export default function PlacesPicker({ chosen, onAdd, onRemove, disabled = false
     else if (event.key === 'Escape') setOpen(false)
   }
 
-  return <div className={styles.picker}>
-    <label className={hideLabel ? styles.srOnly : styles.label} htmlFor={`${id}-input`}>Places <small>optional</small></label>
-    {chosen.length > 0 && <ul className={styles.chips} aria-label="Chosen places">
+  return <div className={`${styles.picker} ${editorMode ? styles.editorPicker : ''}`}>
+    {editorMode && <div className={styles.linkedHeading}>
+      <strong>Linked places ({chosen.length})</strong>
+      <span>Remove a link here, or search below to add a place.</span>
+    </div>}
+    {!chosen.length && editorMode && <p className={styles.emptyLinked}>No places linked yet.</p>}
+    <label className={hideLabel && !editorMode ? styles.srOnly : styles.label} htmlFor={`${id}-input`}>
+      {editorMode ? 'Add a place' : <>Places <small>optional</small></>}
+    </label>
+    {chosen.length > 0 && <ul className={editorMode ? `${styles.chips} ${styles.editChips}` : styles.chips} aria-label="Chosen places">
       {chosen.map(place => <li key={place.id}>
         <span>{place.name}</span>
-        <button type="button" aria-label={`Remove ${place.name}`} disabled={disabled} onClick={() => onRemove(place)}>×</button>
+        <button type="button" aria-label={editorMode ? `Remove ${place.name} from this file` : `Remove ${place.name}`} disabled={disabled} onClick={() => onRemove(place)}>{editorMode ? 'Remove from file' : '×'}</button>
       </li>)}
     </ul>}
     <div className={styles.combo}>
       <input id={`${id}-input`} type="text" role="combobox" autoComplete="off"
         aria-expanded={showList} aria-controls={listId} aria-autocomplete="list"
         aria-activedescendant={showList && current >= 0 ? optionId(current) : undefined}
-        placeholder={places ? 'Search by name, modern name or region' : loadError ? 'Places unavailable' : 'Loading places…'}
+        placeholder={places ? editorMode ? 'Search names, regions, types or descriptions' : 'Search by name, region, type or description' : loadError ? 'Places unavailable' : 'Loading places…'}
         value={query} disabled={disabled || places === null || creating !== null}
         onChange={event => { setQuery(event.target.value); setOpen(true); setActive(0) }}
         onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={onKeyDown} />

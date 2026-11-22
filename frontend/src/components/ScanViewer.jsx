@@ -33,6 +33,7 @@ export default function ScanViewer({ src, alt, pager, highlight, tall = false, f
   const frame = useRef(null)
   const viewport = useRef(null)
   const drag = useRef(null)
+  const dragMoved = useRef(false)
   const anchor = useRef(null)
   const zoomRef = useRef(zoom)
   const marker = useRef(null)
@@ -184,11 +185,14 @@ export default function ScanViewer({ src, alt, pager, highlight, tall = false, f
     </div>
 
     <div ref={viewport} className={`${styles.viewport} ${zoomed ? styles.zoomed : ''}`} tabIndex={0} style={height ? { height: `${height}px` } : undefined}
-      aria-label={`${alt}. Double-click or Ctrl and scroll to zoom; drag to move around when zoomed${pager ? '; left and right arrow keys turn the page' : ''}.`}
+      aria-label={`${alt}. Click or Ctrl and scroll to zoom; drag to move around when zoomed${pager ? '; left and right arrow keys turn the page' : ''}.`}
       onKeyDown={onKeyDown}
-      onDoubleClick={event => zoomTo(zoomed ? MIN_ZOOM : DOUBLE_CLICK_ZOOM, event.clientX, event.clientY)}
-      onPointerDown={event => { if (zoomed && event.button === 0) { drag.current = { x: event.clientX, y: event.clientY, left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop }; event.currentTarget.setPointerCapture(event.pointerId) } }}
-      onPointerMove={event => { if (drag.current) { event.currentTarget.scrollLeft = drag.current.left + drag.current.x - event.clientX; event.currentTarget.scrollTop = drag.current.top + drag.current.y - event.clientY } }}
+      onClick={event => {
+        if (dragMoved.current) { dragMoved.current = false; return }
+        if (!zoomed) zoomTo(DOUBLE_CLICK_ZOOM, event.clientX, event.clientY)
+      }}
+      onPointerDown={event => { if (zoomed && event.button === 0) { dragMoved.current = false; drag.current = { x: event.clientX, y: event.clientY, left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop }; event.currentTarget.setPointerCapture(event.pointerId) } }}
+      onPointerMove={event => { if (drag.current) { if (Math.abs(event.clientX - drag.current.x) > 4 || Math.abs(event.clientY - drag.current.y) > 4) dragMoved.current = true; event.currentTarget.scrollLeft = drag.current.left + drag.current.x - event.clientX; event.currentTarget.scrollTop = drag.current.top + drag.current.y - event.clientY } }}
       onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}>
       <div className={styles.stage}>
         {failed || !src ? <p className={styles.message} role="alert">This image could not be loaded. <button onClick={() => { setFailed(false); setLoaded(false) }}>Retry</button></p> : <>

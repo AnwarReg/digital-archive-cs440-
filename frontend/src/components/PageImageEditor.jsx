@@ -27,7 +27,7 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initialC
   const rotatedUrl = useRotatedImageUrl(sourceUrl, localRotation)
   const rotation = sourceUrl ? localRotation : image.rotation || 0
   const locked = busy || rotating
-  const previewBusy = (!!sourceUrl || !!fineAngle) && !rotatedUrl
+  const previewBusy = !!sourceUrl && !rotatedUrl
   const canStraighten = !!sourceUrl || (!image.crop_box && !image.split_id)
   const validCrop = box.right > box.left + 1 && box.bottom > box.top + 1 &&
     (box.left > 0 || box.top > 0 || box.right < 100 || box.bottom < 100)
