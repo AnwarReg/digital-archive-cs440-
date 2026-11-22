@@ -2,7 +2,7 @@ from datetime import datetime
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 
 class DocumentBase(BaseModel):
@@ -72,6 +72,13 @@ class DocumentRead(DocumentBase):
     created_at: datetime
     updated_at: datetime
     locations: list[DocumentLocationRead] = Field(default_factory=list)
+    ocr_pdf_key: str | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def has_searchable_pdf(self) -> bool:
+        # The latest OCR job can be done while an image edit has invalidated its PDF.
+        return bool(self.ocr_pdf_key)
 
 
 class DocumentPatch(BaseModel):

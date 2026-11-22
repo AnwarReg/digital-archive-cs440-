@@ -333,7 +333,7 @@ function Document({ route }) {
   // The job status gives an early availability hint; the download endpoint still
   // handles 404 if another edit invalidates the PDF before the user clicks.
   const hasCorrections = pages?.some(page => page.ocr_corrected)
-  const pdfReady = Boolean(pages) && !hasCorrections && pdfJobRequest.data?.status === 'done'
+  const pdfReady = Boolean(pages) && record.has_searchable_pdf && !hasCorrections && pdfJobRequest.data?.status === 'done'
   function showPage(page) { if (page) window.location.hash = href({ ...route, image: page.id }) }
   async function downloadPdf() {
     setPdfLoading(true)
@@ -380,7 +380,8 @@ function Document({ route }) {
       <div className={styles.detailActions}>
         <a className={`${styles.outlineButton} ${styles.compactOutlineButton}`} href={backHref}><span aria-hidden="true">← </span><span>Back to results</span></a>
         <div className={styles.pdfDownloadGroup}>
-          {!pdfReady && <p className={styles.pdfStatus} role="status">OCR status: {ocrStatusLabel(pdfJobRequest.data, !pdfJobRequest.loading, pdfJobRequest.error)}
+          {!pdfReady && <p className={styles.pdfStatus} role="status">OCR status: {!hasCorrections && !record.has_searchable_pdf && pdfJobRequest.data?.status === 'done'
+            ? 'Text recognition needed after image edits' : ocrStatusLabel(pdfJobRequest.data, !pdfJobRequest.loading, pdfJobRequest.error)}
             {(pdfJobRequest.error || ['pending', 'processing'].includes(pdfJobRequest.data?.status)) &&
               <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
           </p>}
@@ -397,7 +398,7 @@ function Document({ route }) {
 
     <div className={`${styles.detailLayout} ${scanShape === 'wide' ? styles.wideScan : ''}`} ref={viewerArea}>
       {selected
-        ? <ScanViewer tall src={pageImageUrl(record.id, selected.id)}
+        ? <ScanViewer tall src={pageImageUrl(record.id, selected.id, 'full', selected.image_version)}
           alt={`${selected.filename}, ${pageSubtitle(selected, record.reference)}`}
           highlight={markedLine == null ? undefined : selected.text_lines?.[markedLine]?.bbox}
           focus={zoomToLine} onShape={setScanShape}

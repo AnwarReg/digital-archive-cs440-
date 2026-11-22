@@ -63,7 +63,7 @@ export function useUploadQueue({ onSettled } = {}) {
       const key = pageStem(file.name)
       const url = canPreview(file.name) ? URL.createObjectURL(file) : null
       if (url) previews.current.set(key, url)
-      return { key, file, url, position: null, status: 'ready', progress: 0, error: null, preparation: { crop: null, split: null } }
+      return { key, file, url, position: null, status: 'ready', progress: 0, error: null, preparation: { crop: null, split: null, rotation: 0 } }
     }) })
   }
 
@@ -72,8 +72,12 @@ export function useUploadQueue({ onSettled } = {}) {
     const item = latest.current.find(entry => entry.key === key)
     if (item) dispatch({ type: 'patch', key, patch: { preparation: { ...item.preparation, [kind]: value } } })
   }
+  function prepareRotation(key, rotation) {
+    // A turn changes the preview coordinate frame, so old crop and split drafts no longer apply.
+    dispatch({ type: 'patch', key, patch: { preparation: { crop: null, split: null, rotation } } })
+  }
   function clearPreparation(key) {
-    dispatch({ type: 'patch', key, patch: { preparation: { crop: null, split: null } } })
+    dispatch({ type: 'patch', key, patch: { preparation: { crop: null, split: null, rotation: 0 } } })
   }
   function clear() {
     items.forEach(item => release(item.key))
@@ -96,7 +100,7 @@ export function useUploadQueue({ onSettled } = {}) {
           onProgress: progress => dispatch({ type: 'patch', key: item.key, patch: { progress } }),
         })
         // Keep choices from successful pages until any failed uploads have been retried.
-        if (item.preparation?.crop || item.preparation?.split) {
+        if (item.preparation?.crop || item.preparation?.split || item.preparation?.rotation) {
           pendingPreparation.current.set(page.id, { documentId, fileName: item.file.name, preparation: item.preparation })
         }
         uploadedCount.current += 1
@@ -198,7 +202,7 @@ export function useUploadQueue({ onSettled } = {}) {
     items, skipped, busy, error, completion, counts,
     // The arrangement can change until the first upload starts.
     editable: !busy && items.every(item => item.status === 'ready'),
-    add, remove, clear, prepare, clearPreparation,
+    add, remove, clear, prepare, prepareRotation, clearPreparation,
     move: (key, to) => dispatch({ type: 'move', key, to }),
     sort: () => dispatch({ type: 'sort' }),
     upload, retryFailed,

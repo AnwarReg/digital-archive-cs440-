@@ -127,16 +127,18 @@ export default function EditFiles({ route }) {
     if (busy || transcriptDirty || labelSavePending || ocrProcessing) return
     setBusy(true); setPageNotice(null)
     try {
-      const result = kind === 'split'
-        ? await documentsApi.splitImage(id, image.id, value)
-        : await documentsApi.cropImage(id, image.id, value)
+      const result = kind === 'split' ? await documentsApi.splitImage(id, image.id, value)
+        : kind === 'rotate' ? await documentsApi.rotateImage(id, image.id, value)
+          : await documentsApi.cropImage(id, image.id, value)
       const nextId = kind === 'split' ? result[0].id : image.id
       setEditingImageId(nextId)
       // The old transcript belongs to the previous pixels, not the edited page.
       setPageOverrides(current => { const next = { ...current }; delete next[image.id]; return next })
-      setSavedImageEdit({ id: nextId, message: kind === 'split' ? 'Split saved. Review the two pages, then continue.' : 'Crop saved. Continue here or switch to another page.' })
+      setSavedImageEdit({ id: nextId, message: kind === 'split' ? 'Split saved. Review the two pages, then continue.'
+        : kind === 'rotate' ? 'Rotation saved. Continue here or switch to another page.' : 'Crop saved. Continue here or switch to another page.' })
       setPageOrder(null)
-      setPageNotice({ kind: 'success', text: kind === 'split' ? 'Image split into two pages. Start OCR when the pages are ready.' : 'Crop saved. Start OCR when the pages are ready.' })
+      setPageNotice({ kind: 'success', text: kind === 'split' ? 'Image split into two pages. Start OCR when the pages are ready.'
+        : kind === 'rotate' ? 'Page rotated. Start OCR when the pages are ready.' : 'Crop saved. Start OCR when the pages are ready.' })
       setRefresh(current => current + 1)
       return true
     } catch (error) { setPageNotice({ kind: 'error', text: error.message }); return false } finally { setBusy(false) }
@@ -283,11 +285,11 @@ export default function EditFiles({ route }) {
             {jobRequest.error && <button type="button" onClick={jobRequest.retry}>Check status again</button>}
           </div>
           {!pagesRequest.data ? <p role={pagesRequest.error ? 'alert' : 'status'}>{pagesRequest.error?.message || 'Loading pages…'} {pagesRequest.error && <button type="button" onClick={pagesRequest.retry}>Retry loading pages</button>}</p> : pages.length === 0 ? <p>This document has no scanned pages.</p> : <>
-            <EditorGallery photos={orderedPages.map(image => ({ ...image, caption: `Page ${displayPageLabel(image)}`, image_url: pageImageUrl(id, image.id) }))}
+            <EditorGallery photos={orderedPages.map(image => ({ ...image, caption: `Page ${displayPageLabel(image)}`, image_url: pageImageUrl(id, image.id, 'full', image.image_version) }))}
               name={record.reference} selectedId={selectedPage?.id} onSelect={selectPage} selectionDisabled={busy || transcriptSaving}
               onDelete={photo => removePage(orderedPages.find(image => image.id === photo.id))}
               disabled={busy || transcriptDirty || labelSavePending || ocrActive} deleting={deletingId !== null} />
-            {selectedPage && <TranscriptEditor key={`${selectedPage.id}:${selectedPage.image_key}`} documentId={id} page={selectedPage}
+            {selectedPage && <TranscriptEditor key={`${selectedPage.id}:${selectedPage.image_version}`} documentId={id} page={selectedPage}
               disabled={busy || ocrActive || jobRequest.loading || Boolean(jobRequest.error)} onDirty={setTranscriptDirty}
               onBusy={setTranscriptSaving}
               onSaved={image => setPageOverrides(current => ({ ...current, [image.id]: { ocr_text: image.ocr_text, ocr_corrected: image.ocr_corrected } }))} />}
@@ -296,12 +298,12 @@ export default function EditFiles({ route }) {
                 <div className={styles.orderControls} aria-label={`Reorder ${displayPageLabel(image)}`}><button type="button" aria-label={`Move ${displayPageLabel(image)} earlier`} disabled={busy || transcriptDirty || labelSavePending || ocrActive || index === 0} onClick={() => movePage(image.id, -1)}>↑</button><button type="button" aria-label={`Move ${displayPageLabel(image)} later`} disabled={busy || transcriptDirty || labelSavePending || ocrActive || index === orderedPages.length - 1} onClick={() => movePage(image.id, 1)}>↓</button></div>
               </div><div className={styles.imageActions}>
                 <button type="button" disabled={busy || transcriptSaving} aria-pressed={selectedPage?.id === image.id} onClick={() => selectPage(image.id)}>Preview / edit transcript</button>
-                <button type="button" disabled={busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => setEditingImageId(current => current === image.id ? null : image.id)}>Crop / split</button>
+                <button type="button" disabled={busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => setEditingImageId(current => current === image.id ? null : image.id)}>Crop / split / rotate</button>
                 {image.crop_box && JSON.stringify(image.crop_box) !== JSON.stringify(image.crop_base_box) && <button type="button" disabled={busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => undoImageEdit('crop', image)}>Undo crop</button>}
                 {image.split_id && pages.filter(page => page.split_id === image.split_id).length === 2 && <button type="button" disabled={busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => undoImageEdit('split', image)}>Undo split</button>}
                 <button type="button" disabled={busy || transcriptDirty || labelSavePending || ocrActive} className={styles.danger} onClick={() => removePage(image)}>{deletingId === image.id ? 'Deleting…' : 'Delete page'}</button>
               </div>
-              {editingImageId === image.id && <PageImageEditor key={`${image.id}:${image.image_key}`} documentId={id} image={image} busy={busy || transcriptDirty} onApply={applyImageEdit} onClose={() => setEditingImageId(null)}
+              {editingImageId === image.id && <PageImageEditor key={`${image.id}:${image.image_version}`} documentId={id} image={image} busy={busy || transcriptDirty} onApply={applyImageEdit} onClose={() => setEditingImageId(null)}
                 savedMessage={savedImageEdit?.id === image.id ? savedImageEdit.message : null}
                 onPrevious={index > 0 ? () => setEditingImageId(orderedPages[index - 1].id) : null}
                 onNext={index < orderedPages.length - 1 ? () => setEditingImageId(orderedPages[index + 1].id) : null} />}

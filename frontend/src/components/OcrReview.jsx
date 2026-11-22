@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { documentsApi } from '../services/documentsApi'
 import { suggestCropFromImage } from '../services/ocrCrop'
 import ProtectedImage from './ProtectedImage'
+import { pageImageUrl } from '../services/documentPages'
 import styles from './OcrReview.module.css'
 
 const full = () => ({ crop: [0, 0, 1, 1], split_x: null })
@@ -81,7 +82,7 @@ function PageRegion({ documentId, page, onSaved, onDirty, autoSuggest, locked })
     <h4>Image {page.position}{page.page_label ? ` · ${page.page_label}` : ''}</h4>
     <p>{page.filename}</p>
     <div className={styles.preview}>
-      <ProtectedImage src={`/api/documents/${documentId}/images/${page.id}/file`}
+      <ProtectedImage src={pageImageUrl(documentId, page.id, 'full', page.image_version)}
         alt={`Review ${page.filename}`}
         onLoad={event => imageLoaded(event.currentTarget)} />
       <div className={styles.crop} style={{ left: `${percent(left)}%`, top: `${percent(top)}%`, width: `${percent(right - left)}%`, height: `${percent(bottom - top)}%` }} />
