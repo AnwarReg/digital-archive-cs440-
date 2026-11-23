@@ -273,7 +273,7 @@ function PlacesOfFile({ locations }) {
           {meta && <span>{meta}</span>}
 <div className={styles.associatedPhoto}>
   {place?.thumbnail
-    ? <Thumbnail key={place.thumbnail} src={place.thumbnail.replace(/([?&])variant=thumbnail(?=&|$)/, '$1variant=full')} alt={`Photograph of ${location.name}`} className={styles.associatedPhotoImage} />
+    ? <Thumbnail key={place.thumbnail} src={place.thumbnail} alt={`Photograph of ${location.name}`} className={styles.associatedPhotoImage} />
     : <small>{place ? 'No photograph added yet' : detailsError ? 'Place details could not be loaded' : 'Loading place photograph…'}</small>}
 </div>
 <a href={href({ view: 'location', id: location.id })} tabIndex={-1}>Open location →</a>

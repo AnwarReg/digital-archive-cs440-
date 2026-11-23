@@ -20,7 +20,7 @@ export function buildHomeChapters(documents = [], places = [], limit = 8) {
       description: place.description || 'Explore the photographs and writings connected to this place.',
       facts: [['Kind', place.kind], ['Region', place.region]].filter(([, value]) => value),
       href: `#${new URLSearchParams({ view: 'location', id: place.id })}`,
-      covers: place.thumbnail ? [{ src: place.thumbnail.replace(/([?&])variant=thumbnail(?=&|$)/, '$1variant=full'), kind: 'place', alt: `Photograph of ${place.name}`, label: 'Place photograph' }] : [],
+      covers: place.thumbnail ? [{ src: place.thumbnail, kind: 'place', alt: `Photograph of ${place.name}`, label: 'Place photograph' }] : [],
     })
   }
   for (const document of documents) {
@@ -33,7 +33,7 @@ export function buildHomeChapters(documents = [], places = [], limit = 8) {
       description: document.summary || 'Open this writing to read its scanned pages and available transcription.',
       facts: [['Dates', years(document)], ['Subjects', document.subjects?.join(' · ')], ['Places', document.locations?.join(' · ')]].filter(([, value]) => value),
       href: `#${new URLSearchParams({ view: 'document', id: document.id })}`,
-      covers: documentCoverCandidates(document, places, { fullSize: true }),
+      covers: documentCoverCandidates(document, places),
     })
     const linked = places.find(place => document.locations?.includes(place.name) && !seen.has(`place:${place.id}`))
     if (linked) addPlace(linked)

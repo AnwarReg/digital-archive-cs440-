@@ -280,6 +280,30 @@ def test_delete_location_storage_unavailable_preserves_record(client, db_session
     assert db_session.get(Location, location_id) is not None
 
 
+def test_delete_location_can_retry_after_unsafe_media_path(client, db_session, private_media_root):
+    from app.models import Document, DocumentLocation
+
+    location = Location(name="Retry cleanup")
+    document = Document(reference="TEST/retry-cleanup")
+    db_session.add_all([location, document])
+    db_session.flush()
+    link_key = (document.id, location.id)
+    db_session.add(DocumentLocation(document_id=document.id, location_id=location.id))
+    db_session.commit()
+    url = f"/api/locations/{location.id}"
+    folder = private_media_root / "locations" / str(location.id)
+    folder.parent.mkdir(exist_ok=True)
+    folder.symlink_to(private_media_root, target_is_directory=True)
+
+    assert client.delete(url).status_code == 500
+    db_session.expire_all()
+    assert client.get(url).status_code == 200
+    assert db_session.get(DocumentLocation, link_key) is not None
+    folder.unlink()
+    assert client.delete(url).status_code == 204
+    assert client.get(url).status_code == 404
+
+
 def test_delete_previously_soft_deleted_location_preserves_record(client, db_session):
     location = Location(name="Legacy deleted", deleted_at=datetime.now(timezone.utc))
     db_session.add(location)

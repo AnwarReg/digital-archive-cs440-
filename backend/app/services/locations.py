@@ -63,11 +63,14 @@ def update_location(db: Session, location_id: int, payload: LocationPatch) -> Lo
 
 def delete_location(db: Session, location_id: int) -> None:
     location = _lock_location(db, location_id)
-    if not media.storage_root().is_dir():
-        raise media.MediaError(503, "Media storage is unavailable")
-    db.delete(location)
-    db.commit()
-    media.remove_location_media(location_id)
+    try:
+        db.delete(location)
+        db.flush()
+        media.remove_location_media(location_id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
 
 def list_locations(db: Session, has_coordinates: bool = False, document_id: int | None = None) -> list[LocationRead]:
