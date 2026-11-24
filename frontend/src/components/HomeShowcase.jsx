@@ -1,3 +1,4 @@
+import { useNearViewport } from '../hooks/useNearViewport'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useArchive } from '../hooks/useArchive'
 import { locationsApi } from '../services/locationsApi'
@@ -7,19 +8,20 @@ import styles from './HomeShowcase.module.css'
 
 
 function ChapterImage({ chapter }) {
+  const [frame, visible] = useNearViewport()
   const [failed, setFailed] = useState([])
   const [loaded, setLoaded] = useState(null)
   const cover = chapter.covers.find(item => !failed.includes(item.src))
   const source = cover?.src
   const onError = useCallback(() => setFailed(items => items.includes(source) ? items : [...items, source]), [source])
-  return <>
+  return <div ref={frame} className={styles.chapterImage}>
     {(!cover || loaded !== source) && <div className={styles.imagePlaceholder}>
       <span>{cover ? 'Uncovering the record…' : 'No image available yet'}</span>
       {!cover && <small>You can still explore this {chapter.kind === 'document' ? 'writing' : 'place'}.</small>}
     </div>}
-    {cover && <ProtectedImage src={source} alt={cover.alt} data-kind={cover.kind}
+    {cover && visible && <ProtectedImage src={source} alt={cover.alt} data-kind={cover.kind} decoding="async"
       className={`${styles.image} ${loaded === source ? styles.loaded : ''}`} onError={onError} onLoad={() => setLoaded(source)} />}
-  </>
+  </div>
 }
 
 // Equirectangular Earth texture projected onto a shaded sphere locally.

@@ -26,7 +26,14 @@ test('empty and place-only collections work, and the featured journey stays boun
 test('documents retain partial date ranges and protected scan covers', () => {
   const [chapter] = buildHomeChapters([{ id: 1, reference: 'Test', year_to: 1800, thumbnail_url: '/api/documents/1/images/1/file?variant=thumbnail' }])
   assert.deepEqual(chapter.facts, [['Dates', 'Until 1800']])
-  assert.equal(chapter.covers[0].src, '/api/documents/1/images/1/file?variant=full')
+  assert.equal(chapter.covers[0].src, '/api/documents/1/images/1/file?variant=thumbnail')
+})
+
+test('featured place photographs use thumbnails', () => {
+  const place = { id: 3, name: 'Coast', thumbnail: '/api/locations/3/images/4/file?variant=thumbnail' }
+  const chapters = buildHomeChapters([{ id: 1, reference: 'Test', locations: ['Coast'] }], [place])
+  assert.equal(chapters[0].covers[0].src, place.thumbnail)
+  assert.equal(chapters[1].covers[0].src, place.thumbnail)
 })
 
 test('scroll progression selects one chapter and clamps both ends safely', () => {
