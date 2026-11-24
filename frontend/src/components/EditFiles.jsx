@@ -100,6 +100,8 @@ export default function EditFiles({ route }) {
     if (jobRequest.data?.status === 'done') pagesRequest.retry()
   }, [jobRequest.data?.status, pagesRequest.retry])
   useEffect(() => {
+    if (!['saved', 'adjustment-failed'].includes(pageUpload.completion.state)) return
+    pageUpload.resetCompleted()
     if (pageUpload.completion.state === 'saved') setAddingPages(false)
   }, [pageUpload.completion.state])
 

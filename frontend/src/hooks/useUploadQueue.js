@@ -89,6 +89,15 @@ export function useUploadQueue({ onSettled } = {}) {
     pendingPreparation.current.clear()
   }
 
+  function resetCompleted() {
+    items.forEach(item => release(item.key))
+    dispatch({ type: 'clear' })
+    setSkipped([])
+    setCompletion({ state: 'idle' })
+    uploadedCount.current = 0
+    pendingPreparation.current.clear()
+  }
+
   // Save the arranged images first; editors start OCR after crop and split review.
   async function send(documentId, queue, signal) {
     let failures = 0
@@ -115,16 +124,18 @@ export function useUploadQueue({ onSettled } = {}) {
     if (signal.aborted) return
     if (failures === 0 && uploadedCount.current > 0) {
       // Finish all saved pages after retries so a split cannot change positions mid-batch.
+      let adjustmentFailed = false
       for (const [pageId, item] of pendingPreparation.current) {
         if (item.documentId !== documentId) continue
         try {
           await applyPagePreparation(documentId, pageId, item.preparation)
         } catch (failure) {
+          adjustmentFailed = true
           setError(new Error(`${item.fileName} uploaded, but its image adjustment failed: ${failure.message}. Review it in Edit files.`))
         }
         pendingPreparation.current.delete(pageId)
       }
-      setCompletion({ state: 'saved' })
+      setCompletion({ state: adjustmentFailed ? 'adjustment-failed' : 'saved' })
     }
     onSettled?.()
   }
@@ -206,5 +217,6 @@ export function useUploadQueue({ onSettled } = {}) {
     move: (key, to) => dispatch({ type: 'move', key, to }),
     sort: () => dispatch({ type: 'sort' }),
     upload, retryFailed,
+    resetCompleted,
   }
 }
