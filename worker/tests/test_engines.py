@@ -277,3 +277,43 @@ def test_outline_moves_with_its_region_and_survives_saving():
     assert lines_from_json(lines_to_json([moved]))[0].outline == moved.outline
     # Lines saved before outlines existed still load.
     assert lines_from_json([{'bbox': [0, 0, 1, 1], 'words': []}])[0].outline is None
+
+
+# --- document summary and keywords ---------------------------------------------------
+
+def _answer(content, finish_reason='stop'):
+    requests = []
+
+    def create(**request):
+        requests.append(request)
+        choice = SimpleNamespace(message=SimpleNamespace(content=content), finish_reason=finish_reason)
+        return SimpleNamespace(choices=[choice], usage=None)
+
+    engine = GeminiEngine('test-key')
+    engine._client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    return engine, requests
+
+
+def test_description_gives_a_summary_and_clean_keywords():
+    engine, requests = _answer('```json\n{"summary": " Letters from Cape Coast Castle. ", "keywords": '
+                               '["Cape Coast Castle", "cape coast castle", " brandy. ", 7, "", "' + 'x' * 80 + '"]}\n```')
+
+    summary, keywords = engine.describe('Gentlemen')
+
+    assert summary == 'Letters from Cape Coast Castle.'
+    assert keywords == ['Cape Coast Castle', 'brandy'], 'duplicates, non-text, empty and over-long keywords are dropped'
+    # Thinking counts against max_tokens; it must be capped below the total.
+    assert requests[0]['extra_body']['reasoning']['max_tokens'] < requests[0]['max_tokens']
+
+
+def test_keywords_are_limited_to_ten():
+    engine, _ = _answer('{"summary": "A ledger.", "keywords": [' + ', '.join(f'"word {n}"' for n in range(14)) + ']}')
+    assert len(engine.describe('text')[1]) == 10
+
+
+def test_an_unusable_description_is_not_saved():
+    for content, reason in (('Just a summary, no JSON.', 'stop'), ('{"summary": "", "keywords": []}', 'stop'),
+                            ('{"summary": "Cut', 'length')):
+        engine, _ = _answer(content, reason)
+        with pytest.raises((ValueError, RuntimeError)):
+            engine.describe('text')

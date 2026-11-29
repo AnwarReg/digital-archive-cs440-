@@ -275,6 +275,7 @@ def update_ocr_region(db: Session, document_id: int, image_id: int, selection: O
     image.ocr_corrected = False
     document.ocr_pdf_key = None
     document.summary = None
+    document.keywords = []
     # New uploads wait for the editor's confirmation; published documents
     # require a replacement PDF when their selected region changes.
     if old_pdf_key:
@@ -318,6 +319,7 @@ def save_transcript(db: Session, document_id: int, image_id: int, data: Transcri
     image.ocr_lines = []
     document.ocr_pdf_key = None
     document.summary = None
+    document.keywords = []
     document.updated_at = func.now()
     db.commit()
     media.remove_searchable_pdf(old_pdf_key, document_id)
@@ -435,6 +437,7 @@ def delete_image(db: Session, document_id: int, image_id: int) -> None:
     # saved OCR lines and does not generate a new summary, so invalidate the old
     # one here rather than letting publication preserve a summary for deleted text.
     document.summary = None
+    document.keywords = []
     # Split halves share one archived source; delete it only with the last page.
     source_key = image.original_key
     keys = (image.image_key, image.thumbnail_key)
