@@ -28,6 +28,10 @@ class Document(Base):
     year_from: Mapped[int | None] = mapped_column(index=True)
     year_to: Mapped[int | None]
     summary: Mapped[str | None] = mapped_column(Text)
+    # Suggested with the summary from the document's text: people, places, ships, goods, topics.
+    keywords: Mapped[list[str]] = mapped_column(
+        ARRAY(String), default=list, server_default="{}"
+    )
     ocr_pdf_key: Mapped[str | None]
     # Optional notes about the document sent to text recognition with every page.
     ocr_notes: Mapped[str | None] = mapped_column(Text)

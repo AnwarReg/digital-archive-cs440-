@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useArchive } from '../hooks/useArchive'
 import { locationsApi } from '../services/locationsApi'
 import { buildHomeChapters } from '../services/homeChapters'
+import { homeText } from '../services/homeText'
+import { loadHomeText } from '../services/site'
 import ProtectedImage from './ProtectedImage'
 import styles from './HomeShowcase.module.css'
 
@@ -198,33 +200,44 @@ export default function HomeShowcase({ initialQuery = '', navigation }) {
     .map(item => ({ ...item, covers: item.covers.filter(cover => cover.kind === 'place') }))
     .filter(item => item.covers.length > 0)
   const ready = !documents.loading && places !== null
+  // Text editors changed in the editor area; every other piece shows the original wording.
+  const [saved, setSaved] = useState({})
+  useEffect(() => {
+    const controller = new AbortController()
+    loadHomeText({ signal: controller.signal }).then(setSaved).catch(() => {})
+    return () => controller.abort()
+  }, [])
+  const t = key => homeText(saved, key)
+  // Headings keep the line breaks an editor typed.
+  const lines = key => t(key).split('\n').flatMap((line, index) => index ? [<br key={index} />, line] : [line])
   function retry() { documents.retry(); setPlaces(null); setAttempt(value => value + 1) }
   return <div className={styles.page}>
     <header className={styles.introduction}>
-      <p className={styles.eyebrow}>FOLLOW A THREAD THROUGH THE ARCHIVE</p>
-      <h1>History lives in the places<br />we remember.</h1>
-      <p className={styles.heroCopy}>Explore writings and places connected to the trans-Atlantic slave trade. Follow the original records, discover their context, and make connections across the archive.</p>
+      <p className={styles.eyebrow}>{t('hero_eyebrow')}</p>
+      <h1>{lines('hero_title')}</h1>
+      <p className={styles.heroCopy}>{t('hero_text')}</p>
       <div className={styles.heroActions}><a className={styles.openRecord} href="#view=browse">Explore the archive →</a><a href="#view=locations">Discover places ↗</a></div>
-      <p className={styles.heroFootnote}>WRITINGS · PLACES · HISTORICAL CONNECTIONS</p>
+      <p className={styles.heroFootnote}>{t('hero_footnote')}</p>
     </header>
     <div className={styles.heroNavigation}>{navigation}</div>
     <section id="welcome" tabIndex={-1} className={styles.welcome} aria-labelledby="welcome-title">
-      <div><p className={styles.eyebrow}>WELCOME TO THE DIGITAL ARCHIVE</p><h2 id="welcome-title">Original records.<br />New connections.</h2></div>
-      <div><p>This collection brings together archival writings and the places connected to the trans-Atlantic slave trade. Read original scanned pages, explore available transcriptions, and follow the geographical connections within the records.</p>
+      <div><p className={styles.eyebrow}>{t('welcome_eyebrow')}</p><h2 id="welcome-title">{lines('welcome_title')}</h2></div>
+      <div><p>{t('welcome_text')}</p>
       <form className={styles.homeSearch} role="search" onSubmit={event => { event.preventDefault(); const query = new FormData(event.currentTarget).get('q').trim(); window.location.hash = new URLSearchParams({ view: 'browse', q: query }).toString() }}>
         <label className={styles.srOnly} htmlFor="collection-search">Search the archive</label><input id="collection-search" name="q" type="search" defaultValue={initialQuery} placeholder="Search a place, reference, or phrase…" /><button type="submit">Search →</button>
       </form></div>
     </section>
     <section id="explore" tabIndex={-1} className={styles.exploreSection} aria-labelledby="explore-title">
-      <p className={styles.eyebrow}>FIND YOUR STARTING POINT</p><h2 id="explore-title">Explore the archive</h2>
+      <p className={styles.eyebrow}>{t('explore_eyebrow')}</p><h2 id="explore-title">{lines('explore_title')}</h2>
       <div className={styles.pathways}>
-        <a href="#view=browse"><span className={styles.pathNumber}>01 / WRITINGS</span><h3>Read the records</h3><p>Browse archival writings, scanned pages, and available transcriptions.</p><span className={styles.pathAction}>Browse the collection <span aria-hidden="true">↗</span></span></a>
-        <a href="#view=locations"><span className={styles.pathNumber}>02 / PLACES</span><h3>Discover the places</h3><p>Explore photographs and the writings connected to each location.</p><span className={styles.pathAction}>Discover places <span aria-hidden="true">↗</span></span></a>
-        <a href="#view=map"><span className={styles.pathNumber}>03 / GEOGRAPHY</span><h3>Follow the connections</h3><p>Navigate the map to see where the archive’s records lead.</p><span className={styles.pathAction}>Open the map <span aria-hidden="true">↗</span></span></a>
+        {[[1, '#view=browse'], [2, '#view=locations'], [3, '#view=map']].map(([n, target]) => <a key={n} href={target}>
+          <span className={styles.pathNumber}>{t(`path${n}_label`)}</span><h3>{lines(`path${n}_title`)}</h3><p>{t(`path${n}_text`)}</p>
+          <span className={styles.pathAction}>{t(`path${n}_action`)} <span aria-hidden="true">↗</span></span>
+        </a>)}
       </div>
     </section>
     <section id="featured" tabIndex={-1} className={styles.featuredSection} aria-label="Featured writings">
-      <div className={styles.featuredHeading}><div><p className={styles.eyebrow}>A CLOSER LOOK</p><h2>Featured writings</h2></div><a href="#view=browse">Browse all writings ↗</a></div>
+      <div className={styles.featuredHeading}><div><p className={styles.eyebrow}>{t('featured_eyebrow')}</p><h2>{lines('featured_title')}</h2></div><a href="#view=browse">Browse all writings ↗</a></div>
       {!ready && <p role="status">Opening the collection…</p>}
       {(documents.error || places?.error) && <p role="alert">Part of the collection could not be loaded. <button type="button" onClick={retry}>Try again</button></p>}
       {ready && chapters.length > 0 && <ul className={styles.featuredGrid}>
@@ -238,7 +251,7 @@ export default function HomeShowcase({ initialQuery = '', navigation }) {
       {ready && !chapters.length && !documents.error && !places?.error && <p>Featured writings will appear here when their linked places have photographs. <a href="#view=browse">Browse the archive →</a></p>}
     </section>
     <section id="geography" tabIndex={-1} className={styles.world} aria-labelledby="world-heading">
-      <div><p className={styles.eyebrow}>A CONNECTED HISTORY</p><h2 id="world-heading">Explore the places in the archive.</h2><p>Follow the gold markers to real places in the collection. Select a place to discover its photographs and connected writings.</p><a className={styles.openRecord} href="#view=map">Open full map ↗</a></div>
+      <div><p className={styles.eyebrow}>{t('places_eyebrow')}</p><h2 id="world-heading">{lines('places_title')}</h2><p>{t('places_text')}</p><a className={styles.openRecord} href="#view=map">Open full map ↗</a></div>
       {places === null ? <p role="status">Loading archive places…</p> : places.error ? <p role="alert">Places could not be loaded. <button type="button" onClick={retry}>Try again</button></p> : <InteractiveGlobe
         key={places.data.map(place => `${place.id}:${place.latitude}:${place.longitude}`).join('|')}
         places={places.data.filter(place => Number.isFinite(place.latitude) && Number.isFinite(place.longitude) && Math.abs(place.latitude) <= 90 && Math.abs(place.longitude) <= 180)} /> }

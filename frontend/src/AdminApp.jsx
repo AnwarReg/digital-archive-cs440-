@@ -5,13 +5,14 @@ import UploadPages from './components/UploadPages'
 import EditFiles from './components/EditFiles'
 import LocationPage, { LocationsList } from './components/LocationPage'
 import OcrExamplesPage from './components/OcrExamplesPage'
+import HomepageEditor from './components/HomepageEditor'
 import { getSiteConfig, updateSite } from './services/site.js'
 import styles from './App.module.css'
 
 // The editor area (/admin/) is a separate entry from the public reader, so the
 // public site can open to readers later (#74) without carrying any edit controls.
-const ADMIN_NAV = [['upload', 'Add documents'], ['edit', 'Edit files'], ['locations', 'Places'], ['examples', 'OCR examples']]
-const TITLES = { upload: 'Add documents', edit: 'Edit files', locations: 'Places', location: 'Places', examples: 'OCR examples' }
+const ADMIN_NAV = [['upload', 'Add documents'], ['edit', 'Edit files'], ['locations', 'Places'], ['examples', 'OCR examples'], ['homepage', 'Homepage']]
+const TITLES = { upload: 'Add documents', edit: 'Edit files', locations: 'Places', location: 'Places', examples: 'OCR examples', homepage: 'Homepage' }
 
 function readRoute() { return Object.fromEntries(new URLSearchParams(window.location.hash.slice(1))) }
 
@@ -87,6 +88,7 @@ export default function AdminApp() {
         : view === 'locations' ? <LocationsList editable />
           : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} editable />
             : view === 'examples' ? <OcrExamplesPage />
+            : view === 'homepage' ? <HomepageEditor />
             : <div className={styles.empty}><h1>Page not found</h1><a href="#view=upload">Return to the editor area</a></div>}</main>
     <footer className={styles.footer}><strong>Trans-Atlantic Slave Trade</strong><p>CS 440 · Editor area</p></footer></>
 }

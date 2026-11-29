@@ -68,7 +68,7 @@ test('the public site links to the protected editor page without opening editor 
 test('the editor area holds adding documents, editing files and editing places', async () => {
   await mount(AdminApp, '#view=locations')
   try {
-    assert.deepEqual(navLabels(), ['Add documents', 'Edit files', 'Places', 'OCR examples'])
+    assert.deepEqual(navLabels(), ['Add documents', 'Edit files', 'Places', 'OCR examples', 'Homepage'])
     assert.equal(host.querySelector('nav a[aria-current=page]').textContent, 'Places')
     assert.ok([...host.querySelectorAll('button')].some(node => node.textContent.trim() === '＋ Add place'))
     assert.ok(host.querySelector('header a[href="/"]'), 'Link back to the public archive')
@@ -219,5 +219,25 @@ test('reader displays corrected transcript and explains why the PDF is unavailab
     assert.match(host.textContent, /Searchable PDF unavailable after transcript corrections/)
     assert.equal(button('↓ Download searchable PDF').disabled, true)
     assert.equal(host.querySelector('textarea'), null)
+  } finally { await cleanup(); globalThis.fetch = oldFetch; globalThis.ResizeObserver = oldResizeObserver }
+})
+
+test('a document shows its keywords, each one a search of the archive', async () => {
+  const oldResizeObserver = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} }
+  dom.window.HTMLElement.prototype.scrollTo = () => {}
+  const oldFetch = globalThis.fetch
+  globalThis.fetch = async url => {
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'T 70/30', authors: [], subjects: [], locations: [], summary: 'Letters on building the fort.', keywords: ['Annamaboe', 'lime & bricks'] })
+    if (url === '/api/documents/7/images') return response([{ id: 12, document_id: 7, filename: 'page.jpg', position: 1, page_label: null, ocr_text: 'Gentlemen', ocr_corrected: false, thumbnail_url: '/page.jpg' }])
+    if (url === '/api/ocr-jobs/7') return response({ status: 'done', pages_done: 1, pages_total: 1 })
+    return { ok: false, status: 404 }
+  }
+  try {
+    await mount(App, '#view=document&id=7')
+    await settle()
+    const links = [...host.querySelectorAll('[aria-labelledby="keywords-heading"] a')]
+    assert.deepEqual(links.map(link => link.textContent), ['Annamaboe', 'lime & bricks'])
+    assert.equal(links[1].getAttribute('href'), '#view=browse&q=lime+%26+bricks')
   } finally { await cleanup(); globalThis.fetch = oldFetch; globalThis.ResizeObserver = oldResizeObserver }
 })
