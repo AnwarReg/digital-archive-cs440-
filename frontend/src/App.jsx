@@ -334,7 +334,7 @@ function Document({ route }) {
   // The job status gives an early availability hint; the download endpoint still
   // handles 404 if another edit invalidates the PDF before the user clicks.
   const hasCorrections = pages?.some(page => page.ocr_corrected)
-  const pdfReady = Boolean(pages) && !hasCorrections && pdfJobRequest.data?.status === 'done'
+  const pdfReady = Boolean(pages) && record.has_searchable_pdf && !hasCorrections && pdfJobRequest.data?.status === 'done'
   function showPage(page) { if (page) window.location.hash = href({ ...route, image: page.id }) }
   async function downloadPdf() {
     setPdfLoading(true)
@@ -381,7 +381,8 @@ function Document({ route }) {
       <div className={styles.detailActions}>
         <a className={`${styles.outlineButton} ${styles.compactOutlineButton}`} href={backHref}><span aria-hidden="true">← </span><span>Back to results</span></a>
         <div className={styles.pdfDownloadGroup}>
-          {!pdfReady && <p className={styles.pdfStatus} role="status">OCR status: {ocrStatusLabel(pdfJobRequest.data, !pdfJobRequest.loading, pdfJobRequest.error)}
+          {!pdfReady && <p className={styles.pdfStatus} role="status">OCR status: {!hasCorrections && !record.has_searchable_pdf && pdfJobRequest.data?.status === 'done'
+            ? 'Text recognition needed after image edits' : ocrStatusLabel(pdfJobRequest.data, !pdfJobRequest.loading, pdfJobRequest.error)}
             {(pdfJobRequest.error || ['pending', 'processing'].includes(pdfJobRequest.data?.status)) &&
               <button type="button" onClick={pdfJobRequest.retry}>Check again</button>}
           </p>}
@@ -398,7 +399,7 @@ function Document({ route }) {
 
     <div className={`${styles.detailLayout} ${scanShape === 'wide' ? styles.wideScan : ''}`} ref={viewerArea}>
       {selected
-        ? <ScanViewer tall src={pageImageUrl(record.id, selected.id)}
+        ? <ScanViewer tall src={pageImageUrl(record.id, selected.id, 'full', selected.image_version)}
           alt={`${selected.filename}, ${pageSubtitle(selected, record.reference)}`}
           highlight={markedLine == null ? undefined : selected.text_lines?.[markedLine]?.bbox}
           outline={markedLine == null ? undefined : selected.text_lines?.[markedLine]?.outline}
@@ -475,5 +476,5 @@ export default function App() {
   }, [])
   useEffect(() => { document.title = `${route.view === 'document' ? 'Document viewer · ' : route.view === 'browse' ? 'Browse archive · ' : route.view === 'location' || route.view === 'locations' ? 'Places · ' : route.view === 'map' ? 'Map · ' : ''}Trans-Atlantic Slave Trade | A Digital Archive` }, [route.view])
   const view = route.view || 'home'
-  return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><header className={styles.header}><a className={styles.brand} href={href({ view: 'home' })}><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>A Digital Archive</small></span></a></header>{view !== 'home' && <SiteNav items={NAV_ITEMS} view={view === 'location' ? 'locations' : view} />}<main id="main-content" tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} /> : view === 'locations' ? <LocationsList /> : view === 'map' ? <Suspense fallback={<p className={styles.notice} role="status">Opening the map…</p>}><MapPage route={route} /></Suspense> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><footer className={styles.footer}><div className={styles.footerIdentity}><strong>Trans-Atlantic Slave Trade</strong><p>A Digital Archive</p><p>CS 440 · Professor Traut & project team</p></div><nav className={styles.footerLinks} aria-label="Footer navigation">{NAV_ITEMS.filter(([key]) => key !== 'editor').map(([key, label, path]) => <a key={key} href={path || href({ view: key })}>{label}</a>)}</nav></footer></>
+  return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><header className={styles.header}><a className={styles.brand} href={href({ view: 'home' })}><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>A Digital Archive</small></span></a></header>{view !== 'home' && <SiteNav items={NAV_ITEMS} view={view === 'location' ? 'locations' : view} />}<main id="main-content" data-ui-polish tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} /> : view === 'locations' ? <LocationsList /> : view === 'map' ? <Suspense fallback={<p className={styles.notice} role="status">Opening the map…</p>}><MapPage route={route} /></Suspense> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><footer className={styles.footer}><div className={styles.footerIdentity}><strong>Trans-Atlantic Slave Trade</strong><p>A Digital Archive</p><p>CS 440 · Professor Traut & project team</p></div><nav className={styles.footerLinks} aria-label="Footer navigation">{NAV_ITEMS.filter(([key]) => key !== 'editor').map(([key, label, path]) => <a key={key} href={path || href({ view: key })}>{label}</a>)}</nav></footer></>
 }

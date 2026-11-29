@@ -17,6 +17,22 @@
 .map :global(.leaflet-control-attribution){font-size:10px;background:var(--white)}
 .sidebar{padding:22px;background:var(--white);border:1px solid var(--stone);border-top:2px solid var(--gold);min-width:0}
 .sidebar>h2{font-size:28px;margin:0 0 14px}.searchLabel{display:block;font-size:12px;margin-bottom:7px;color:var(--muted)}.sidebar>input{width:100%;font-size:12px;padding:11px;margin-bottom:12px}
+.placeSearchResults{margin:8px 0 18px;padding:14px 0 10px;border-top:1px solid var(--beige);border-bottom:1px solid var(--beige)}
+.resultsHeading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.resultsHeading h3{margin:0;font-size:17px}
+.resultsHeading>span{flex:none;min-width:24px;padding:3px 7px;border:1px solid var(--gold-soft);border-radius:99px;color:var(--muted);font-size:10px;text-align:center}
+.placeSearchResults>p{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+.placeSearchResults ul{max-height:250px;overflow:auto;list-style:none;margin:0;padding:0}
+.placeSearchResults li{border-top:1px solid var(--beige)}
+.placeSearchResults li button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;padding:9px 7px;border:0;background:transparent;color:var(--ink);text-align:left}
+.placeSearchResults li button:hover,.placeSearchResults li button[aria-pressed=true]{background:var(--beige);color:var(--red)}
+.placeSearchResults li button[aria-pressed=true]{box-shadow:inset 3px 0 0 var(--red);font-weight:600}
+.placeSearchResults li button>span:first-child{min-width:0;font-family:var(--serif);font-size:17px;overflow-wrap:anywhere}
+.placeSearchResults li small{display:block;margin-top:3px;font-family:var(--sans);font-size:10px;color:var(--muted)}
+.placeSearchResults .resultArrow{flex:none;color:var(--red)}
+.selectedPanel{margin-top:18px;padding:16px;border:1px solid var(--stone);border-top:2px solid var(--red);background:color-mix(in srgb,var(--paper) 48%,var(--white))}
+.selectedPanel .selected{margin-top:0;padding-top:0;border-top:0}
+.selectedPanel .closePlace{border-color:var(--gold-soft);background:var(--white)}
 .places{list-style:none;padding:0;margin:0;max-height:350px;overflow:auto}
 .places li{border-bottom:1px solid var(--beige)}.places button{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;width:100%;min-height:52px;padding:12px 4px;background:transparent;border:0;color:var(--ink);font-family:var(--serif);font-size:19px}
 .places button:hover,.places button[aria-pressed=true]{background:var(--beige);color:var(--red)}
@@ -52,7 +68,7 @@
 .selected .placeDescription{font-size:14px;line-height:1.8}
 @media(max-width:850px){.layout{grid-template-columns:1fr}.sidebar{max-height:none;overflow:visible}.photoGallery>img{height:260px}}
 
-.openPhoto{display:block;position:relative;width:100%;padding:0;border:0;background:var(--beige);cursor:zoom-in}
+.openPhoto{display:block;position:relative;width:100%;padding:0;border:0;background:var(--beige);cursor:pointer}
 .openPhoto img{display:block;width:100%;height:230px;object-fit:contain}
 .openPhoto>span{position:absolute;bottom:10px;right:10px;padding:6px 10px;background:var(--white);color:var(--red);font-size:11px;border-radius:4px}
 

@@ -50,10 +50,10 @@ export const documentsApi = {
   searchablePdf: (id, options = {}) => request(documentPath(id, '/searchable-pdf'), { ...options, blob: true }),
   updateImage: (documentId, imageId, payload, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}`), { ...options, method: 'PATCH', body: payload }),
   cropImage: (documentId, imageId, box) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/crop`), { method: 'POST', body: box }),
+  rotateImage: (documentId, imageId, degrees) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/rotate`), { method: 'POST', body: { degrees } }),
   undoCrop: (documentId, imageId) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/undo-crop`), { method: 'POST' }),
   splitImage: (documentId, imageId, fraction) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/split`), { method: 'POST', body: { fraction } }),
   undoSplit: (documentId, imageId) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/undo-split`), { method: 'POST' }),
-  updateOcrRegion: (documentId, imageId, payload, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/ocr-region`), { ...options, method: 'PUT', body: payload }),
   saveTranscript: (documentId, imageId, text, expectedText, options = {}) =>
     request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/transcript`), { ...options, method: 'PUT', body: { ocr_text: text, expected_text: expectedText } })
       .catch(error => {

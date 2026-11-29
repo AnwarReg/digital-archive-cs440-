@@ -56,7 +56,7 @@ test('map groups overlapping markers, lists unmapped places, and opens real plac
     assert.equal(window.location.hash, '#view=map&id=1')
     await render({ view: 'map', id: '1' })
     assert.ok(host.textContent.includes('SELECTED PLACE'))
-    assert.ok(button('← All places'))
+    assert.ok(button('← Clear selection'))
     assert.ok(link('#view=document&id=7'))
     const search = host.querySelector('#map-place-search')
     await act(async () => {
@@ -64,7 +64,7 @@ test('map groups overlapping markers, lists unmapped places, and opens real plac
       search.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
     })
     assert.equal(host.querySelectorAll('.leaflet-marker-icon').length, 0)
-    assert.ok(host.textContent.includes('No mapped places match your search.'))
+    assert.ok(host.textContent.includes('No places match your search.'))
     await click(button('Show all places'))
     assert.equal(host.querySelector('#map-place-search').value, '')
     assert.equal(host.querySelectorAll('.leaflet-marker-icon').length, 1)

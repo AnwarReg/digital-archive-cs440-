@@ -10,8 +10,10 @@ import OcrHelp from './OcrHelp'
 import { linkPlaces, sortPlaces } from '../services/places'
 import PageTray from './PageTray'
 import PageImageEditor from './PageImageEditor'
+import { applyPagePreparation } from '../services/pagePreparation'
 import ProtectedImage from './ProtectedImage'
-import OcrReview from './OcrReview'
+import { pageImageUrl } from '../services/documentPages'
+import EditorPageHeading from './EditorPageHeading'
 import styles from './UploadPages.module.css'
 
 const uploadHash = id => `#${new URLSearchParams({ view: 'upload', ...(id ? { id } : {}) })}`
@@ -64,30 +66,29 @@ function StoredPagePreparation({ documentId, disabled = false }) {
   const [savedEdit, setSavedEdit] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [ocrDirty, setOcrDirty] = useState(false)
-  const [advancedOpen, setAdvancedOpen] = useState(false)
   const pagesRequest = useArchive('images', documentId, refresh, { retainData: true })
   const jobRequest = useArchive('ocrJob', documentId, refresh)
   const pages = pagesRequest.data || []
-  const processing = disabled || jobRequest.data?.status === 'processing' || ocrDirty
+  const processing = disabled || jobRequest.data?.status === 'processing'
   const active = isActiveJob(jobRequest.data)
 
   // Keep the OCR choice beside the review heading; full-size split pages can
   // make a control after the final page several screens away.
   const recognitionAction = pages.length > 0 && !active && !jobRequest.loading && <div className={styles.startRecognition}>
     <p>When every displayed page looks right, start text recognition. This uses the external OCR API.</p>
-    <button type="button" disabled={busy || disabled || editing !== null || ocrDirty} onClick={start}>Start text recognition</button>
+    <button type="button" disabled={busy || disabled || editing !== null} onClick={start}>Start text recognition</button>
   </div>
 
-  async function apply(kind, page, value) {
+  // Saves the crop, then the split, as new images; or turns the page. The upload is kept for Undo.
+  async function apply(page, change) {
     setBusy(true); setError('')
     try {
-      const result = kind === 'crop'
-        ? await documentsApi.cropImage(documentId, page.id, value)
-        : await documentsApi.splitImage(documentId, page.id, value)
-      const nextId = kind === 'split' ? result[0].id : page.id
+      const result = change.rotate != null ? await documentsApi.rotateImage(documentId, page.id, change.rotate)
+        : await applyPagePreparation(documentId, page.id, change)
+      const nextId = Array.isArray(result) ? result[0].id : page.id
       setEditing(nextId)
-      setSavedEdit({ id: nextId, message: kind === 'split' ? 'Split saved. Review the two pages, then continue.' : 'Crop saved. Continue here or switch to another page.' })
+      setSavedEdit({ id: nextId, message: change.rotate != null ? 'Rotation saved. Continue here or switch to another page.'
+        : change.split != null ? 'Saved as two pages. Check each one, then continue.' : 'Crop saved. Continue here or switch to another page.' })
       setRefresh(current => current + 1)
       return true
     } catch (failure) { setError(failure.message); return false } finally { setBusy(false) }
@@ -114,44 +115,18 @@ function StoredPagePreparation({ documentId, disabled = false }) {
     <p>These are the images readers and the searchable PDF will use. Adjust any page, including NEF images decoded by the server, before starting text recognition.</p>
     {recognitionAction}
     {pagesRequest.loading ? <p>Loading pages…</p> : pagesRequest.error ? <p role="alert">{pagesRequest.error.message}</p> : pages.map((page, index) => <div key={page.id} className={styles.preparedPage}>
-      <figure><ProtectedImage src={`/api/documents/${documentId}/images/${page.id}/file?variant=full`} alt={`Final page ${page.filename}`} /><figcaption>{page.position}. {page.filename}</figcaption></figure>
-      <button type="button" disabled={busy || processing} onClick={() => setEditing(current => current === page.id ? null : page.id)}>Crop / split</button>
+      <figure><ProtectedImage src={pageImageUrl(documentId, page.id, 'full', page.image_version)} alt={`Final page ${page.filename}`} /><figcaption>{page.position}. {page.filename}</figcaption></figure>
+      <button type="button" disabled={busy || processing} onClick={() => setEditing(current => current === page.id ? null : page.id)}>Crop / split / rotate</button>
       {page.crop_box && JSON.stringify(page.crop_box) !== JSON.stringify(page.crop_base_box) && <button type="button" disabled={busy || processing} onClick={() => undo('crop', page)}>Undo crop</button>}
       {page.split_id && pages.filter(other => other.split_id === page.split_id).length === 2 && <button type="button" disabled={busy || processing} onClick={() => undo('split', page)}>Undo split</button>}
-      {editing === page.id && <PageImageEditor key={`${page.id}:${page.image_key}`} documentId={documentId} image={page} onApply={apply} onClose={() => setEditing(null)}
+      {editing === page.id && <PageImageEditor key={`${page.id}:${page.image_version}`} documentId={documentId} image={page}
+        onApply={change => apply(page, change)} onRotate={degrees => apply(page, { rotate: degrees })} onClose={() => setEditing(null)}
         savedMessage={savedEdit?.id === page.id ? savedEdit.message : null}
         onPrevious={index > 0 ? () => setEditing(pages[index - 1].id) : null}
-        onNext={index < pages.length - 1 ? () => setEditing(pages[index + 1].id) : null} busy={busy || ocrDirty} />}
+        onNext={index < pages.length - 1 ? () => setEditing(pages[index + 1].id) : null} busy={busy} />}
     </div>)}
-    {pages.length > 0 && <details className={styles.ocrAdvanced} onToggle={event => setAdvancedOpen(event.currentTarget.open)}>
-      {/* Keep unsaved OCR choices mounted; closed panels need no extra image requests. */}
-      <summary onClick={event => { if (advancedOpen && ocrDirty) event.preventDefault() }}>
-        Advanced OCR selection (optional)
-      </summary>
-      {advancedOpen && <OcrReview documentId={documentId} pages={pages} jobStatus={jobRequest.data?.status}
-        locked={disabled || busy || active} showStart={false} onDirtyChange={setOcrDirty}
-        onSaved={() => setRefresh(current => current + 1)} />
-      }
-    </details>}
     {active && <p role="status">Text recognition is {jobRequest.data.status}.</p>}
     {error && <p role="alert">{error}</p>}
-  </section>
-}
-
-function ExistingDocumentPicker() {
-  const request = useArchive('list', { page: 1, page_size: 100, sort: 'reference' })
-  const documents = request.data?.items
-  return <section className={styles.picker} aria-labelledby="existing-heading">
-    <h2 id="existing-heading">Add images to an existing document</h2>
-    {!documents ? <Notice request={request} /> : documents.length === 0
-      ? <p className={styles.muted}>No documents yet. Create the first one above.</p>
-      : <label className={styles.field}><span>Document</span>
-        <select defaultValue="" onChange={event => { window.location.hash = uploadHash(event.target.value) }}>
-          <option value="" disabled>Select a document…</option>
-          {documents.map(document => <option key={document.id} value={document.id}>{document.reference}</option>)}
-        </select>
-        {request.data.total > documents.length && <small>Showing the first {documents.length} of {request.data.total} documents by reference.</small>}
-      </label>}
   </section>
 }
 
@@ -229,9 +204,8 @@ function NewDocument({ onReset }) {
   }
 
   return <div className={styles.page}>
-    <p className={styles.eyebrow}>ADD TO THE ARCHIVE</p>
-    <h1>New document</h1>
-    <p className={styles.lead}>Describe the document and add its scanned images in reading order.</p>
+    <EditorPageHeading eyebrow="ADD TO THE ARCHIVE" title="New document"
+      description="Describe the document and add its scanned images in reading order." />
     <div className={styles.workspace}>
       <section aria-label="Document details">
         {created ? <div className={styles.success} role="status">
@@ -274,9 +248,8 @@ function NewDocument({ onReset }) {
         {/* The new-document form puts its error and Create button here, after everything to fill in. */}
         <div ref={setFooter} className={styles.createEnd} />
       </div>}
-      {created && queue.completion.state === 'saved' && <StoredPagePreparation documentId={created.id} />}
+      {created && ['saved', 'adjustment-failed'].includes(queue.completion.state) && <StoredPagePreparation documentId={created.id} />}
     </div>
-    <ExistingDocumentPicker />
   </div>
 }
 
@@ -294,11 +267,9 @@ function ExistingDocument({ id }) {
 
   return <div className={styles.page}>
     <a href={uploadHash()}>← Back to add documents</a>
-    <p className={styles.eyebrow}>ADD IMAGES</p>
-    <h1>{record.reference}</h1>
-    <p className={styles.lead}>{pagesRequest.data
+    <EditorPageHeading eyebrow="ADD IMAGES" title={record.reference} description={pagesRequest.data
       ? `This document has ${plural(pagesRequest.data.length, 'image')} stored. New images are added after them, in the order shown.`
-      : pagesRequest.error ? 'Stored images could not be counted.' : 'Counting stored images…'}</p>
+      : pagesRequest.error ? 'Stored images could not be counted.' : 'Counting stored images…'} />
     <div className={styles.workspace}>
       <section aria-label="Upload">
         <dl className={styles.facts}>
@@ -320,7 +291,7 @@ function ExistingDocument({ id }) {
         </UploadOutcome>
       </section>
       <PageTray queue={queue} heading="New images" />
-      {(pagesRequest.data?.length > 0 || queue.completion.state === 'saved') && <StoredPagePreparation
+      {(pagesRequest.data?.length > 0 || ['saved', 'adjustment-failed'].includes(queue.completion.state)) && <StoredPagePreparation
         key={`${id}-${queue.completion.state}-${queue.counts.uploaded || 0}`} documentId={id} disabled={queue.busy} />}
     </div>
   </div>

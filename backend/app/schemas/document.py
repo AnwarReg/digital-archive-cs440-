@@ -85,6 +85,13 @@ class DocumentRead(DocumentBase):
     created_at: datetime
     updated_at: datetime
     locations: list[DocumentLocationRead] = Field(default_factory=list)
+    ocr_pdf_key: str | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def has_searchable_pdf(self) -> bool:
+        # The latest OCR job can be done while an image edit has invalidated its PDF.
+        return bool(self.ocr_pdf_key)
 
     @computed_field
     @property

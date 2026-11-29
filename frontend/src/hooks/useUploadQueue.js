@@ -63,23 +63,34 @@ export function useUploadQueue({ onSettled } = {}) {
       const key = pageStem(file.name)
       const url = canPreview(file.name) ? URL.createObjectURL(file) : null
       if (url) previews.current.set(key, url)
-      return { key, file, url, position: null, status: 'ready', progress: 0, error: null, preparation: { crop: null, split: null } }
+      return { key, file, url, position: null, status: 'ready', progress: 0, error: null, preparation: { crop: null, split: null, rotation: 0 } }
     }) })
   }
 
   function remove(key) { release(key); dispatch({ type: 'remove', key }) }
-  function prepare(key, kind, value) {
+  // The image's turn, crop and split, kept until it is uploaded and applied to the saved page.
+  // `preparation` is { rotation, crop, split } from the image editor.
+  function prepare(key, preparation) {
     const item = latest.current.find(entry => entry.key === key)
-    if (item) dispatch({ type: 'patch', key, patch: { preparation: { ...item.preparation, [kind]: value } } })
+    if (item) dispatch({ type: 'patch', key, patch: { preparation: { rotation: preparation.rotation || 0, crop: preparation.crop ?? null, split: preparation.split ?? null } } })
   }
   function clearPreparation(key) {
-    dispatch({ type: 'patch', key, patch: { preparation: { crop: null, split: null } } })
+    dispatch({ type: 'patch', key, patch: { preparation: { crop: null, split: null, rotation: 0 } } })
   }
   function clear() {
     items.forEach(item => release(item.key))
     dispatch({ type: 'clear' })
     setSkipped([])
     setError(null)
+    setCompletion({ state: 'idle' })
+    uploadedCount.current = 0
+    pendingPreparation.current.clear()
+  }
+
+  function resetCompleted() {
+    items.forEach(item => release(item.key))
+    dispatch({ type: 'clear' })
+    setSkipped([])
     setCompletion({ state: 'idle' })
     uploadedCount.current = 0
     pendingPreparation.current.clear()
@@ -96,7 +107,7 @@ export function useUploadQueue({ onSettled } = {}) {
           onProgress: progress => dispatch({ type: 'patch', key: item.key, patch: { progress } }),
         })
         // Keep choices from successful pages until any failed uploads have been retried.
-        if (item.preparation?.crop || item.preparation?.split) {
+        if (item.preparation?.crop || item.preparation?.split || item.preparation?.rotation) {
           pendingPreparation.current.set(page.id, { documentId, fileName: item.file.name, preparation: item.preparation })
         }
         uploadedCount.current += 1
@@ -111,16 +122,18 @@ export function useUploadQueue({ onSettled } = {}) {
     if (signal.aborted) return
     if (failures === 0 && uploadedCount.current > 0) {
       // Finish all saved pages after retries so a split cannot change positions mid-batch.
+      let adjustmentFailed = false
       for (const [pageId, item] of pendingPreparation.current) {
         if (item.documentId !== documentId) continue
         try {
           await applyPagePreparation(documentId, pageId, item.preparation)
         } catch (failure) {
-          setError(new Error(`${item.fileName} uploaded, but its image adjustment failed: ${failure.message}. Review it in Edit files.`))
+          adjustmentFailed = true
+          setError(new Error(`${item.fileName} uploaded, but its image adjustment failed: ${failure.message}. Review the saved pages below before starting text recognition.`))
         }
         pendingPreparation.current.delete(pageId)
       }
-      setCompletion({ state: 'saved' })
+      setCompletion({ state: adjustmentFailed ? 'adjustment-failed' : 'saved' })
     }
     onSettled?.()
   }
@@ -202,5 +215,6 @@ export function useUploadQueue({ onSettled } = {}) {
     move: (key, to) => dispatch({ type: 'move', key, to }),
     sort: () => dispatch({ type: 'sort' }),
     upload, retryFailed,
+    resetCompleted,
   }
 }

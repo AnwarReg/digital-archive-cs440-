@@ -17,6 +17,7 @@ test('page label prefers the archival label and falls back to position', () => {
 test('page image URLs target the protected document image route', () => {
   assert.equal(pageImageUrl(12, 5), '/api/documents/12/images/5/file?variant=full')
   assert.equal(pageImageUrl(12, 5, 'thumbnail'), '/api/documents/12/images/5/file?variant=thumbnail')
+  assert.equal(pageImageUrl(12, 5, 'full', 'new-image'), '/api/documents/12/images/5/file?variant=full&v=new-image')
 })
 
 test('the page subtitle names spreads as pages and uses an en dash', () => {
