@@ -40,8 +40,49 @@ class FakeEngine:
         return 'Fixture document summary.', ['Cape Coast Castle', 'brandy']
 
 
-def _segment_image(image_path: Path) -> list[tuple[int, int, int, int]]:
-    """Find line boxes with Kraken's bundled baseline segmenter."""
+class LineBox(tuple):
+    """A line's box (x0, y0, x1, y1) that also carries Kraken's outline of the line, if any."""
+
+    outline: list[list[int]] | None = None
+
+    def __new__(cls, box, outline=None):
+        made = super().__new__(cls, box)
+        made.outline = outline
+        return made
+
+
+_OUTLINE_TOLERANCE = 4  # pixels: simplified outlines stay this close to Kraken's
+
+
+def _simplify(points: list[list[int]], tolerance: float = _OUTLINE_TOLERANCE) -> list[list[int]]:
+    """Drop outline points that lie within `tolerance` of a straight run (Ramer–Douglas–Peucker).
+    Kraken's outlines have ~50 points per line; most are not needed to draw the highlight."""
+    if len(points) < 3:
+        return points
+    (ax, ay), (bx, by) = points[0], points[-1]
+    length = ((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5
+    def distance(point):
+        px, py = point
+        if not length:
+            return ((px - ax) ** 2 + (py - ay) ** 2) ** 0.5
+        return abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / length
+    index, farthest = max(((i, distance(point)) for i, point in enumerate(points[1:-1], start=1)), key=lambda item: item[1])
+    if farthest <= tolerance:
+        return [points[0], points[-1]]
+    return _simplify(points[:index + 1], tolerance)[:-1] + _simplify(points[index:], tolerance)
+
+
+def _outline(boundary: list) -> list[list[int]] | None:
+    """Kraken's closed boundary, simplified; split in two so the start and end points are kept."""
+    points = [[round(x), round(y)] for x, y in boundary]
+    if len(points) < 3:
+        return None
+    half = len(points) // 2
+    return _simplify(points[:half + 1])[:-1] + _simplify(points[half:])
+
+
+def _segment_image(image_path: Path) -> list[LineBox]:
+    """Find line boxes with Kraken's bundled baseline segmenter; each also carries its outline."""
     with tempfile.NamedTemporaryFile(suffix='.json', delete=False) as tmp:
         json_path = Path(tmp.name)
 
@@ -59,7 +100,8 @@ def _segment_image(image_path: Path) -> list[tuple[int, int, int, int]]:
             if boundary:
                 xs = [point[0] for point in boundary]
                 ys = [point[1] for point in boundary]
-                boxes.append((min(xs), min(ys), max(xs), max(ys)))
+                outline = _outline(line['boundary']) if line.get('boundary') else None
+                boxes.append(LineBox((min(xs), min(ys), max(xs), max(ys)), outline))
         return boxes
     finally:
         json_path.unlink(missing_ok=True)
@@ -69,14 +111,19 @@ GEMINI_MODEL = 'google/gemini-2.5-pro'
 
 _DEFAULT_FONT_PATH = str(Path(__file__).parent.parent / 'fonts' / 'DejaVuSans.ttf')
 
-_ANNOTATED_PROMPT = (
-    'The image shows a manuscript page with numbered red bounding boxes around detected line regions.\n'
+# What the archive is and how its scribes wrote, sent with every page whichever way it is read.
+_ARCHIVE_CONTEXT = (
     'These are 18th-century trans-atlantic ledgers, letters, and account books from West African forts like Cape Coast Castle, Anomabu, Dixcove\n'
     "Common 18th-century scribal abbreviations include: yᵉ (the), yᵗ (that), wᵗʰ (with), wᶜʰ (which), pͬ (per), Majᵗʸ (Majesty), Honᵇˡᵉ (Honourable), "
     "D° or d° (ditto), vizᵗ (videlicet / namely), Rec'd (received), Accompt (account), accoᵗ (account) \n"
     "Do not transcribe the long 's' (ſ) as a modern 'f'. (e.g. paſſed is passed, not paffed) \n"
     'Accounting headers and currency columns use these symbols: Pounds: £ or l, Shillings: s, Pence: d, Pence (decimal): d., Guineas: gns, Crowns: crs, '
     'Half-crowns: 2s.6d., Sixpences: 6d., Farthings: ¼d.\n\n'
+)
+
+_ANNOTATED_PROMPT = (
+    'The image shows a manuscript page with numbered red bounding boxes around detected line regions.\n'
+    + _ARCHIVE_CONTEXT +
     'IMPORTANT: Boxes may overlap each other for closely spaced lines. '
     'The red number in the top-left corner of each box is the authoritative identifier for that region. '
     'Use the number label — not the box boundary — to determine which line of text belongs to which region.\n\n'
@@ -193,6 +240,165 @@ def _validate_ocr_output(
         raise ValueError('OCR response appears to be junk (all transcribed lines are too short)')
 
 
+# Same conventions as the team's hand transcriptions, which the examples follow.
+_WHOLE_PAGE_PROMPT = (
+    'Transcribe the handwritten text on this manuscript page.\n'
+    '- Copy it exactly as written: original spelling, capitals, abbreviations and punctuation. '
+    'Do not modernize or correct anything.\n'
+    '- One line of output per line of handwriting, in reading order.\n'
+    '- Write superscript letters inline and the long s as s.\n'
+    '- Write [?] for a word you cannot read.\n'
+    'Output only the transcription, with no commentary.'
+)
+_EXAMPLE_SUFFIXES = ('.jpg', '.jpeg', '.png')
+
+
+def _jpeg_data_url(img: Image.Image) -> str:
+    if img.mode not in ('RGB', 'L'):
+        img = img.convert('RGB')
+    buf = io.BytesIO()
+    img.save(buf, format='JPEG', quality=95)
+    return f'data:image/jpeg;base64,{base64.b64encode(buf.getvalue()).decode()}'
+
+
+def _page_message(img: Image.Image) -> dict:
+    return {'role': 'user', 'content': [
+        {'type': 'image_url', 'image_url': {'url': _jpeg_data_url(img)}},
+        {'type': 'text', 'text': _WHOLE_PAGE_PROMPT},
+    ]}
+
+
+def _notes_section(notes: str | None) -> str:
+    return f'\nNotes about this document from the archive editor:\n{notes.strip()}\n\n' if notes and notes.strip() else ''
+
+
+def _context_message(notes: str | None) -> dict:
+    """The archive's general context, plus the editor's notes for this document when given."""
+    text = _ARCHIVE_CONTEXT.strip()
+    if notes and notes.strip():
+        text += '\n\nNotes about this document from the archive editor:\n' + notes.strip()
+    return {'role': 'system', 'content': text}
+
+
+def _document_example_messages(example: tuple[Path, str] | None) -> list[dict]:
+    """The document's own example (an image of its handwriting and the exact text), if it has one."""
+    if example is None:
+        return []
+    image_path, text = example
+    with Image.open(image_path) as raw:
+        return [_page_message(ImageOps.exif_transpose(raw)), {'role': 'assistant', 'content': text.strip()}]
+
+
+def _example_messages(folder: Path, count: int) -> list[dict]:
+    """Earlier pages with their correct transcriptions, shown before the page to read.
+
+    Few-shot examples teach Gemini the team's transcription style; on the first test
+    pages they halved its word errors. A missing or empty folder means no examples.
+    """
+    if count <= 0 or not folder.is_dir():
+        return []
+    messages = []
+    for image_path in sorted(p for p in folder.iterdir() if p.suffix.lower() in _EXAMPLE_SUFFIXES):
+        text_path = image_path.with_suffix('.txt')
+        if not text_path.exists():
+            continue
+        with Image.open(image_path) as raw:
+            messages.append(_page_message(ImageOps.exif_transpose(raw)))
+        messages.append({'role': 'assistant', 'content': text_path.read_text(encoding='utf-8').strip()})
+        if len(messages) == 2 * count:
+            break
+    return messages
+
+
+def _parse_page_lines(text: str) -> list[str]:
+    """One entry per non-empty line of the model's transcription."""
+    lines = (''.join(ch for ch in raw if ch >= ' ').strip() for raw in text.splitlines())
+    return [line for line in lines if line]
+
+
+def _align_text_to_boxes(
+    texts: list[str], boxes: list[tuple[int, int, int, int]],
+) -> list[tuple[int, str]]:
+    """Match transcribed lines to Kraken's line boxes, in reading order.
+
+    The model and Kraken rarely agree on the exact number of lines (a stray mark is a
+    box, a wrapped line is two), so this is an alignment: each text line goes to one
+    box, a box may stay empty, and extra text lines join the box before them. A box is
+    expected to hold text in proportion to its width; the cheapest alignment wins.
+    Returns (box index, text) pairs, at most one per box.
+    """
+    if not texts or not boxes:
+        return []
+    widths = [max(1, x1 - x0) for x0, _, x1, _ in boxes]
+    chars_per_pixel = sum(len(t) for t in texts) / sum(widths)
+    expected = [w * chars_per_pixel for w in widths]
+    n, m = len(texts), len(boxes)
+    inf = float('inf')
+    # cost[i][j]: best alignment of the first i text lines with the first j boxes.
+    cost = [[inf] * (m + 1) for _ in range(n + 1)]
+    step = [[''] * (m + 1) for _ in range(n + 1)]
+    cost[0][0] = 0.0
+    for i in range(n + 1):
+        for j in range(m + 1):
+            if i and j and cost[i - 1][j - 1] + abs(len(texts[i - 1]) - expected[j - 1]) < cost[i][j]:
+                cost[i][j] = cost[i - 1][j - 1] + abs(len(texts[i - 1]) - expected[j - 1])
+                step[i][j] = 'match'
+            if j and cost[i][j - 1] + expected[j - 1] < cost[i][j]:
+                cost[i][j] = cost[i][j - 1] + expected[j - 1]
+                step[i][j] = 'empty box'
+            if i and j and step[i - 1][j] in ('match', 'join') and cost[i - 1][j] + len(texts[i - 1]) < cost[i][j]:
+                cost[i][j] = cost[i - 1][j] + len(texts[i - 1])
+                step[i][j] = 'join'
+    assigned: dict[int, list[str]] = {}
+    i, j = n, m
+    while i or j:
+        move = step[i][j]
+        if move == 'empty box':
+            j -= 1
+            continue
+        assigned.setdefault(j - 1, []).insert(0, texts[i - 1])
+        i -= 1
+        if move == 'match':
+            j -= 1
+    return [(box, ' '.join(parts)) for box, parts in sorted(assigned.items())]
+
+
+def _spread_words_over_boxes(
+    texts: list[str], boxes: list[tuple[int, int, int, int]],
+) -> list[tuple[int, str]]:
+    """Spread the words over the boxes in reading order, each box taking a share of the
+    characters in proportion to its width.
+
+    For text that does not follow the page's lines (the examples are transcribed in
+    paragraphs, and Gemini copies that), so line-to-box matching has nothing to match.
+    Positions are approximate, but every word lands on the page near where it was written.
+    """
+    words = ' '.join(texts).split()
+    if not words or not boxes:
+        return []
+    widths = [max(1, x1 - x0) for x0, _, x1, _ in boxes]
+    total_chars = sum(len(word) + 1 for word in words)
+    pairs, start, used, budget = [], 0, 0, 0.0
+    for idx, width in enumerate(widths):
+        budget += total_chars * width / sum(widths)
+        end = start
+        # Take words while the running total stays nearer the budget; the last box takes the rest.
+        while end < len(words) and (idx == len(widths) - 1 or used + (len(words[end]) + 1) / 2 <= budget):
+            used += len(words[end]) + 1
+            end += 1
+        if end > start:
+            pairs.append((idx, ' '.join(words[start:end])))
+        start = end
+    return pairs
+
+
+def _place_text(texts: list[str], boxes: list[tuple[int, int, int, int]]) -> list[tuple[int, str]]:
+    """Line-by-line answers are matched to boxes; paragraph answers are spread over them."""
+    if len(texts) * 10 >= len(boxes) * 6:
+        return _align_text_to_boxes(texts, boxes)
+    return _spread_words_over_boxes(texts, boxes)
+
+
 def _split_line_into_words(text: str, line_bbox: tuple[int, int, int, int]) -> list[Word]:
     """Distribute word bboxes proportionally by character count across the line bbox."""
     tokens = text.split()
@@ -216,6 +422,17 @@ def _split_line_into_words(text: str, line_bbox: tuple[int, int, int, int]) -> l
     last = words[-1]
     words[-1] = Word(text=last.text, bbox=(last.bbox[0], y0, x1, y1), space_before=last.space_before)
     return words
+
+
+def _shifted(line: Line, offset: tuple[int, int]) -> Line:
+    """Move a line found on a region crop back onto the full scan, which the PDF and viewer show."""
+    dx, dy = offset
+    if not dx and not dy:
+        return line
+    move = lambda box: (box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy)  # noqa: E731
+    outline = [[x + dx, y + dy] for x, y in line.outline] if line.outline else None
+    return Line(bbox=move(line.bbox), words=[Word(word.text, move(word.bbox), word.space_before) for word in line.words],
+                outline=outline)
 
 
 _DESCRIBE_PROMPT = (
@@ -253,9 +470,14 @@ def _parse_description(content: str) -> tuple[str, list[str]]:
 class GeminiEngine:
     """Use Kraken for line boxes and Gemini for the actual transcription."""
 
-    def __init__(self, api_key: str) -> None:
+    def __init__(self, api_key: str, *, notes: str | None = None, example: tuple[Path, str] | None = None) -> None:
+        """`notes` and `example` are what the editor added when creating the document: extra context
+        for its pages, and an image of its handwriting with the exact text. Both are optional."""
         self._client = OpenAI(api_key=api_key, base_url='https://openrouter.ai/api/v1')
         self.ocr_region: dict | None = None
+        self._notes = notes
+        self._example = example
+        self._example_cache: list[dict] | None = None
 
     def summarize(self, text: str) -> str:
         """Create a cautious, short summary from the document's OCR text."""
@@ -270,11 +492,18 @@ class GeminiEngine:
                     f'Transcription:\n{text}'
                 ),
             }],
-            max_tokens=500,
+            # Gemini 2.5 Pro always thinks first, and thinking counts against max_tokens:
+            # with 500 in total it used ~470 thinking and cut the summary off. Cap the
+            # thinking and leave room for ~200 words.
+            max_tokens=1500,
+            extra_body={'reasoning': {'max_tokens': 512}},
         )
-        content = response.choices[0].message.content
+        choice = response.choices[0]
+        content = choice.message.content
         if not content or not content.strip():
             raise RuntimeError('Gemini returned an empty document summary')
+        if choice.finish_reason == 'length':
+            raise RuntimeError('Gemini ran out of tokens before finishing the document summary')
         return content.strip()
 
     def describe(self, text: str) -> tuple[str, list[str]]:
@@ -305,7 +534,7 @@ class GeminiEngine:
                 'role': 'user',
                 'content': [
                     {'type': 'image_url', 'image_url': {'url': f'data:image/jpeg;base64,{b64}'}},
-                    {'type': 'text', 'text': _ANNOTATED_PROMPT},
+                    {'type': 'text', 'text': _ANNOTATED_PROMPT + _notes_section(self._notes)},
                 ],
             }],
         )
@@ -320,15 +549,63 @@ class GeminiEngine:
             )
         return _parse_numbered_lines(content)
 
+    def _examples(self) -> list[dict]:
+        """The document's own example when it has one (same hand), otherwise the shared example pages.
+        Loaded once per job, not once per page."""
+        if self._example_cache is None:
+            self._example_cache = (_document_example_messages(self._example)
+                                   or _example_messages(settings.OCR_EXAMPLES_DIR, settings.OCR_EXAMPLE_COUNT))
+        return self._example_cache
+
+    def _transcribe_page(self, img: Image.Image) -> list[str]:
+        """Gemini reads the clean page after the example pages; returns its text lines."""
+        examples = self._examples()
+        print(f'  [Gemini] sending page with {len(examples) // 2} example page(s)...')
+        response = self._client.chat.completions.create(
+            model=GEMINI_MODEL,
+            temperature=0,
+            messages=[_context_message(self._notes)] + examples + [_page_message(img)],
+        )
+        choice = response.choices[0]
+        print(f'  [Gemini] finish_reason={choice.finish_reason!r}')
+        print(f'  [Gemini] usage={response.usage}')
+        content = choice.message.content
+        if not content:
+            # API responses can contain private transcriptions; never log them.
+            raise RuntimeError(
+                f'Gemini returned empty content (finish_reason={choice.finish_reason!r})'
+            )
+        return _parse_page_lines(content)
+
     def _recognize_region(self, image_path: Path, img: Image.Image, offset: tuple[int, int]) -> list[Line]:
+        """Read one page region; `offset` is where it sits on the full scan, so saved positions match it."""
         # Kraken detects line geometry only; Gemini supplies every transcribed word.
         print('  [Kraken] running segmentation...')
-        lines = _filter_small_lines([Line(bbox=box) for box in _segment_image(image_path)])
+        lines = _filter_small_lines([Line(bbox=tuple(box), outline=getattr(box, 'outline', None)) for box in _segment_image(image_path)])
         print(f'  [Kraken] {len(lines)} line(s) after filtering')
         if not lines:
             print('  [Kraken] no lines detected — page recorded as blank')
             return []
+        if settings.OCR_READING == 'numbered_boxes':
+            return self._recognize_numbered_boxes(img, lines, image_path, offset)
 
+        texts = self._transcribe_page(img)
+        print(f'  [Gemini] received {len(texts)} line(s) for {len(lines)} detected line(s)')
+        if not texts:
+            raise ValueError('Model returned no transcribed lines')
+        if all(len(text) < 3 for text in texts):
+            raise ValueError('OCR response appears to be junk (all transcribed lines are too short)')
+
+        print('  [merge] placing text on Kraken boxes...')
+        result = []
+        for idx, text in _place_text(texts, [line.bbox for line in lines]):
+            words = _split_line_into_words(text, lines[idx].bbox)
+            if words:
+                result.append(_shifted(Line(bbox=lines[idx].bbox, words=words, outline=lines[idx].outline), offset))
+        print(f'  [merge] {len(result)} line(s) ready for PDF layer')
+        return result
+
+    def _recognize_numbered_boxes(self, img: Image.Image, lines: list[Line], image_path: Path, offset: tuple[int, int]) -> list[Line]:
         print('  [annotate] drawing numbered bboxes...')
         annotated = _annotate_lines(img, lines)
         # Debug copies are opt-in because annotations contain private pages.
@@ -354,12 +631,7 @@ class GeminiEngine:
                 if words:
                     # Restore coordinates to the full scan before saving OCR
                     # lines; the PDF still displays that original full image.
-                    dx, dy = offset
-                    box = (local_box[0] + dx, local_box[1] + dy, local_box[2] + dx, local_box[3] + dy)
-                    shifted = [Word(word.text, (word.bbox[0] + dx, word.bbox[1] + dy,
-                                                 word.bbox[2] + dx, word.bbox[3] + dy), word.space_before)
-                               for word in words]
-                    result.append(Line(bbox=box, words=shifted))
+                    result.append(_shifted(Line(bbox=local_box, words=words, outline=lines[idx].outline), offset))
             else:
                 print(f'  [merge] region {idx + 1} out of range (have {len(lines)}), skipping')
         print(f'  [merge] {len(result)} line(s) ready for PDF layer')

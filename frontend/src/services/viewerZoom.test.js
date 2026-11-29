@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { DOUBLE_CLICK_ZOOM, MAX_ZOOM, MIN_ZOOM, anchorCorrection, centreOffset, clampZoom, fitSize, fractionAlong, frameHeight, fullyInside, highlightStyle, lineZoom, pageShape, stepZoom, wheelZoom } from './viewerZoom.js'
+import { DOUBLE_CLICK_ZOOM, MAX_ZOOM, MIN_ZOOM, anchorCorrection, centreOffset, clampZoom, fitSize, fractionAlong, frameHeight, fullyInside, highlightStyle, lineZoom, outlinePoints, pageShape, stepZoom, wheelZoom } from './viewerZoom.js'
 
 test('buttons step through fixed zoom levels and stop at the ends', () => {
   assert.equal(stepZoom(1, +1), 1.25)
@@ -95,4 +95,10 @@ test('a clicked line is zoomed in on, but never so far that its ends are cut off
   assert.equal(lineZoom([0, 0, 2000, 50], { width: 2000, height: 600 }, { width: 900, height: 900 }), MIN_ZOOM)
   assert.equal(lineZoom(undefined, natural, box), DOUBLE_CLICK_ZOOM)
   assert.equal(lineZoom([0, 0, 10, 10], null, box), DOUBLE_CLICK_ZOOM)
+})
+
+test('a slanted line is outlined inside its box', () => {
+  assert.equal(outlinePoints([[100, 160], [400, 100], [400, 130], [100, 190]], [100, 100, 400, 190]), '0,60 300,0 300,30 0,90')
+  assert.equal(outlinePoints(null, [0, 0, 1, 1]), null)
+  assert.equal(outlinePoints([[1, 2], [3, 4]], [0, 0, 5, 5]), null)
 })

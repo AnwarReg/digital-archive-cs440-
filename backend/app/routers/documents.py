@@ -2,14 +2,14 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Path, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.auth import ArchiveUser, require_editor
 from app.models import Document
-from app.services import document_locations
+from app.services import document_locations, ocr_examples
 from app.schemas.document import (
     DocumentCreate, DocumentRead, DocumentSearchParams, DocumentSearchResults,
     DocumentLocationCreate, DocumentLocationLink,
@@ -47,6 +47,32 @@ def create_document(payload: DocumentCreate, db: DbSession, user: Annotated[Arch
             status_code=status.HTTP_409_CONFLICT,
             detail="A document with this reference already exists.",
         ) from exc
+
+
+@router.post(
+    "/{document_id}/ocr-example",
+    response_model=DocumentRead,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        404: {"description": "Document not found"},
+        409: {"description": "The document already has an OCR example"},
+        413: {"description": "Image too large"},
+        415: {"description": "Not a JPEG, PNG, or NEF image"},
+    },
+)
+def add_ocr_example(
+    document_id: Annotated[int, Path(gt=0)],
+    file: UploadFile,
+    text: Annotated[str, Form()],
+    db: DbSession,
+    user: Annotated[ArchiveUser, Depends(require_editor)],
+):
+    """Attach an example of the document's handwriting (image + exact text) for text recognition.
+
+    Optional, added once right after the document is created; it cannot be replaced.
+    """
+    ocr_examples.add_example(db, document_id, file, text, user.email)
+    return get_document_record(db, document_id)
 
 
 @router.patch("/{document_id}", response_model=DocumentRead)

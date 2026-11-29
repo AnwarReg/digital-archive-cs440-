@@ -57,6 +57,13 @@ export function highlightStyle([x0, y0, x1, y1], natural) {
     width: percent(x1 - x0, natural.width), height: percent(y1 - y0, natural.height) }
 }
 
+// A line's outline ([[x, y], ...] in image pixels) as SVG polygon points inside its box, for a
+// highlight that follows a slanted or curved line. Null when there is no usable outline.
+export function outlinePoints(outline, [x0, y0]) {
+  if (!Array.isArray(outline) || outline.length < 3) return null
+  return outline.map(([x, y]) => `${x - x0},${y - y0}`).join(' ')
+}
+
 // A scan clearly wider than tall (a photo of an open book) gets a wider column than a single page.
 export const pageShape = natural => natural?.width > natural?.height * 1.05 ? 'wide' : 'tall'
 

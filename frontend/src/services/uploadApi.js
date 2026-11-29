@@ -64,3 +64,22 @@ export const completeUpload = (documentId, options = {}) =>
       if (error.status === 400) error.message = 'Upload at least one page before starting text recognition.'
       throw error
     })
+
+// POST /api/documents/{id}/ocr-example: an optional example of the document's handwriting (an image
+// and its exact text) that text recognition sees before each page. It can only be added once.
+export async function uploadOcrExample(documentId, { file, text }) {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('text', text)
+  let response
+  try {
+    response = await fetch(`/api/documents/${encodeURIComponent(documentId)}/ocr-example`, { method: 'POST', headers: await authHeaders(), body: form })
+  } catch {
+    throw new Error('The archive server is unavailable. Check your connection and try again.')
+  }
+  if (!response.ok) {
+    const detail = detailOf(await response.text())
+    throw Object.assign(new Error(detail || describeUploadFailure(response.status)), { status: response.status })
+  }
+  return response.json()
+}

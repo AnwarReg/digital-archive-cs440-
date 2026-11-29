@@ -14,6 +14,9 @@ class Word:
 class Line:
     bbox: tuple[int, int, int, int]
     words: list[Word] = field(default_factory=list)
+    # Kraken's outline of the written line, [[x, y], ...]: it follows slanted and curved lines,
+    # which `bbox` cannot. The reader highlights it; the PDF text layer uses `bbox`.
+    outline: list[list[int]] | None = None
 
 
 def lines_to_json(lines: list[Line]) -> list[dict]:
@@ -26,6 +29,7 @@ def lines_to_json(lines: list[Line]) -> list[dict]:
                 {"text": word.text, "bbox": list(word.bbox), "space_before": word.space_before}
                 for word in line.words
             ],
+            **({"outline": [list(point) for point in line.outline]} if line.outline else {}),
         }
         for line in lines
     ]
@@ -43,6 +47,7 @@ def lines_from_json(data: list[dict]) -> list[Line]:
                 )
                 for word in line["words"]
             ],
+            outline=line.get("outline"),
         )
         for line in data
     ]
