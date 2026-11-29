@@ -70,6 +70,7 @@ function DocumentCard({ document, places, query = '', destination, heading = 'h3
         {document.authors.length > 0 && <p className={cardStyles.authors}><Highlight text={document.authors.join(', ')} query={query} /></p>}
         {document.subjects.length > 0 && <p className={cardStyles.metadata}><span>Subjects</span><Highlight text={document.subjects.join(' · ')} query={query} /></p>}
         {document.locations.length > 0 && <p className={cardStyles.metadata}><span>Places</span><Highlight text={document.locations.join(' · ')} query={query} /></p>}
+        {document.keywords?.length > 0 && <p className={cardStyles.metadata}><span>Keywords</span><Highlight text={document.keywords.join(' · ')} query={query} /></p>}
         {document.summary && <p className={cardStyles.summary}>{document.summary}</p>}
         {query && document.match_source === 'metadata' && <p className={cardStyles.match}>
           Search match{document.metadata_match?.field && document.metadata_match.field !== 'Metadata' ? ` · ${document.metadata_match.field}` : ''}: <Highlight text={document.metadata_match?.value || document.snippet || ''} query={query} />
@@ -433,6 +434,13 @@ function Document({ route }) {
           <h2 id="summary-heading">Summary of {record.reference}</h2>
           <p className={styles.caption}>Generated automatically. Compare with the scans.</p>
           <p className={styles.dropCap}>{record.summary}</p>
+        </section>}
+        {record.keywords?.length > 0 && <section className={styles.keywordsSection} aria-labelledby="keywords-heading">
+          <h2 id="keywords-heading" className={styles.cardLabel}>Keywords</h2>
+          {/* Suggested from the transcript with the summary; each one searches the archive. */}
+          <ul className={styles.keywords}>{record.keywords.map(keyword => <li key={keyword}>
+            <a href={href({ view: 'browse', q: keyword })}>{keyword}</a>
+          </li>)}</ul>
         </section>}
       </aside>
     </div>

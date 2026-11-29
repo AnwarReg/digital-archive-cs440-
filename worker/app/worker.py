@@ -230,13 +230,17 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
         transcription = "\n\n".join(row["ocr_text"] or "" for row in text_rows).strip()
     else:
         transcription = ""
-    summarize = getattr(engine, "summarize", None) if engine is not None else None
+    keywords = None
     if transcription:
         try:
             _ensure_document_active(conn, job["document_id"])
-            if not callable(summarize) and engine is None:
-                summarize = GeminiEngine(settings.OPENROUTER_KEY).summarize
-            if callable(summarize):
+            # One call describes the whole document: its summary and its keywords.
+            describer = engine if engine is not None else GeminiEngine(settings.OPENROUTER_KEY)
+            describe = getattr(describer, "describe", None)
+            summarize = getattr(describer, "summarize", None)
+            if callable(describe):
+                summary, keywords = describe(transcription)
+            elif callable(summarize):
                 summary = summarize(transcription)
         except Exception:
             # OCR and the searchable PDF remain useful if the optional summary call fails.
@@ -252,8 +256,9 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
                     f"Document {job['document_id']} was deleted before OCR completed"
                 )
             conn.execute(
-                "UPDATE documents SET ocr_pdf_key = %s, summary = COALESCE(%s, summary), updated_at = now() WHERE id = %s AND deleted_at IS NULL",
-                (None if has_corrections else pdf_key, summary, job["document_id"]),
+                "UPDATE documents SET ocr_pdf_key = %s, summary = COALESCE(%s, summary), "
+                "keywords = COALESCE(%s::varchar[], keywords), updated_at = now() WHERE id = %s AND deleted_at IS NULL",
+                (None if has_corrections else pdf_key, summary, keywords, job["document_id"]),
             )
             conn.execute(
                 "UPDATE ocr_jobs SET status = 'done', finished_at = now(), error = NULL WHERE id = %s AND status = 'processing'",

@@ -83,6 +83,8 @@ def test_process_job_stores_text_and_finished_pdf(tmp_path, monkeypatch):
     )
     assert any("UPDATE documents" in sql and params[0] == "ocr/7/searchable-9.pdf" for sql, params in connection.writes)
     assert any("summary = COALESCE" in sql and params[1] == "Fixture document summary." for sql, params in connection.writes)
+    # Keywords are saved with the summary from the same description.
+    assert any("keywords = COALESCE" in sql and params[2] == ["Cape Coast Castle", "brandy"] for sql, params in connection.writes)
     assert any("status = 'done'" in sql for sql, _ in connection.writes)
 
 
