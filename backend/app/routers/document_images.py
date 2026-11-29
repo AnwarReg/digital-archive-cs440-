@@ -40,11 +40,12 @@ def get_image_file(
     image_id: int,
     db: DbSession,
     variant: Literal["full", "thumbnail"] = "full",
+    v: str | None = None,
 ):
     path, media_type = document_images.get_image_file(db, document_id, image_id, variant)
-    # A changed derivative gets a new versioned URL; the browser may reuse this copy briefly.
+    # Only versioned URLs change after an edit; older URLs must be checked again before reuse.
     return FileResponse(path, media_type=media_type, headers={
-        "Cache-Control": "private, max-age=600",
+        "Cache-Control": "private, max-age=600" if v else "private, no-cache",
         "Vary": "Authorization",
         "X-Content-Type-Options": "nosniff",
     })
