@@ -95,7 +95,7 @@ def test_health_stays_public(auth_client):
     assert client.get("/api/health").status_code == 200
 
 
-@pytest.mark.parametrize("method,path", [("get", "/api/locations"), ("post", "/api/locations"), ("get", "/api/locations/1"), ("patch", "/api/locations/1"), ("delete", "/api/locations/1"), ("post", "/api/locations/1/images"), ("get", "/api/locations/1/images/1/file")])
+@pytest.mark.parametrize("method,path", [("get", "/api/locations"), ("post", "/api/locations"), ("get", "/api/locations/1"), ("patch", "/api/locations/1"), ("delete", "/api/locations/1"), ("post", "/api/locations/1/images"), ("get", "/api/locations/1/images/1/file"), ("get", "/api/documents/1/images/1/file")])
 @pytest.mark.parametrize("access,expected", [("missing", 401), ("invalid", 401), ("unapproved", 403)])
 def test_locations_require_approved_session(auth_client, method, path, access, expected):
     client, key = auth_client

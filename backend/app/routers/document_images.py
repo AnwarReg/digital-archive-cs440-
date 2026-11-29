@@ -40,9 +40,15 @@ def get_image_file(
     image_id: int,
     db: DbSession,
     variant: Literal["full", "thumbnail"] = "full",
+    v: str | None = None,
 ):
     path, media_type = document_images.get_image_file(db, document_id, image_id, variant)
-    return FileResponse(path, media_type=media_type)
+    # Only versioned URLs change after an edit; older URLs must be checked again before reuse.
+    return FileResponse(path, media_type=media_type, headers={
+        "Cache-Control": "private, max-age=600" if v else "private, no-cache",
+        "Vary": "Authorization",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.patch("/{document_id}/images/{image_id}", response_model=DocumentImageRead)

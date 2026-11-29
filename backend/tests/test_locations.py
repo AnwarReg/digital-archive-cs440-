@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -130,8 +131,8 @@ def test_detail_populated(client, db_session):
                                  for doc in [documents[1], documents[0]]]
     assert data["images"] == [dict(
         id=image.id, position=image.position, caption=image.caption,
-        image_url=f"/api/locations/{location.id}/images/{image.id}/file?variant=full",
-        thumbnail_url=f"/api/locations/{location.id}/images/{image.id}/file?variant=thumbnail",
+        image_url=f"/api/locations/{location.id}/images/{image.id}/file?variant=full&v={sha256(image.image_key.encode()).hexdigest()[:12]}",
+        thumbnail_url=f"/api/locations/{location.id}/images/{image.id}/file?variant=thumbnail&v={sha256(image.thumbnail_key.encode()).hexdigest()[:12]}",
     ) for image in reversed(images)]
     assert "private/" not in response.text
     assert "_key" not in response.text and "deleted_at" not in response.text

@@ -402,12 +402,16 @@ def test_shared_derivative_delivery(client, document, fake_image):
     )
     assert response.status_code == 201
     image_id = response.json()["id"]
+    image_version = response.json()["image_version"]
     for variant in ("full", "thumbnail"):
-        response = client.get(f"/api/documents/{document.id}/images/{image_id}/file?variant={variant}")
-        assert response.status_code == 200
-        assert response.headers["content-type"] == "image/jpeg"
-        with Image.open(io.BytesIO(response.content)) as decoded:
-            assert decoded.size == (100, 100)
+        for version, cache_control in (("", "private, no-cache"), (f"&v={image_version}", "private, max-age=600")):
+            response = client.get(f"/api/documents/{document.id}/images/{image_id}/file?variant={variant}{version}")
+            assert response.status_code == 200
+            assert response.headers["content-type"] == "image/jpeg"
+            assert response.headers["cache-control"] == cache_control
+            assert response.headers["vary"] == "Authorization"
+            with Image.open(io.BytesIO(response.content)) as decoded:
+                assert decoded.size == (100, 100)
 
 # --- PATCH ---
 

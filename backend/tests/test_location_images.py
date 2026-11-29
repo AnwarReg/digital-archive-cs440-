@@ -10,6 +10,13 @@ from app.models import Location, LocationImage, OcrJob
 from app.services import location_images, media
 
 
+def test_image_url_changes_when_derivative_changes():
+    original = location_images.image_url(1, 2, "full", "locations/1/original/full.jpg")
+    replacement = location_images.image_url(1, 2, "full", "locations/1/replacement/full.jpg")
+    assert original != replacement
+    assert original == location_images.image_url(1, 2, "full", "locations/1/original/full.jpg")
+
+
 @pytest.fixture
 def location(db_session):
     location = Location(name="Synthetic fort")
@@ -39,10 +46,12 @@ def test_upload_delivery_and_location_views(client, db_session, location, fmt, m
     assert image["caption"] == "Synthetic view" and image["position"] == 3
     assert "_key" not in response.text and "unsafe" not in response.text
     for key, size in [("image_url", (640, 480)), ("thumbnail_url", (300, 225))]:
+        assert "&v=" in image[key]
         result = client.get(image[key])
         assert result.status_code == 200
         assert result.headers["content-type"] == "image/jpeg"
-        assert result.headers["cache-control"] == "private, no-store"
+        assert result.headers["cache-control"] == "private, max-age=600"
+        assert result.headers["vary"] == "Authorization"
         with Image.open(BytesIO(result.content)) as decoded:
             assert decoded.size == size
     first = upload(client, location.id, 1).json()

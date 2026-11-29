@@ -1,5 +1,6 @@
 """Location photo persistence; no OCR jobs or original-file retention."""
 import shutil
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import BinaryIO
@@ -30,12 +31,18 @@ def _lock_live_location(db: Session, location_id: int) -> Location:
     return location
 
 
+def image_url(location_id: int, image_id: int, variant: str, key: str) -> str:
+    # The derivative key changes when pixels change, so old browser entries stay unused.
+    version = sha256(key.encode()).hexdigest()[:12]
+    return f"/api/locations/{location_id}/images/{image_id}/file?variant={variant}&v={version}"
+
+
 def public_image(image: LocationImage) -> LocationImageUploadRead:
-    url = f"/api/locations/{image.location_id}/images/{image.id}/file"
     return LocationImageUploadRead(
         id=image.id, location_id=image.location_id, position=image.position,
         caption=image.caption, created_at=image.created_at,
-        image_url=f"{url}?variant=full", thumbnail_url=f"{url}?variant=thumbnail",
+        image_url=image_url(image.location_id, image.id, "full", image.image_key),
+        thumbnail_url=image_url(image.location_id, image.id, "thumbnail", image.thumbnail_key),
     )
 
 

@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Document, DocumentLocation, Location, LocationImage
 from app.schemas.location import LocationCreate, LocationDetail, LocationDocumentRead, LocationImageRead, LocationPatch, LocationRead
+from app.services.location_images import image_url
 
 
 class DuplicateLocationName(Exception):
@@ -78,9 +79,10 @@ def list_locations(db: Session, has_coordinates: bool = False, document_id: int 
         query = query.where(Location.latitude.is_not(None), Location.longitude.is_not(None))
     locations = list(db.scalars(query.order_by(Location.name, Location.id)))
     # One query for all first photos avoids a per-location query on list/map views.
-    first_images = dict(db.execute(select(LocationImage.location_id, LocationImage.id)
+    first_images = {location_id: (image_id, thumbnail_key) for location_id, image_id, thumbnail_key in db.execute(
+        select(LocationImage.location_id, LocationImage.id, LocationImage.thumbnail_key)
         .distinct(LocationImage.location_id)
-        .order_by(LocationImage.location_id, LocationImage.position, LocationImage.id)).all())
+        .order_by(LocationImage.location_id, LocationImage.position, LocationImage.id)).all()}
     counts = dict(db.execute(select(DocumentLocation.location_id, func.count())
         .join(Document, Document.id == DocumentLocation.document_id)
         .where(Document.deleted_at.is_(None))
@@ -89,9 +91,10 @@ def list_locations(db: Session, has_coordinates: bool = False, document_id: int 
     for location in locations:
         public = LocationRead.model_validate(location)
         public.document_count = counts.get(location.id, 0)
-        image_id = first_images.get(location.id)
-        if image_id is not None:
-            public.thumbnail = f"/api/locations/{location.id}/images/{image_id}/file?variant=thumbnail"
+        first_image = first_images.get(location.id)
+        if first_image is not None:
+            image_id, thumbnail_key = first_image
+            public.thumbnail = image_url(location.id, image_id, "thumbnail", thumbnail_key)
         result.append(public)
     return result
 
@@ -109,11 +112,11 @@ def get_location(db: Session, location_id: int) -> LocationDetail | None:
     ).order_by(LocationImage.position, LocationImage.id))
     public_images = []
     for image in images:
-        # ID-only route contract specified by #36; never derive URLs from keys.
-        url = f"/api/locations/{location_id}/images/{image.id}/file"
+        # Keep storage paths private while supplying a new URL for changed pixels.
         public_images.append(LocationImageRead(
             id=image.id, position=image.position, caption=image.caption,
-            image_url=f"{url}?variant=full", thumbnail_url=f"{url}?variant=thumbnail",
+            image_url=image_url(location_id, image.id, "full", image.image_key),
+            thumbnail_url=image_url(location_id, image.id, "thumbnail", image.thumbnail_key),
         ))
     documents = list(db.scalars(select(Document).join(
         DocumentLocation, DocumentLocation.document_id == Document.id
