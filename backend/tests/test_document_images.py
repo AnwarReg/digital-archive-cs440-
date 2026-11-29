@@ -810,6 +810,7 @@ def test_transcript_persists_and_invalidates_derived_content(client, db_session,
     image.ocr_text = "Wrong text"
     image.ocr_lines = [{"bbox": [0, 0, 10, 10], "words": []}]
     document.summary = "Stale summary"
+    document.keywords = ["harbour"]
     pdf = private_media_root / "ocr" / str(document.id) / "searchable-old.pdf"
     pdf.parent.mkdir(parents=True)
     pdf.write_bytes(b"old")
@@ -821,6 +822,8 @@ def test_transcript_persists_and_invalidates_derived_content(client, db_session,
     db_session.expire_all()
     assert client.get(f"/api/documents/{document.id}/images").json()[0]["ocr_text"] == text
     assert client.get(f"/api/documents/{document.id}").json()["summary"] is None
+    # Keywords come from the same text as the summary, so they go with it.
+    assert client.get(f"/api/documents/{document.id}").json()["keywords"] == []
     assert client.get(f"/api/documents/{document.id}/searchable-pdf").status_code == 404
     assert image.ocr_corrected and image.ocr_lines == []
     assert not pdf.exists()

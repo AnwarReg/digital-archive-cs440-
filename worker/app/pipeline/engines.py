@@ -36,6 +36,9 @@ class FakeEngine:
     def summarize(self, text: str) -> str:  # noqa: ARG002
         return 'Fixture document summary.'
 
+    def describe(self, text: str) -> tuple[str, list[str]]:  # noqa: ARG002
+        return 'Fixture document summary.', ['Cape Coast Castle', 'brandy']
+
 
 def _segment_image(image_path: Path) -> list[tuple[int, int, int, int]]:
     """Find line boxes with Kraken's bundled baseline segmenter."""
@@ -215,6 +218,38 @@ def _split_line_into_words(text: str, line_bbox: tuple[int, int, int, int]) -> l
     return words
 
 
+_DESCRIBE_PROMPT = (
+    'Describe this archival document for a catalogue. Use only information supported by the '
+    'transcription; do not infer missing names, dates, places, or events.\n'
+    '1. summary: about 200 words.\n'
+    '2. keywords: 5 to 10 short keywords a researcher would search for: people, places, ships, '
+    'goods and topics named in the text, spelled as in the text where possible.\n'
+    'Answer with JSON only: {"summary": "...", "keywords": ["...", "..."]}\n\n'
+)
+_MAX_KEYWORDS = 10
+_MAX_KEYWORD_LENGTH = 60
+
+
+def _parse_description(content: str) -> tuple[str, list[str]]:
+    """The summary and cleaned keywords from the model's JSON answer."""
+    match = re.search(r'\{.*\}', content, re.S)
+    if not match:
+        raise ValueError('Gemini did not answer with a JSON description')
+    data = json.loads(match.group(0))
+    summary = data.get('summary')
+    if not isinstance(summary, str) or not summary.strip():
+        raise ValueError('Gemini returned an empty document summary')
+    keywords, seen = [], set()
+    for keyword in data.get('keywords') or []:
+        if not isinstance(keyword, str):
+            continue
+        keyword = ' '.join(keyword.split()).strip(' .,;')
+        if keyword and len(keyword) <= _MAX_KEYWORD_LENGTH and keyword.casefold() not in seen:
+            seen.add(keyword.casefold())
+            keywords.append(keyword)
+    return summary.strip(), keywords[:_MAX_KEYWORDS]
+
+
 class GeminiEngine:
     """Use Kraken for line boxes and Gemini for the actual transcription."""
 
@@ -241,6 +276,21 @@ class GeminiEngine:
         if not content or not content.strip():
             raise RuntimeError('Gemini returned an empty document summary')
         return content.strip()
+
+    def describe(self, text: str) -> tuple[str, list[str]]:
+        """A cautious summary and 5–10 keywords for the document, from one model call."""
+        response = self._client.chat.completions.create(
+            model=GEMINI_MODEL,
+            messages=[{'role': 'user', 'content': _DESCRIBE_PROMPT + f'Transcription:\n{text}'}],
+            # Gemini 2.5 Pro thinks first, and thinking counts against max_tokens:
+            # cap it so the answer always has room.
+            max_tokens=2000,
+            extra_body={'reasoning': {'max_tokens': 512}},
+        )
+        choice = response.choices[0]
+        if choice.finish_reason == 'length':
+            raise RuntimeError('Gemini ran out of tokens before finishing the document description')
+        return _parse_description(choice.message.content or '')
 
     def _transcribe(self, annotated_img: Image.Image) -> list[tuple[int, str]]:
         if annotated_img.mode not in ('RGB', 'L'):
