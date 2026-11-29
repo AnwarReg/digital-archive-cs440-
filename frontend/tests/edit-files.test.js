@@ -219,12 +219,13 @@ test('editor splits a page and offers undo on the new halves', async () => {
   })
   try {
     await click(button('Crop / split / rotate'))
-    assert.match(host.textContent, /Split position: 50%/)
-    await click(button('× Close editor'))
+    await click(button('Two pages'))
+    await click(button('Cancel'))
     assert.equal(host.querySelector('form[aria-label="Edit image spread"]'), null)
-    assert.equal(requests.filter(([, method]) => method === 'POST').length, 0, 'closing a draft sends no edit')
+    assert.equal(requests.filter(([, method]) => method === 'POST').length, 0, 'cancelling a draft sends no edit')
     await click(button('Crop / split / rotate'))
-    await click(button('Create two pages'))
+    await click(button('Two pages'))
+    await click(button('Save as two pages'))
     assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/split'))[2]), { fraction: 0.5 })
     assert.equal([...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Undo split').length, 2)
     assert.equal(button('Undo split').disabled, false)
@@ -235,7 +236,7 @@ test('editor splits a page and offers undo on the new halves', async () => {
   } finally { await cleanup() }
 })
 
-test('editor rotates a saved page and keeps the crop and split controls available', async () => {
+test('editor turns a saved page at once and keeps the crop and split controls available', async () => {
   let page = { id: 12, filename: 'upside-down', position: 1, page_label: null,
     image_key: 'before.jpg', thumbnail_url: '/page-1.jpg', rotation: 0,
     crop_box: null, crop_base_box: null, split_id: null }
@@ -255,10 +256,10 @@ test('editor rotates a saved page and keeps the crop and split controls availabl
   })
   try {
     await click(button('Crop / split / rotate'))
-    await click(button('Rotate 180°'))
-    assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/rotate'))[2]), { degrees: 180 })
-    assert.match(host.textContent, /Orientation: 180° clockwise/)
-    assert.ok(button('Create two pages'))
+    await click(host.querySelector('button[aria-label="Rotate right"]'))
+    assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/rotate'))[2]), { degrees: 90 })
+    assert.match(host.textContent, /Rotation saved/)
+    assert.ok(button('Two pages'))
     assert.ok(button('Start text recognition'))
   } finally { await cleanup() }
 })

@@ -8,9 +8,9 @@ import NewDocumentForm from './NewDocumentForm'
 import { linkPlaces, sortPlaces } from '../services/places'
 import PageTray from './PageTray'
 import PageImageEditor from './PageImageEditor'
+import { applyPagePreparation } from '../services/pagePreparation'
 import ProtectedImage from './ProtectedImage'
 import { pageImageUrl } from '../services/documentPages'
-import OcrReview from './OcrReview'
 import EditorPageHeading from './EditorPageHeading'
 import styles from './UploadPages.module.css'
 
@@ -64,31 +64,29 @@ function StoredPagePreparation({ documentId, disabled = false }) {
   const [savedEdit, setSavedEdit] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [ocrDirty, setOcrDirty] = useState(false)
-  const [advancedOpen, setAdvancedOpen] = useState(false)
   const pagesRequest = useArchive('images', documentId, refresh, { retainData: true })
   const jobRequest = useArchive('ocrJob', documentId, refresh)
   const pages = pagesRequest.data || []
-  const processing = disabled || jobRequest.data?.status === 'processing' || ocrDirty
+  const processing = disabled || jobRequest.data?.status === 'processing'
   const active = isActiveJob(jobRequest.data)
 
   // Keep the OCR choice beside the review heading; full-size split pages can
   // make a control after the final page several screens away.
   const recognitionAction = pages.length > 0 && !active && !jobRequest.loading && <div className={styles.startRecognition}>
     <p>When every displayed page looks right, start text recognition. This uses the external OCR API.</p>
-    <button type="button" disabled={busy || disabled || editing !== null || ocrDirty} onClick={start}>Start text recognition</button>
+    <button type="button" disabled={busy || disabled || editing !== null} onClick={start}>Start text recognition</button>
   </div>
 
-  async function apply(kind, page, value) {
+  // Saves the crop, then the split, as new images; or turns the page. The upload is kept for Undo.
+  async function apply(page, change) {
     setBusy(true); setError('')
     try {
-      const result = kind === 'crop' ? await documentsApi.cropImage(documentId, page.id, value)
-        : kind === 'rotate' ? await documentsApi.rotateImage(documentId, page.id, value)
-          : await documentsApi.splitImage(documentId, page.id, value)
-      const nextId = kind === 'split' ? result[0].id : page.id
+      const result = change.rotate != null ? await documentsApi.rotateImage(documentId, page.id, change.rotate)
+        : await applyPagePreparation(documentId, page.id, change)
+      const nextId = Array.isArray(result) ? result[0].id : page.id
       setEditing(nextId)
-      setSavedEdit({ id: nextId, message: kind === 'split' ? 'Split saved. Review the two pages, then continue.'
-        : kind === 'rotate' ? 'Rotation saved. Continue here or switch to another page.' : 'Crop saved. Continue here or switch to another page.' })
+      setSavedEdit({ id: nextId, message: change.rotate != null ? 'Rotation saved. Continue here or switch to another page.'
+        : change.split != null ? 'Saved as two pages. Check each one, then continue.' : 'Crop saved. Continue here or switch to another page.' })
       setRefresh(current => current + 1)
       return true
     } catch (failure) { setError(failure.message); return false } finally { setBusy(false) }
@@ -119,21 +117,12 @@ function StoredPagePreparation({ documentId, disabled = false }) {
       <button type="button" disabled={busy || processing} onClick={() => setEditing(current => current === page.id ? null : page.id)}>Crop / split / rotate</button>
       {page.crop_box && JSON.stringify(page.crop_box) !== JSON.stringify(page.crop_base_box) && <button type="button" disabled={busy || processing} onClick={() => undo('crop', page)}>Undo crop</button>}
       {page.split_id && pages.filter(other => other.split_id === page.split_id).length === 2 && <button type="button" disabled={busy || processing} onClick={() => undo('split', page)}>Undo split</button>}
-      {editing === page.id && <PageImageEditor key={`${page.id}:${page.image_version}`} documentId={documentId} image={page} onApply={apply} onClose={() => setEditing(null)}
+      {editing === page.id && <PageImageEditor key={`${page.id}:${page.image_version}`} documentId={documentId} image={page}
+        onApply={change => apply(page, change)} onRotate={degrees => apply(page, { rotate: degrees })} onClose={() => setEditing(null)}
         savedMessage={savedEdit?.id === page.id ? savedEdit.message : null}
         onPrevious={index > 0 ? () => setEditing(pages[index - 1].id) : null}
-        onNext={index < pages.length - 1 ? () => setEditing(pages[index + 1].id) : null} busy={busy || ocrDirty} />}
+        onNext={index < pages.length - 1 ? () => setEditing(pages[index + 1].id) : null} busy={busy} />}
     </div>)}
-    {pages.length > 0 && <details className={styles.ocrAdvanced} onToggle={event => setAdvancedOpen(event.currentTarget.open)}>
-      {/* Keep unsaved OCR choices mounted; closed panels need no extra image requests. */}
-      <summary onClick={event => { if (advancedOpen && ocrDirty) event.preventDefault() }}>
-        Advanced OCR selection (optional)
-      </summary>
-      {advancedOpen && <OcrReview documentId={documentId} pages={pages} jobStatus={jobRequest.data?.status}
-        locked={disabled || busy || active} showStart={false} onDirtyChange={setOcrDirty}
-        onSaved={() => setRefresh(current => current + 1)} />
-      }
-    </details>}
     {active && <p role="status">Text recognition is {jobRequest.data.status}.</p>}
     {error && <p role="alert">{error}</p>}
   </section>
