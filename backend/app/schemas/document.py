@@ -23,6 +23,8 @@ class DocumentCreate(DocumentBase):
     # Optional notes sent to text recognition with every page of this document (names, places,
     # abbreviations). The archive's general context is always included as well.
     ocr_notes: str | None = Field(default=None, max_length=4000)
+    # A handwriting example from the library to read this document's pages with.
+    ocr_example_id: int | None = Field(default=None, gt=0)
 
     @field_validator("ocr_notes")
     @classmethod
@@ -79,8 +81,7 @@ class DocumentRead(DocumentBase):
     id: int
     summary: str | None = None
     ocr_notes: str | None = None
-    # The example's storage key never leaves the server; readers only learn whether one exists.
-    ocr_example_key: str | None = Field(default=None, exclude=True)
+    ocr_example_id: int | None = None
     created_at: datetime
     updated_at: datetime
     locations: list[DocumentLocationRead] = Field(default_factory=list)
@@ -88,7 +89,7 @@ class DocumentRead(DocumentBase):
     @computed_field
     @property
     def has_ocr_example(self) -> bool:
-        return bool(self.ocr_example_key)
+        return self.ocr_example_id is not None
 
 
 class DocumentPatch(BaseModel):

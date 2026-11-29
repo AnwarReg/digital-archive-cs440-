@@ -65,15 +65,15 @@ export const completeUpload = (documentId, options = {}) =>
       throw error
     })
 
-// POST /api/documents/{id}/ocr-example: an optional example of the document's handwriting (an image
-// and its exact text) that text recognition sees before each page. It can only be added once.
-export async function uploadOcrExample(documentId, { file, text }) {
+// Adds an image of handwriting and its exact text to the OCR example library; resolves to the example.
+export async function uploadOcrExample({ file, text, name = '' }) {
   const form = new FormData()
   form.append('file', file)
   form.append('text', text)
+  form.append('name', name)
   let response
   try {
-    response = await fetch(`/api/documents/${encodeURIComponent(documentId)}/ocr-example`, { method: 'POST', headers: await authHeaders(), body: form })
+    response = await fetch('/api/ocr-examples', { method: 'POST', headers: await authHeaders(), body: form })
   } catch {
     throw new Error('The archive server is unavailable. Check your connection and try again.')
   }

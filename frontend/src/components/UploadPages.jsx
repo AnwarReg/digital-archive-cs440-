@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useArchive } from '../hooks/useArchive'
 import { useUploadQueue } from '../hooks/useUploadQueue'
 import { documentsApi } from '../services/documentsApi'
@@ -159,12 +159,13 @@ function ExistingDocumentPicker() {
 function NewDocument({ onReset }) {
   const queue = useUploadQueue()
   const [created, setCreated] = useState(null)
-  const [exampleError, setExampleError] = useState(null)
+  // A new example already added to the library, so a retry after a failed create does not add it twice.
+  const addedExample = useRef(null)
   const [duplicate, setDuplicate] = useState(null)
   const [usingExisting, setUsingExisting] = useState(false)
   const [places, setPlaces] = useState([])
   const [placeResult, setPlaceResult] = useState(null)
-  const [ocrHelp, setOcrHelp] = useState({ notes: '', file: null, text: '' })
+  const [ocrHelp, setOcrHelp] = useState({ notes: '', mode: 'library', exampleId: null, file: null, text: '' })
   const [creating, setCreating] = useState(false)
   const [footer, setFooter] = useState(null)
   const count = queue.items.length
@@ -180,27 +181,27 @@ function NewDocument({ onReset }) {
 
   // With images chosen, creating the document is part of the upload run, so the tray is locked
   // from the click onwards and the images sent are exactly the ones shown at that moment.
-  // The OCR example is optional; if it cannot be saved, the document and its images still are.
-  async function addExample(document, example) {
-    if (!example) return
-    try { await uploadOcrExample(document.id, example) } catch (failure) { setExampleError(failure.message) }
+  // A new example goes into the example library first; the document is created already linked to it.
+  async function addExample(payload, example) {
+    if (!example) return payload
+    const same = addedExample.current?.file === example.file && addedExample.current?.text === example.text
+    if (!same) addedExample.current = { ...example, id: (await uploadOcrExample({ ...example, name: `${payload.reference} example` })).id }
+    return { ...payload, ocr_example_id: addedExample.current.id }
   }
 
   async function create(payload, { example = null } = {}) {
     setDuplicate(null)
-    setExampleError(null)
     setCreating(true)
     try {
+      payload = await addExample(payload, example)
       if (!count) {
         const document = await documentsApi.create(payload)
         setCreated(document)
-        await addExample(document, example)
         return linkChosen(document)
       }
       await queue.upload(async () => {
         const document = await documentsApi.create(payload)
         setCreated(document)
-        await addExample(document, example)
         await linkChosen(document)
         return document.id
       })
@@ -255,7 +256,6 @@ function NewDocument({ onReset }) {
           <p><strong>{duplicate.reference}</strong> is already in the archive. {count ? `You can add the selected ${plural(count, 'image')} to it.` : 'Open it to add images.'}</p>
           <button type="button" onClick={addToDuplicate}>{count ? `Add ${plural(count, 'image')} to existing document` : 'Open existing document'}</button>
         </div>}
-        {exampleError && <div className={styles.notice} role="alert"><p>The document was created, but its OCR example could not be saved: {exampleError} Text recognition will use the general examples instead.</p></div>}
         {placeResult?.failed.length > 0 && <div className={styles.notice} role="alert">
           <p>{plural(placeResult.failed.length, 'place')} could not be linked: {placeResult.failed.map(failure => failure.place.name).join(', ')}. {placeResult.failed[0].message}</p>
           <button onClick={retryPlaces}>Retry linking</button>

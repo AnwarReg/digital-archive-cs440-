@@ -114,16 +114,17 @@ def _record_rebuild_page(conn: psycopg.Connection, job_id: int, page_num: int) -
 
 
 def _gemini_for_document(conn: psycopg.Connection, document_id: int, media_root: Path) -> GeminiEngine:
-    """A Gemini engine that knows the editor's notes and example for this document, if any."""
+    """A Gemini engine that knows the editor's notes and the example chosen for this document, if any."""
     row = conn.execute(
-        "SELECT ocr_notes, ocr_example_key, ocr_example_text FROM documents WHERE id = %s",
+        """SELECT d.ocr_notes, e.image_key AS example_key, e.text AS example_text
+           FROM documents d LEFT JOIN ocr_examples e ON e.id = d.ocr_example_id WHERE d.id = %s""",
         (document_id,),
     ).fetchone()
     notes = row["ocr_notes"] if row else None
     example = None
-    if row and row["ocr_example_key"] and (row["ocr_example_text"] or "").strip():
+    if row and row["example_key"] and (row["example_text"] or "").strip():
         try:
-            example = (_media_file(media_root, row["ocr_example_key"]), row["ocr_example_text"])
+            example = (_media_file(media_root, row["example_key"]), row["example_text"])
         except ValueError:
             # A missing example image must not stop the document being read; the shared examples are used.
             print(f"  [examples] example image for document {document_id} is missing; using the shared examples")
