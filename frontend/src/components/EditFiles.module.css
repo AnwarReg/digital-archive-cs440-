@@ -77,6 +77,9 @@
 .pageInfo input{font-size:14px;font-weight:400;letter-spacing:0}
 .pageInfo input::placeholder{color:#9c8f7a;font-style:italic}
 .pageList{list-style:none}
+/* A single selector keeps distant pages reachable while their rows are not mounted. */
+.pageJump{display:flex;align-items:center;gap:12px;margin:18px 0;font-size:12px;font-weight:600;color:var(--ink)}
+.pageJump select{max-width:260px;min-height:44px;padding:8px 12px;border:1px solid var(--stone);background:var(--white);color:var(--ink);font:inherit}
 .ocrImpact{margin:14px 0;padding:13px 16px;border-left:3px solid var(--gold);background:rgba(231,221,196,.38);font-size:13px;line-height:1.55;color:var(--ink)}
 .ocrStatus{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0;padding:12px 0;border-bottom:1px solid var(--beige);font-size:12px;color:var(--muted)}
 .ocrStatus>span:first-child{font-weight:700;color:var(--ink)}

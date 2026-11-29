@@ -8,6 +8,7 @@ import { ocrStatusLabel } from '../services/ocrStatus'
 import ProtectedImage from './ProtectedImage'
 import PageImageEditor from './PageImageEditor'
 import EditorGallery from './EditorGallery'
+import ViewportItem from './ViewportItem'
 import TranscriptEditor from './TranscriptEditor'
 import DocumentPlaces from './DocumentPlaces'
 import styles from './EditFiles.module.css'
@@ -58,10 +59,11 @@ export default function EditFiles({ route }) {
     : pages
   const selectedPage = orderedPages.find(image => image.id === selectedId) || orderedPages[0]
   function selectPage(imageId) {
-    if (transcriptSaving || busy) return
-    if (imageId === selectedPage?.id) return
-    if (transcriptDirty && !window.confirm('Discard unsaved transcript changes and open another page?')) return
+    if (transcriptSaving || busy) return false
+    if (imageId === selectedPage?.id) return true
+    if (transcriptDirty && !window.confirm('Discard unsaved transcript changes and open another page?')) return false
     setTranscriptDirty(false); setSelectedId(imageId)
+    return true
   }
   const savedOrder = pages.map(image => image.id)
   const orderChanged = orderedPages.length === pages.length && orderedPages.some((image, index) => image.id !== savedOrder[index])
@@ -293,7 +295,15 @@ export default function EditFiles({ route }) {
               disabled={busy || ocrActive || jobRequest.loading || Boolean(jobRequest.error)} onDirty={setTranscriptDirty}
               onBusy={setTranscriptSaving}
               onSaved={image => setPageOverrides(current => ({ ...current, [image.id]: { ocr_text: image.ocr_text, ocr_corrected: image.ocr_corrected } }))} />}
-            <ol className={styles.pageList}>{orderedPages.map((image, index) => <li key={image.id}>
+            {orderedPages.length > 30 && <label className={styles.pageJump}>Jump to page
+              <select value={selectedPage?.id ?? ''} onChange={event => {
+                const imageId = Number(event.target.value)
+                if (selectPage(imageId)) document.getElementById(`edit-page-${id}-${imageId}`)?.scrollIntoView?.({ block: 'nearest' })
+              }}>{orderedPages.map((image, index) => <option key={image.id} value={image.id}>{image.page_label || `Page ${index + 1}`}</option>)}</select>
+            </label>}
+            <ol className={styles.pageList}>{orderedPages.map((image, index) => <ViewportItem key={image.id} id={`edit-page-${id}-${image.id}`}
+              enabled={orderedPages.length > 30} estimateHeight={160} pinned={selectedPage?.id === image.id || editingImageId === image.id}>
+              {() => <>
               <div className={styles.pageInfo}><span className={styles.thumbSlot}><ProtectedImage className={styles.pageThumbnail} src={image.thumbnail_url} alt={`Thumbnail of ${displayPageLabel(image)}`} loading="lazy" /></span><span className={styles.pageNumber}>{displayPageLabel(image)}</span><label><span className={styles.srOnly}>Page label</span><input placeholder="Page label, e.g. 6–7" disabled={labelStatuses[image.id] === 'Saving…'} value={pageLabels[image.id] ?? image.page_label ?? ''} onChange={event => { setPageLabels(current => ({ ...current, [image.id]: event.target.value })); setLabelStatuses(current => ({ ...current, [image.id]: 'Unsaved · saves when you leave this field' })) }} onBlur={event => savePageLabel(image, event.currentTarget.value)} /><span className={styles.labelStatus} aria-live="polite">{labelStatuses[image.id] || 'Auto-saves when you leave this field'}</span></label>
                 <div className={styles.orderControls} aria-label={`Reorder ${displayPageLabel(image)}`}><button type="button" aria-label={`Move ${displayPageLabel(image)} earlier`} disabled={busy || transcriptDirty || labelSavePending || ocrActive || index === 0} onClick={() => movePage(image.id, -1)}>↑</button><button type="button" aria-label={`Move ${displayPageLabel(image)} later`} disabled={busy || transcriptDirty || labelSavePending || ocrActive || index === orderedPages.length - 1} onClick={() => movePage(image.id, 1)}>↓</button></div>
               </div><div className={styles.imageActions}>
@@ -307,7 +317,8 @@ export default function EditFiles({ route }) {
                 savedMessage={savedImageEdit?.id === image.id ? savedImageEdit.message : null}
                 onPrevious={index > 0 ? () => setEditingImageId(orderedPages[index - 1].id) : null}
                 onNext={index < orderedPages.length - 1 ? () => setEditingImageId(orderedPages[index + 1].id) : null} />}
-            </li>)}</ol>
+              </>}
+            </ViewportItem>)}</ol>
             {hasUnsavedLabels && <button type="button" className={styles.saveLabels} disabled={busy || transcriptDirty} onClick={saveAllPageLabels}>Save all labels</button>}
             {orderChanged && <button type="button" className={styles.saveOrder} disabled={busy || transcriptDirty || labelSavePending || ocrActive} onClick={savePageOrder}>Save page order</button>}
           </>}
