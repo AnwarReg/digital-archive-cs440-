@@ -31,3 +31,26 @@ export async function getSiteConfig({ signal } = {}) {
 export async function updateSite(public_read) {
   return request('/site', { method: 'PATCH', body: { public_read } })
 }
+
+// GET /api/site/home is public: the homepage pieces an editor changed ({ texts: { key: text } }).
+// Any failure shows the original text, so the homepage never depends on this request.
+export async function loadHomeText({ signal } = {}) {
+  try {
+    const response = await fetch('/api/site/home', { signal })
+    if (!response.ok) return {}
+    const body = await response.json()
+    return body?.texts && typeof body.texts === 'object' ? body.texts : {}
+  } catch (error) {
+    if (error.name === 'AbortError') throw error
+    return {}
+  }
+}
+
+export async function getHomeTextConfig({ signal } = {}) {
+  return request('/site/home/config', { signal })
+}
+
+// Replaces the changed pieces; anything not sent goes back to the original wording.
+export async function saveHomeText(texts) {
+  return request('/site/home', { method: 'PUT', body: { texts } })
+}
