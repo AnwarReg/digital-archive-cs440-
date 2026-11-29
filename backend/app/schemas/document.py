@@ -2,7 +2,7 @@ from datetime import datetime
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 
 class DocumentBase(BaseModel):
@@ -19,6 +19,15 @@ class DocumentCreate(DocumentBase):
     """What an admin sends to create a document."""
 
     model_config = ConfigDict(str_strip_whitespace=True)
+
+    # Optional notes sent to text recognition with every page of this document (names, places,
+    # abbreviations). The archive's general context is always included as well.
+    ocr_notes: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("ocr_notes")
+    @classmethod
+    def blank_notes_are_none(cls, value: str | None) -> str | None:
+        return value or None
 
     @field_validator("reference")
     @classmethod
@@ -69,9 +78,17 @@ class DocumentRead(DocumentBase):
 
     id: int
     summary: str | None = None
+    ocr_notes: str | None = None
+    # The example's storage key never leaves the server; readers only learn whether one exists.
+    ocr_example_key: str | None = Field(default=None, exclude=True)
     created_at: datetime
     updated_at: datetime
     locations: list[DocumentLocationRead] = Field(default_factory=list)
+
+    @computed_field
+    @property
+    def has_ocr_example(self) -> bool:
+        return bool(self.ocr_example_key)
 
 
 class DocumentPatch(BaseModel):

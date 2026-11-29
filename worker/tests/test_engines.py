@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -6,8 +7,15 @@ from PIL import Image
 
 from app.pipeline import engines
 from app.pipeline.engines import FakeEngine, GeminiEngine
+from app.pipeline.hocr import lines_from_json, lines_to_json
 
 FIXTURE_HOCR = Path(__file__).parent / 'fixtures' / 'sample.hocr'
+
+
+@pytest.fixture(autouse=True)
+def numbered_box_reading(monkeypatch):
+    # These tests cover the numbered-box method; test_whole_page.py covers the default.
+    monkeypatch.setattr(engines.settings, 'OCR_READING', 'numbered_boxes')
 
 
 def test_fake_engine_returns_lines(tmp_path):
@@ -236,3 +244,36 @@ def test_validate_allows_blank_page_no_kraken_lines(tmp_path, monkeypatch):
     engine = GeminiEngine('key')
     lines = engine.recognize(image)
     assert lines == []
+
+
+# --- line outlines for the reader's highlight ------------------------------------------
+
+def test_segmentation_keeps_a_simplified_outline_of_slanted_lines(tmp_path, monkeypatch):
+    image = tmp_path / 'page.png'
+    Image.new('RGB', (400, 200), 'white').save(image)
+    # A line rising to the right: its box is much taller than the line itself.
+    top = [[x, 100 - x // 4] for x in range(0, 401, 20)]
+    bottom = [[x, 130 - x // 4] for x in range(400, -1, -20)]
+
+    def run(command, **_kwargs):
+        Path(command[4]).write_text(json.dumps({'lines': [{'boundary': top + bottom}]}), encoding='utf-8')
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(engines.subprocess, 'run', run)
+    [box] = engines._segment_image(image)
+
+    assert box == (0, 0, 400, 130)
+    # Straight runs collapse to their corners; the outline still follows the slant.
+    assert box.outline == [[0, 100], [400, 0], [400, 30], [0, 130]]
+
+
+def test_outline_moves_with_its_region_and_survives_saving():
+    line = engines.Line(bbox=(0, 0, 40, 20), words=[engines.Word('salt', (0, 0, 40, 20), False)],
+                        outline=[[0, 10], [40, 0], [40, 10], [0, 20]])
+
+    moved = engines._shifted(line, (100, 50))
+
+    assert moved.outline == [[100, 60], [140, 50], [140, 60], [100, 70]]
+    assert lines_from_json(lines_to_json([moved]))[0].outline == moved.outline
+    # Lines saved before outlines existed still load.
+    assert lines_from_json([{'bbox': [0, 0, 1, 1], 'words': []}])[0].outline is None

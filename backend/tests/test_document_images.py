@@ -384,8 +384,26 @@ def test_list_images_includes_text_lines_with_their_boxes(client, db_session, do
     db_session.commit()
 
     body = client.get(f"/api/documents/{document.id}/images").json()[0]
-    assert body["text_lines"] == [{"text": "Received salt", "bbox": [10, 20, 300, 60]}]
+    assert body["text_lines"] == [{"text": "Received salt", "bbox": [10, 20, 300, 60], "outline": None}]
     assert "ocr_lines" not in body
+
+
+def test_text_lines_include_the_outline_of_slanted_lines(client, db_session, document, fake_image):
+    res = client.post(f"/api/documents/{document.id}/images",
+                      files={"file": ("page.jpg", fake_image, "image/jpeg")}, data={"position": "1"})
+    image = db_session.get(DocumentImage, res.json()["id"])
+    outline = [[10, 60], [300, 20], [300, 40], [10, 80]]
+    image.ocr_lines = [
+        {"bbox": [10, 20, 300, 80], "outline": outline,
+         "words": [{"text": "Received", "bbox": [10, 20, 300, 80], "space_before": False}]},
+        {"bbox": [10, 90, 300, 120], "outline": [[1, 2]],  # not a usable shape
+         "words": [{"text": "salt", "bbox": [10, 90, 300, 120], "space_before": False}]},
+    ]
+    db_session.commit()
+
+    lines = client.get(f"/api/documents/{document.id}/images").json()[0]["text_lines"]
+    assert lines[0]["outline"] == outline
+    assert lines[1]["outline"] is None
 
 
 def test_list_images_missing_document_returns_404(client):

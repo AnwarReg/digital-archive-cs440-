@@ -19,5 +19,13 @@ class _Config:
     OCR_PREPARE_PAGES = os.getenv("OCR_PREPARE_PAGES", "0") == "1"
     OCR_POLL_SECONDS = int(os.getenv("OCR_POLL_SECONDS", "15"))
 
+    # "whole_page": Gemini reads the clean page and its lines are matched to Kraken's boxes.
+    # "numbered_boxes": the earlier method, Gemini transcribes numbered boxes drawn on the page.
+    OCR_READING = os.getenv("OCR_READING", "whole_page")
+    # Transcribed example pages (NAME.jpg + NAME.txt) shown to Gemini before each page.
+    # Archive data: mounted from the git-ignored data/ocr-examples, never in the image.
+    OCR_EXAMPLES_DIR = Path(os.getenv("OCR_EXAMPLES_DIR", "/ocr-examples"))
+    OCR_EXAMPLE_COUNT = int(os.getenv("OCR_EXAMPLE_COUNT", "4"))
+
 
 settings = _Config()
