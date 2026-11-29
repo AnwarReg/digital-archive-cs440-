@@ -248,7 +248,7 @@ function NewDocument({ onReset }) {
         {/* The new-document form puts its error and Create button here, after everything to fill in. */}
         <div ref={setFooter} className={styles.createEnd} />
       </div>}
-      {created && queue.completion.state === 'saved' && <StoredPagePreparation documentId={created.id} />}
+      {created && ['saved', 'adjustment-failed'].includes(queue.completion.state) && <StoredPagePreparation documentId={created.id} />}
     </div>
   </div>
 }
@@ -291,7 +291,7 @@ function ExistingDocument({ id }) {
         </UploadOutcome>
       </section>
       <PageTray queue={queue} heading="New images" />
-      {(pagesRequest.data?.length > 0 || queue.completion.state === 'saved') && <StoredPagePreparation
+      {(pagesRequest.data?.length > 0 || ['saved', 'adjustment-failed'].includes(queue.completion.state)) && <StoredPagePreparation
         key={`${id}-${queue.completion.state}-${queue.counts.uploaded || 0}`} documentId={id} disabled={queue.busy} />}
     </div>
   </div>
