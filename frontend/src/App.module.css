@@ -184,6 +184,10 @@ a.outlineButton:hover{background:var(--red);color:var(--white)}
 .placeMapUnavailable small{position:static;max-width:90%;font-size:13px;letter-spacing:0;line-height:1.4;text-align:center}
 .placeCard a{font-size:15px;text-decoration:none}
 .summary{margin-top:22px}
+.keywordsSection{margin-top:22px}.keywordsSection h2{margin:0 0 10px}
+.keywords{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+.keywords a{display:inline-block;padding:6px 12px;border:1px solid var(--stone);background:var(--paper);color:var(--ink);font-size:14px;text-decoration:none}
+.keywords a:hover{border-color:var(--red);color:var(--red)}
 .summary h2{margin:0 0 6px;font-size:27px}
 .summary .caption{margin:0 0 14px;font-size:14px}
 .dropCap{margin:0;font-family:var(--serif);font-size:20px;line-height:1.75}

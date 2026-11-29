@@ -221,3 +221,23 @@ test('reader displays corrected transcript and explains why the PDF is unavailab
     assert.equal(host.querySelector('textarea'), null)
   } finally { await cleanup(); globalThis.fetch = oldFetch; globalThis.ResizeObserver = oldResizeObserver }
 })
+
+test('a document shows its keywords, each one a search of the archive', async () => {
+  const oldResizeObserver = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} }
+  dom.window.HTMLElement.prototype.scrollTo = () => {}
+  const oldFetch = globalThis.fetch
+  globalThis.fetch = async url => {
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'T 70/30', authors: [], subjects: [], locations: [], summary: 'Letters on building the fort.', keywords: ['Annamaboe', 'lime & bricks'] })
+    if (url === '/api/documents/7/images') return response([{ id: 12, document_id: 7, filename: 'page.jpg', position: 1, page_label: null, ocr_text: 'Gentlemen', ocr_corrected: false, thumbnail_url: '/page.jpg' }])
+    if (url === '/api/ocr-jobs/7') return response({ status: 'done', pages_done: 1, pages_total: 1 })
+    return { ok: false, status: 404 }
+  }
+  try {
+    await mount(App, '#view=document&id=7')
+    await settle()
+    const links = [...host.querySelectorAll('[aria-labelledby="keywords-heading"] a')]
+    assert.deepEqual(links.map(link => link.textContent), ['Annamaboe', 'lime & bricks'])
+    assert.equal(links[1].getAttribute('href'), '#view=browse&q=lime+%26+bricks')
+  } finally { await cleanup(); globalThis.fetch = oldFetch; globalThis.ResizeObserver = oldResizeObserver }
+})

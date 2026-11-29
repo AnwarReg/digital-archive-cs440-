@@ -69,6 +69,7 @@ class DocumentRead(DocumentBase):
 
     id: int
     summary: str | None = None
+    keywords: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
     locations: list[DocumentLocationRead] = Field(default_factory=list)
@@ -126,7 +127,7 @@ class DocumentSearchParams(BaseModel):
 
 
 class DocumentMetadataMatch(BaseModel):
-    field: Literal["Reference", "Author", "Subject", "Year", "Summary", "Location", "Metadata"]
+    field: Literal["Reference", "Author", "Subject", "Keyword", "Year", "Summary", "Location", "Metadata"]
     value: str
 
 
@@ -139,6 +140,7 @@ class DocumentCard(BaseModel):
     year_to: int | None = None
     locations: list[str] = Field(default_factory=list)
     summary: str | None = None
+    keywords: list[str] = Field(default_factory=list)
     page_count: int
     thumbnail_url: str | None
     ocr_status: Literal["pending", "processing", "done", "failed", "cancelled"] | None

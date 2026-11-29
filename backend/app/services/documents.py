@@ -130,7 +130,7 @@ def _metadata_text(document_id=None):
     document_id = document_id if document_id is not None else Document.id
     return func.concat_ws(
         " ", Document.reference, func.array_to_string(Document.authors, " "),
-        func.array_to_string(Document.subjects, " "), Document.summary,
+        func.array_to_string(Document.subjects, " "), func.array_to_string(Document.keywords, " "), Document.summary,
         func.cast(Document.year_from, String), func.cast(Document.year_to, String),
         _location_names(document_id),
     )
@@ -277,6 +277,9 @@ def list_documents(db: Session, params: DocumentSearchParams):
                 "Subject": func.to_tsvector(
                     "simple", func.array_to_string(Document.subjects, " ")
                 ).op("@@")(tsquery),
+                "Keyword": func.to_tsvector(
+                    "simple", func.array_to_string(Document.keywords, " ")
+                ).op("@@")(tsquery),
                 "Year": func.to_tsvector(
                     "simple", func.concat_ws(
                         " ", func.cast(Document.year_from, String), func.cast(Document.year_to, String)
@@ -293,12 +296,13 @@ def list_documents(db: Session, params: DocumentSearchParams):
                 "Reference": document.reference,
                 "Author": ", ".join(document.authors or []),
                 "Subject": ", ".join(document.subjects or []),
+                "Keyword": ", ".join(document.keywords or []),
                 "Year": "–".join(str(year) for year in (document.year_from, document.year_to) if year is not None),
                 "Summary": document.summary or "",
                 "Location": ", ".join(locations),
             }
-            for field in ("Author", "Subject"):
-                values = (document.authors or []) if field == "Author" else (document.subjects or [])
+            for field, values in (("Author", document.authors or []), ("Subject", document.subjects or []),
+                                  ("Keyword", document.keywords or [])):
                 matched_values = [
                     value for value in values
                     if db.scalar(
@@ -336,6 +340,7 @@ def list_documents(db: Session, params: DocumentSearchParams):
             "year_to": document.year_to,
             "locations": locations,
             "summary": document.summary,
+            "keywords": document.keywords or [],
             "page_count": image_count,
             "thumbnail_url": (
                 f"/api/documents/{document.id}/images/{thumbnail_id}/file?variant=thumbnail"

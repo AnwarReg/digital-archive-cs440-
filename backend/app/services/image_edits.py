@@ -71,6 +71,7 @@ def _invalidate_recognition(db: Session, document: Document) -> str | None:
     old_pdf_key = document.ocr_pdf_key
     document.ocr_pdf_key = None
     document.summary = None
+    document.keywords = []
     for job in db.scalars(select(OcrJob).where(
         OcrJob.document_id == document.id, OcrJob.status == "pending"
     ).with_for_update()).all():
