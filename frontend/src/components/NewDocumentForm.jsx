@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { buildDocumentPayload } from '../services/documentForm'
 import PlacesPicker from './PlacesPicker'
 import styles from './UploadPages.module.css'
@@ -8,7 +9,11 @@ const empty = { reference: '', authors: '', subjects: '', year_from: '', year_to
 // The document's metadata. `onSubmit` receives the validated payload and does the saving; if it
 // rejects, its message is shown here and the fields stay as typed.
 // `places` are the chosen locations; the parent links them once the document exists.
-export default function NewDocumentForm({ onSubmit, submitLabel, places = [], onAddPlace, onRemovePlace }) {
+// `ocrHelp` ({ notes, file, text }) comes from the OCR help shown beside the form; it is checked
+// here and `onSubmit(payload, { example })` receives the example ({ file, text } or null).
+// With `footer` (a DOM node below that help), the error and submit button are shown there instead.
+export default function NewDocumentForm({ onSubmit, submitLabel, places = [], onAddPlace, onRemovePlace, ocrHelp = { notes: '', file: null, text: '' }, footer = null }) {
+  const formId = useId()
   const [fields, setFields] = useState(empty)
   const [error, setError] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -18,17 +23,26 @@ export default function NewDocumentForm({ onSubmit, submitLabel, places = [], on
     event.preventDefault()
     const { payload, error: invalid } = buildDocumentPayload(fields)
     if (invalid) return setError(invalid)
+    const exampleText = ocrHelp.text.trim()
+    // The example is an image and its exact text together, or nothing.
+    if (Boolean(ocrHelp.file) !== Boolean(exampleText)) return setError('Add both the example image and its exact text, or leave both empty.')
+    if (ocrHelp.notes.trim()) payload.ocr_notes = ocrHelp.notes.trim()
     setError(null)
     setSaving(true)
     try {
-      await onSubmit(payload)
+      await onSubmit(payload, { example: ocrHelp.file ? { file: ocrHelp.file, text: exampleText } : null })
     } catch (failure) {
       setError(failure.message)
       setSaving(false)
     }
   }
 
-  return <form className={styles.form} onSubmit={submit} noValidate>
+  const end = <>
+    {error && <p className={styles.formError} role="alert">{error}</p>}
+    <button className={styles.primary} form={formId} disabled={saving}>{saving ? 'Creating…' : submitLabel}</button>
+  </>
+
+  return <><form id={formId} className={styles.form} onSubmit={submit} noValidate>
     <label className={styles.field}><span>Archive reference <span className={styles.required}>required</span></span>
       <input type="text" {...field('reference')} placeholder="T 70/30" autoComplete="off" required />
     </label>
@@ -46,7 +60,8 @@ export default function NewDocumentForm({ onSubmit, submitLabel, places = [], on
     </fieldset>
     <PlacesPicker chosen={places} onAdd={onAddPlace} onRemove={onRemovePlace} disabled={saving}
       hint="Places are linked when the document is created." />
-    {error && <p className={styles.formError} role="alert">{error}</p>}
-    <button className={styles.primary} disabled={saving}>{saving ? 'Creating…' : submitLabel}</button>
+    {!footer && end}
   </form>
+  {footer && createPortal(end, footer)}
+  </>
 }

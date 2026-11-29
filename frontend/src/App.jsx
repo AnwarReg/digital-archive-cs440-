@@ -402,6 +402,7 @@ function Document({ route }) {
         ? <ScanViewer tall src={pageImageUrl(record.id, selected.id, 'full', selected.image_version)}
           alt={`${selected.filename}, ${pageSubtitle(selected, record.reference)}`}
           highlight={markedLine == null ? undefined : selected.text_lines?.[markedLine]?.bbox}
+          outline={markedLine == null ? undefined : selected.text_lines?.[markedLine]?.outline}
           focus={zoomToLine} onShape={setScanShape}
           pager={{ index, total: pages.length, onPrevious: () => showPage(pages[index - 1]), onNext: () => showPage(pages[index + 1]) }} />
         : <section className={styles.viewerEmpty} aria-label="Scanned page viewer">

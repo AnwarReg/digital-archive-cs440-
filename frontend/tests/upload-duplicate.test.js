@@ -59,7 +59,7 @@ test('a duplicate reference offers the saved document and uploads the selected i
   await settle()
   try {
     // Keep the chosen scan in the tray when document creation reports the conflict.
-    const imageInput = host.querySelector('input[type="file"]')
+    const imageInput = host.querySelector('input[type="file"][multiple]')
     Object.defineProperty(imageInput, 'files', { configurable: true, value: [new File(['scan'], 'DSC_0205.nef')] })
     await act(async () => imageInput.dispatchEvent(new Event('change', { bubbles: true })))
     const reference = host.querySelector('input[type="text"]')
@@ -98,7 +98,7 @@ test('upload editor keeps each change at once and can switch images', async () =
   await act(async () => root.render(React.createElement(UploadPages, { route: {} })))
   await settle()
   try {
-    const imageInput = host.querySelector('input[type="file"]')
+    const imageInput = host.querySelector('input[type="file"][multiple]')
     Object.defineProperty(imageInput, 'files', { configurable: true, value: [
       new File(['left'], 'first.jpg'), new File(['right'], 'second.jpg'),
     ] })

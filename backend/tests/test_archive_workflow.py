@@ -37,7 +37,7 @@ from app import worker
 from app.pipeline.hocr import Line, Word
 
 class SyntheticEngine:
-    def __init__(self, _key):
+    def __init__(self, _key, **_document_help):
         self.page = 0
 
     def recognize(self, _path):

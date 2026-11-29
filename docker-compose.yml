@@ -34,6 +34,8 @@ services:
     volumes:
       # Must be the same folder as STORAGE_PATH in backend/.env.
       - ${LOCAL_MEDIA_PATH:-/tmp/digital-archive-media}:/archive-media
+      # Transcribed example pages for Gemini (archive data, git-ignored; may be empty).
+      - ./data/ocr-examples:/ocr-examples:ro
     depends_on:
       db:
         condition: service_healthy

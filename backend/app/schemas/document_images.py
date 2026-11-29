@@ -77,6 +77,9 @@ class DocumentImageOrder(BaseModel):
 class OcrTextLine(BaseModel):
     text: str
     bbox: list[int]
+    # The outline of the written line ([[x, y], ...]), which follows slanted lines; null for
+    # lines read before outlines were saved, which the reader highlights with `bbox`.
+    outline: list[list[int]] | None = None
 
 
 class DocumentImageRead(BaseModel):
@@ -116,7 +119,10 @@ class DocumentImageRead(BaseModel):
             text = "".join((" " if word.get("space_before") else "") + word.get("text", "")
                            for word in line.get("words", [])).strip()
             if text and len(line.get("bbox", [])) == 4:
-                lines.append(OcrTextLine(text=text, bbox=line["bbox"]))
+                outline = line.get("outline")
+                if not (isinstance(outline, list) and len(outline) >= 3 and all(isinstance(p, list) and len(p) == 2 for p in outline)):
+                    outline = None
+                lines.append(OcrTextLine(text=text, bbox=line["bbox"], outline=outline))
         return lines
 
     @computed_field

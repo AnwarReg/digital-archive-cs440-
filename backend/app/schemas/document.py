@@ -20,6 +20,15 @@ class DocumentCreate(DocumentBase):
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
+    # Optional notes sent to text recognition with every page of this document (names, places,
+    # abbreviations). The archive's general context is always included as well.
+    ocr_notes: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("ocr_notes")
+    @classmethod
+    def blank_notes_are_none(cls, value: str | None) -> str | None:
+        return value or None
+
     @field_validator("reference")
     @classmethod
     def reference_not_blank(cls, value: str) -> str:
@@ -69,6 +78,9 @@ class DocumentRead(DocumentBase):
 
     id: int
     summary: str | None = None
+    ocr_notes: str | None = None
+    # The example's storage key never leaves the server; readers only learn whether one exists.
+    ocr_example_key: str | None = Field(default=None, exclude=True)
     keywords: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
@@ -80,6 +92,11 @@ class DocumentRead(DocumentBase):
     def has_searchable_pdf(self) -> bool:
         # The latest OCR job can be done while an image edit has invalidated its PDF.
         return bool(self.ocr_pdf_key)
+
+    @computed_field
+    @property
+    def has_ocr_example(self) -> bool:
+        return bool(self.ocr_example_key)
 
 
 class DocumentPatch(BaseModel):

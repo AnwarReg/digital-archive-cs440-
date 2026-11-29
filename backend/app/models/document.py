@@ -33,6 +33,11 @@ class Document(Base):
         ARRAY(String), default=list, server_default="{}"
     )
     ocr_pdf_key: Mapped[str | None]
+    # Optional help for text recognition, set once when the document is created: notes about the
+    # document, and an example image of its handwriting (private storage key) with its exact text.
+    ocr_notes: Mapped[str | None] = mapped_column(Text)
+    ocr_example_key: Mapped[str | None]
+    ocr_example_text: Mapped[str | None] = mapped_column(Text)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

@@ -113,6 +113,23 @@ def _record_rebuild_page(conn: psycopg.Connection, job_id: int, page_num: int) -
         )
 
 
+def _gemini_for_document(conn: psycopg.Connection, document_id: int, media_root: Path) -> GeminiEngine:
+    """A Gemini engine that knows the editor's notes and example for this document, if any."""
+    row = conn.execute(
+        "SELECT ocr_notes, ocr_example_key, ocr_example_text FROM documents WHERE id = %s",
+        (document_id,),
+    ).fetchone()
+    notes = row["ocr_notes"] if row else None
+    example = None
+    if row and row["ocr_example_key"] and (row["ocr_example_text"] or "").strip():
+        try:
+            example = (_media_file(media_root, row["ocr_example_key"]), row["ocr_example_text"])
+        except ValueError:
+            # A missing example image must not stop the document being read; the shared examples are used.
+            print(f"  [examples] example image for document {document_id} is missing; using the shared examples")
+    return GeminiEngine(settings.OPENROUTER_KEY, notes=notes, example=example)
+
+
 def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
     # Job rows determine order and paths; no client-supplied filesystem path is used.
     _ensure_document_active(conn, job["document_id"])
@@ -163,7 +180,7 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
             ]
             completed = sum(lines is not None for lines in line_sets)
             _record_rebuild_page(conn, job["id"], completed)
-            engine = GeminiEngine(settings.OPENROUTER_KEY) if completed < len(rows) else None
+            engine = _gemini_for_document(conn, job["document_id"], media_root) if completed < len(rows) else None
 
             for index, (row, image_path) in enumerate(zip(rows, paths, strict=True)):
                 if line_sets[index] is not None:
@@ -194,7 +211,7 @@ def _process_job(conn: psycopg.Connection, job: dict, media_root: Path) -> None:
                 on_page_complete=lambda _page: _ensure_document_active(conn, job["document_id"]),
             )
         else:
-            engine = GeminiEngine(settings.OPENROUTER_KEY)
+            engine = _gemini_for_document(conn, job["document_id"], media_root)
 
             def save_page(page_num: int, text: str, lines: list[Line]) -> None:
                 _ensure_document_active(conn, job["document_id"])

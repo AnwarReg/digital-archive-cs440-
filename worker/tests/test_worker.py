@@ -24,10 +24,11 @@ class _Result:
 
 
 class _Connection:
-    def __init__(self, image_key, document_deleted=False, rows=None):
+    def __init__(self, image_key, document_deleted=False, rows=None, document_ocr=None):
         self.image_key = image_key
         self.document_deleted = document_deleted
         self.rows = rows
+        self.document_ocr = document_ocr or {"ocr_notes": None, "ocr_example_key": None, "ocr_example_text": None}
         self.writes = []
 
     def transaction(self):
@@ -38,6 +39,8 @@ class _Connection:
             return _Result(self.rows if self.rows is not None else [{"id": 11, "image_key": self.image_key, "ocr_lines": None}])
         if sql.lstrip().startswith("SELECT ocr_text FROM document_images"):
             return _Result([{"ocr_text": "A transcription of the page."}] if self.rows is None else [])
+        if sql.lstrip().startswith("SELECT ocr_notes"):
+            return _Result([self.document_ocr])
         if sql.lstrip().startswith("SELECT deleted_at FROM documents"):
             deleted_at = object() if self.document_deleted else None
             return _Result([{"deleted_at": deleted_at}])
@@ -66,7 +69,7 @@ def test_process_job_stores_text_and_finished_pdf(tmp_path, monkeypatch):
     image_path.parent.mkdir(parents=True)
     Image.new("RGB", (800, 1200), "white").save(image_path)
     connection = _Connection("documents/7/page.png")
-    monkeypatch.setattr(worker, "GeminiEngine", lambda _api_key: FakeEngine(FIXTURE))
+    monkeypatch.setattr(worker, "GeminiEngine", lambda _api_key, **_: FakeEngine(FIXTURE))
 
     worker._process_job(
         connection,
@@ -108,7 +111,7 @@ def test_pdf_rebuild_uses_saved_lines_in_current_page_order_without_ocr(tmp_path
     connection = _Connection("unused", rows=rows)
     monkeypatch.setattr(
         worker, "GeminiEngine",
-        lambda _key: (_ for _ in ()).throw(AssertionError("OCR must not run")),
+        lambda _key, **_: (_ for _ in ()).throw(AssertionError("OCR must not run")),
     )
 
     worker._process_job(
@@ -141,7 +144,7 @@ def test_incremental_job_only_recognizes_new_page_then_rebuilds_all_pages(tmp_pa
     calls = []
 
     class CountingEngine:
-        def __init__(self, _key):
+        def __init__(self, _key, **_):
             pass
 
         def recognize(self, _path):
@@ -171,7 +174,7 @@ def test_incremental_retry_with_all_saved_lines_does_not_call_ocr(tmp_path, monk
     rows = [{"id": 11, "image_key": "documents/7/page.png", "ocr_lines": []}]
     monkeypatch.setattr(
         worker, "GeminiEngine",
-        lambda _key: (_ for _ in ()).throw(AssertionError("Saved page must not be OCR'd again")),
+        lambda _key, **_: (_ for _ in ()).throw(AssertionError("Saved page must not be OCR'd again")),
     )
 
     connection = _Connection("unused", rows=rows)
@@ -213,7 +216,7 @@ def test_processing_job_for_deleted_document_is_cancelled_before_ocr(tmp_path, m
     monkeypatch.setattr(
         worker,
         "GeminiEngine",
-        lambda _api_key: (_ for _ in ()).throw(AssertionError("OCR engine should not start")),
+        lambda _api_key, **_: (_ for _ in ()).throw(AssertionError("OCR engine should not start")),
     )
 
     assert worker._run_available(connection, media) is True
@@ -263,7 +266,7 @@ def test_process_job_records_blank_page(tmp_path, monkeypatch):
         def recognize(self, _image_path):
             return []
 
-    monkeypatch.setattr(worker, "GeminiEngine", lambda _api_key: _BlankEngine())
+    monkeypatch.setattr(worker, "GeminiEngine", lambda _api_key, **_: _BlankEngine())
 
     worker._process_job(
         connection,
@@ -289,9 +292,37 @@ def test_corrected_pages_are_never_recognized_or_published_as_stale_pdf(tmp_path
     connection = _Connection("unused", rows=[{
         "id": 11, "image_key": "page.png", "ocr_lines": [], "ocr_corrected": True,
     }])
-    monkeypatch.setattr(worker, "GeminiEngine", lambda _key: (_ for _ in ()).throw(AssertionError("Corrected page must not call OCR")))
+    monkeypatch.setattr(worker, "GeminiEngine", lambda _key, **_: (_ for _ in ()).throw(AssertionError("Corrected page must not call OCR")))
     worker._process_job(connection, {"id": 9, "document_id": 7, "engine": engine, "pages_total": 1}, media)
     assert not any("UPDATE document_images" in sql for sql, _ in connection.writes)
     assert any("UPDATE documents" in sql and params[0] is None for sql, params in connection.writes)
     assert not (media / "ocr" / "7" / "searchable-9.pdf").exists()
     assert any("status = 'done'" in sql for sql, _ in connection.writes)
+
+
+def test_engine_gets_the_documents_notes_and_example(tmp_path, monkeypatch):
+    media = tmp_path / "media"
+    (media / "documents" / "7" / "ocr-example").mkdir(parents=True)
+    (media / "documents" / "7" / "ocr-example" / "hand.jpg").write_bytes(b"jpeg")
+    created = []
+    monkeypatch.setattr(worker, "GeminiEngine", lambda key, **options: created.append(options) or object())
+    connection = _Connection("unused", document_ocr={
+        "ocr_notes": "Names: Melvil", "ocr_example_key": "documents/7/ocr-example/hand.jpg", "ocr_example_text": "Gentlemen",
+    })
+
+    worker._gemini_for_document(connection, 7, media)
+
+    assert created[0]["notes"] == "Names: Melvil"
+    assert created[0]["example"] == ((media / "documents/7/ocr-example/hand.jpg").resolve(), "Gentlemen")
+
+
+def test_a_missing_example_image_falls_back_to_the_shared_examples(tmp_path, monkeypatch):
+    created = []
+    monkeypatch.setattr(worker, "GeminiEngine", lambda key, **options: created.append(options) or object())
+    connection = _Connection("unused", document_ocr={
+        "ocr_notes": None, "ocr_example_key": "documents/7/ocr-example/gone.jpg", "ocr_example_text": "Gentlemen",
+    })
+
+    worker._gemini_for_document(connection, 7, tmp_path)
+
+    assert created[0]["example"] is None

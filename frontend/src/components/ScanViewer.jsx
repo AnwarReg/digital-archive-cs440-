@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import ProtectedImage from './ProtectedImage'
-import { DOUBLE_CLICK_ZOOM, MAX_ZOOM, MIN_ZOOM, anchorCorrection, centreOffset, fitSize, fractionAlong, frameHeight, fullyInside, highlightStyle, lineZoom, pageShape, stepZoom, wheelZoom } from '../services/viewerZoom'
+import { DOUBLE_CLICK_ZOOM, MAX_ZOOM, MIN_ZOOM, anchorCorrection, centreOffset, fitSize, fractionAlong, frameHeight, fullyInside, highlightStyle, lineZoom, outlinePoints, pageShape, stepZoom, wheelZoom } from '../services/viewerZoom'
 import styles from './ScanViewer.module.css'
 
 // The scan on a dark reading table: fitted whole at 100%, zoomable to 500%, draggable when zoomed.
 // `pager` = { index, total, onPrevious, onNext } adds page controls and the ←/→ keys.
 // The viewer stays mounted across page turns, so full screen and keyboard focus survive them;
 // only the state that belongs to one image is reset when `src` changes.
-// `highlight` = [x0, y0, x1, y1] in the image's own pixels marks a region, e.g. a line of text.
+// `highlight` = [x0, y0, x1, y1] in the image's own pixels marks a region, e.g. a line of text;
+// `outline` ([[x, y], ...] inside that region) draws its exact shape, such as a slanted line.
 // `tall` makes the viewer 80% of the window's height on wide screens, whatever the scan's shape.
 // Changing `focus` (a counter) zooms in on the highlighted region; `onShape` hears whether the
 // scan is 'wide' (an open book) or 'tall' (one page), so the layout can give it room.
 const TALL_SHARE = 0.8
 const TALL_MIN_WIDTH = 1101 // Matches the side-by-side breakpoint in App.module.css.
 
-export default function ScanViewer({ src, alt, pager, highlight, tall = false, focus = 0, onShape }) {
+export default function ScanViewer({ src, alt, pager, highlight, outline, tall = false, focus = 0, onShape }) {
   const [zoom, setZoom] = useState(1)
   const [failed, setFailed] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -158,6 +159,7 @@ export default function ScanViewer({ src, alt, pager, highlight, tall = false, f
 
   const fitted = fitSize(natural?.src === src ? natural : null, box)
   const mark = highlight && loaded && natural?.src === src ? highlightStyle(highlight, natural) : null
+  const shape = mark ? outlinePoints(outline, highlight) : null
   // Outside full screen, size the frame to the scan so only a thin edge of the table shows,
   // or, when `tall`, to most of the window so the page is the main thing on screen.
   const height = fullscreen ? null : box?.tallHeight ?? frameHeight(natural, box?.width, { padding: box?.padY ?? 0, max: box?.maxHeight })
@@ -206,7 +208,11 @@ export default function ScanViewer({ src, alt, pager, highlight, tall = false, f
                 onShape?.(pageShape(size))
               }}
               onError={handleError} />
-            {mark && <span ref={marker} className={styles.highlight} style={mark} aria-hidden="true" />}
+            {mark && <span ref={marker} className={shape ? styles.highlightShape : styles.highlight} style={mark} aria-hidden="true">
+              {shape && <svg viewBox={`0 0 ${highlight[2] - highlight[0]} ${highlight[3] - highlight[1]}`} preserveAspectRatio="none">
+                <polygon points={shape} />
+              </svg>}
+            </span>}
           </div>
         </>}
       </div>
