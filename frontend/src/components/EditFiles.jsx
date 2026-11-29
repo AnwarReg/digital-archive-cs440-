@@ -8,6 +8,7 @@ import { orderPages, pageImageUrl } from '../services/documentPages'
 import { ocrStatusLabel } from '../services/ocrStatus'
 import ProtectedImage from './ProtectedImage'
 import PageImageEditor from './PageImageEditor'
+import { applyPagePreparation } from '../services/pagePreparation'
 import EditorGallery from './EditorGallery'
 import TranscriptEditor from './TranscriptEditor'
 import DocumentPlaces from './DocumentPlaces'
@@ -136,14 +137,15 @@ export default function EditFiles({ route }) {
     } catch (error) { setPageNotice({ kind: 'error', text: `Page was not deleted. ${error.message} Retry Delete page.` }) }
     finally { mutationPending.current = false; setDeletingId(null); setBusy(false) }
   }
-  async function applyImageEdit(kind, image, value) {
-    if (busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrProcessing) return
+  // Saves the crop, then the split, as new images; or turns the page. The upload is kept for Undo.
+  async function applyImageEdit(image, change) {
+    if (busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrProcessing) return false
+    const kind = change.rotate != null ? 'rotate' : change.split != null ? 'split' : 'crop'
     setBusy(true); setPageNotice(null)
     try {
-      const result = kind === 'split' ? await documentsApi.splitImage(id, image.id, value)
-        : kind === 'rotate' ? await documentsApi.rotateImage(id, image.id, value)
-          : await documentsApi.cropImage(id, image.id, value)
-      const nextId = kind === 'split' ? result[0].id : image.id
+      const result = kind === 'rotate' ? await documentsApi.rotateImage(id, image.id, change.rotate)
+        : await applyPagePreparation(id, image.id, change)
+      const nextId = Array.isArray(result) ? result[0].id : image.id
       setEditingImageId(nextId)
       // The old transcript belongs to the previous pixels, not the edited page.
       setPageOverrides(current => { const next = { ...current }; delete next[image.id]; return next })
@@ -374,7 +376,7 @@ export default function EditFiles({ route }) {
                 {image.split_id && pages.filter(page => page.split_id === image.split_id).length === 2 && <button type="button" disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => undoImageEdit('split', image)}>Undo split</button>}
                 <button type="button" disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrActive} className={styles.danger} onClick={() => removePage(image)}>{deletingId === image.id ? 'Deleting…' : 'Delete page'}</button>
               </div>
-              {editingImageId === image.id && <PageImageEditor key={`${image.id}:${image.image_version}`} documentId={id} image={image} busy={busy || transcriptDirty} onApply={applyImageEdit} onClose={() => setEditingImageId(null)}
+              {editingImageId === image.id && <PageImageEditor key={`${image.id}:${image.image_version}`} documentId={id} image={image} busy={busy || transcriptDirty} onApply={change => applyImageEdit(image, change)} onRotate={degrees => applyImageEdit(image, { rotate: degrees })} onClose={() => setEditingImageId(null)}
                 savedMessage={savedImageEdit?.id === image.id ? savedImageEdit.message : null}
                 onPrevious={index > 0 ? () => setEditingImageId(orderedPages[index - 1].id) : null}
                 onNext={index < orderedPages.length - 1 ? () => setEditingImageId(orderedPages[index + 1].id) : null} />}

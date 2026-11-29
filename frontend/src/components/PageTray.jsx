@@ -39,7 +39,7 @@ function Tile({ item, index, total, queue, dragging, onDragStart, onDragEnd, onD
       </span>}
     </div>
     <span className={styles.fileName} title={name}>{name}</span>
-    {allowPreparation && (item.preparation?.crop || item.preparation?.split || item.preparation?.rotation) && <span className={styles.preparationState}>Prepared for upload: {[item.preparation.rotation && `rotate ${item.preparation.rotation}°`, item.preparation.crop && 'crop', item.preparation.split && 'split into 2 pages'].filter(Boolean).join(' + ')}</span>}
+    {allowPreparation && (item.preparation?.crop || item.preparation?.split || item.preparation?.rotation) && <span className={styles.preparationState}>{[item.preparation.rotation && `Turned ${item.preparation.rotation}°`, item.preparation.crop && 'trimmed', item.preparation.split && 'two pages'].filter(Boolean).join(' · ')}</span>}
     {captions && <label className={styles.photoCaption}>Caption (optional)
       <input type="text" value={item.caption || ''} disabled={!editable} aria-label={`Caption for ${name}`}
         onChange={event => queue.caption(item.key, event.target.value)} />
@@ -48,7 +48,6 @@ function Tile({ item, index, total, queue, dragging, onDragStart, onDragEnd, onD
     {item.error && <span className={styles.tileError}>{item.error}</span>}
     {editable && <div className={styles.tileControls}>
       {allowPreparation && item.url && <button type="button" className={styles.tileWideControl} onClick={onPrepare}>Crop / split / rotate</button>}
-      {allowPreparation && (item.preparation?.crop || item.preparation?.split || item.preparation?.rotation) && <button type="button" className={styles.tileWideControl} onClick={() => queue.clearPreparation(item.key)}>Clear adjustments</button>}
       <button type="button" aria-label={`Move ${name} earlier`} disabled={index === 0} onClick={() => queue.move(item.key, index - 1)}>←</button>
       <button type="button" aria-label={`Move ${name} later`} disabled={index === total - 1} onClick={() => queue.move(item.key, index + 1)}>→</button>
       <button type="button" aria-label={`Remove ${name}`} onClick={() => queue.remove(item.key)}>×</button>
@@ -62,7 +61,6 @@ export default function PageTray({ queue, heading = 'Images', captions = false, 
   const [dropping, setDropping] = useState(false)
   const [viewing, setViewing] = useState(null)
   const [preparing, setPreparing] = useState(null)
-  const [savedAdjustment, setSavedAdjustment] = useState(null)
   const { items, editable, counts } = queue
   const saved = (counts.uploaded || 0) + (counts.existing || 0)
   const started = items.some(item => item.status !== 'ready')
@@ -104,11 +102,8 @@ export default function PageTray({ queue, heading = 'Images', captions = false, 
     </>}
     {preparing && items.find(item => item.key === preparing)?.url && <PageImageEditor
       key={preparing} image={items.find(item => item.key === preparing)} sourceUrl={items.find(item => item.key === preparing).url}
-      initialCrop={items.find(item => item.key === preparing).preparation?.crop}
-      initialSplit={items.find(item => item.key === preparing).preparation?.split}
-      initialRotation={items.find(item => item.key === preparing).preparation?.rotation}
-      onApply={(kind, item, value) => { if (kind === 'rotate') queue.prepareRotation(item.key, value); else queue.prepare(item.key, kind, value); setSavedAdjustment({ key: item.key, message: 'Adjustment saved. Continue here or switch to another image.' }); return true }}
-      savedMessage={savedAdjustment?.key === preparing ? savedAdjustment.message : null}
+      initial={items.find(item => item.key === preparing).preparation}
+      onChange={preparation => queue.prepare(preparing, preparation)}
       onPrevious={items.findIndex(item => item.key === preparing) > 0 ? () => setPreparing(items[items.findIndex(item => item.key === preparing) - 1].key) : null}
       onNext={items.findIndex(item => item.key === preparing) < items.length - 1 ? () => setPreparing(items[items.findIndex(item => item.key === preparing) + 1].key) : null}
       onClose={() => setPreparing(null)} busy={queue.busy} />}

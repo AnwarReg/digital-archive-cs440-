@@ -68,13 +68,11 @@ export function useUploadQueue({ onSettled } = {}) {
   }
 
   function remove(key) { release(key); dispatch({ type: 'remove', key }) }
-  function prepare(key, kind, value) {
+  // The image's turn, crop and split, kept until it is uploaded and applied to the saved page.
+  // `preparation` is { rotation, crop, split } from the image editor.
+  function prepare(key, preparation) {
     const item = latest.current.find(entry => entry.key === key)
-    if (item) dispatch({ type: 'patch', key, patch: { preparation: { ...item.preparation, [kind]: value } } })
-  }
-  function prepareRotation(key, rotation) {
-    // A turn changes the preview coordinate frame, so old crop and split drafts no longer apply.
-    dispatch({ type: 'patch', key, patch: { preparation: { crop: null, split: null, rotation } } })
+    if (item) dispatch({ type: 'patch', key, patch: { preparation: { rotation: preparation.rotation || 0, crop: preparation.crop ?? null, split: preparation.split ?? null } } })
   }
   function clearPreparation(key) {
     dispatch({ type: 'patch', key, patch: { preparation: { crop: null, split: null, rotation: 0 } } })
@@ -213,7 +211,7 @@ export function useUploadQueue({ onSettled } = {}) {
     items, skipped, busy, error, completion, counts,
     // The arrangement can change until the first upload starts.
     editable: !busy && items.every(item => item.status === 'ready'),
-    add, remove, clear, prepare, prepareRotation, clearPreparation,
+    add, remove, clear, prepare, clearPreparation,
     move: (key, to) => dispatch({ type: 'move', key, to }),
     sort: () => dispatch({ type: 'sort' }),
     upload, retryFailed,

@@ -54,7 +54,6 @@ export const documentsApi = {
   undoCrop: (documentId, imageId) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/undo-crop`), { method: 'POST' }),
   splitImage: (documentId, imageId, fraction) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/split`), { method: 'POST', body: { fraction } }),
   undoSplit: (documentId, imageId) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/undo-split`), { method: 'POST' }),
-  updateOcrRegion: (documentId, imageId, payload, options = {}) => request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/ocr-region`), { ...options, method: 'PUT', body: payload }),
   saveTranscript: (documentId, imageId, text, expectedText, options = {}) =>
     request(documentPath(documentId, `/images/${encodeURIComponent(imageId)}/transcript`), { ...options, method: 'PUT', body: { ocr_text: text, expected_text: expectedText } })
       .catch(error => {
