@@ -26,12 +26,12 @@ export default function EditorGallery({ photos, name, selectedId, onSelect, onDe
       <button type="button" onClick={() => setExpanded(true)}>Enlarge preview</button>
       {onDelete && <button type="button" disabled={disabled} onClick={() => onDelete(photo)}>{deleting ? 'Deleting…' : 'Delete selected photo'}</button>}
     </div>
-    <ul className={styles.thumbnails} aria-label={`Choose a photo of ${name}`}>{photos.map((image, i) => <li key={image.id}>
+    {onDelete && <ul className={styles.thumbnails} aria-label={`Choose a photo of ${name}`}>{photos.map((image, i) => <li key={image.id}>
       <button type="button" aria-pressed={i === index} aria-label={`Preview ${image.caption || `photo ${i + 1}`}`} disabled={deleting || selectionDisabled} onClick={() => onSelect(image.id)}>
         <ProtectedImage src={image.thumbnail_url} alt="" loading="lazy" /><span>{image.caption || `Photo ${i + 1}`}</span>
       </button>
-    </li>)}</ul>
-    {expanded && <PhotoLightbox photo={photo} index={index} total={photos.length} name={name}
+    </li>)}</ul>}
+    {expanded && <PhotoLightbox photo={photo} index={index} total={photos.length} name={name} allowZoom={!onDelete}
       onPrevious={() => { if (index > 0) onSelect(photos[index - 1].id) }}
       onNext={() => { if (index < photos.length - 1) onSelect(photos[index + 1].id) }} onClose={() => setExpanded(false)} />}
   </div>

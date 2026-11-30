@@ -30,11 +30,13 @@ class DocumentImage(Base):
     thumbnail_key: Mapped[str]
     crop_box: Mapped[list[int] | None] = mapped_column(JSONB)
     crop_base_box: Mapped[list[int] | None] = mapped_column(JSONB)
+    rotation: Mapped[int] = mapped_column(server_default="0", default=0)
     split_id: Mapped[str | None]
     split_side: Mapped[str | None]
     split_source_filename: Mapped[str | None]
     split_source_page_label: Mapped[str | None]
     split_source_box: Mapped[list[int] | None] = mapped_column(JSONB)
+    split_source_rotation: Mapped[int | None]
     ocr_text: Mapped[str | None] = mapped_column(Text)
     # SQL NULL means OCR has not saved positions. JSON `null` looks the same
     # in Python but is missed by the queue's `IS NULL` check.

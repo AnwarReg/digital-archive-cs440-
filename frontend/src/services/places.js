@@ -1,4 +1,5 @@
 import { documentsApi } from './documentsApi.js'
+import { matchesPlaceSearch } from './placeSearch.js'
 
 // Places (locations) as the picker shows them: by name, then id, the order the API uses.
 export const sortPlaces = places => [...places].sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id)
@@ -6,12 +7,10 @@ export const sortPlaces = places => [...places].sort((a, b) => a.name.localeComp
 // Places whose name, modern name or region contains the query, leaving out ones already chosen.
 // An empty query lists every place, so the picker also works as a plain list.
 export function filterPlaces(places, query, chosenIds = [], limit = 8) {
-  const term = query.trim().toLowerCase()
   const chosen = new Set(chosenIds.map(String))
   return sortPlaces(places)
     .filter(place => !chosen.has(String(place.id)))
-    .filter(place => !term || [place.name, place.modern_name, place.region]
-      .some(value => value?.toLowerCase().includes(term)))
+    .filter(place => matchesPlaceSearch(place, query))
     .slice(0, limit)
 }
 

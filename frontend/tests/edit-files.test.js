@@ -6,6 +6,8 @@ import react from '@vitejs/plugin-react'
 
 let server, React, createRoot, act, EditFiles, root, host, dom
 const originalFetch = globalThis.fetch
+const originalXHR = globalThis.XMLHttpRequest
+const originalFormData = globalThis.FormData
 const confirmMessages = []
 const response = (body, status = 200) => ({ ok: status < 400, status, json: async () => structuredClone(body) })
 const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
@@ -26,14 +28,67 @@ async function cleanup() { await act(async () => root.unmount()); host.remove() 
 
 before(async () => {
   dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
-  for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event']) globalThis[name] = dom.window[name]
+  for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'File']) globalThis[name] = dom.window[name]
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   dom.window.confirm = message => { confirmMessages.push(message); return true }
   React = await import('react'); ({ act } = React); ({ createRoot } = await import('react-dom/client'))
   server = await createServer({ configFile: false, plugins: [react()], server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
   ;({ default: EditFiles } = await server.ssrLoadModule('/src/components/EditFiles.jsx'))
 })
-after(async () => { globalThis.fetch = originalFetch; await server?.close(); dom?.window.close() })
+after(async () => { globalThis.fetch = originalFetch; globalThis.XMLHttpRequest = originalXHR; globalThis.FormData = originalFormData; await server?.close(); dom?.window.close() })
+
+test('the editor accepts successive page upload batches without leaving the document', async () => {
+  const createObjectURL = URL.createObjectURL
+  const revokeObjectURL = URL.revokeObjectURL
+  URL.createObjectURL = file => `blob:${file.name}`
+  URL.revokeObjectURL = () => {}
+  const stored = []
+  const requests = []
+  globalThis.FormData = class { append() {} }
+  globalThis.XMLHttpRequest = class {
+    upload = {}
+    open(method, url) { this.url = url; requests.push([url, method]) }
+    setRequestHeader() {}
+    send() {
+      const id = 100 + stored.length
+      stored.push({ id, filename: `page-${id}`, position: id - 99 })
+      this.status = 201
+      this.responseText = JSON.stringify(stored.at(-1))
+      this.onload()
+    }
+  }
+  await mount(async (url, options = {}) => {
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [] })
+    if (url === '/api/documents/7/images') return response(stored)
+    if (url === '/api/ocr-jobs/7') return response({}, 404)
+    if (url === '/api/locations') return response([])
+    if (url === '/api/documents') return response({ items: [], total: 0, page: 1, page_size: 20 })
+    throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
+  })
+  const choose = async name => {
+    const input = host.querySelector('input[type="file"]')
+    assert.ok(input, 'file picker is available for the next batch')
+    Object.defineProperty(input, 'files', { configurable: true, value: [new File(['scan'], name)] })
+    await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
+    await click(button('Upload 1 page'))
+    await settle()
+  }
+  try {
+    await click(button('Add page'))
+    await choose('first.jpg')
+    assert.equal(host.querySelector('input[type="file"]'), null, 'successful batch closes the uploader')
+    assert.match(host.textContent, /1 pages/)
+    await click(button('Add page'))
+    await choose('second.jpg')
+    assert.equal(requests.filter(([url, method]) => url === '/api/documents/7/images' && method === 'POST').length, 2)
+    assert.match(host.textContent, /2 pages/)
+    assert.equal(host.querySelector('input[type="file"]'), null)
+  } finally {
+    await cleanup()
+    URL.createObjectURL = createObjectURL
+    URL.revokeObjectURL = revokeObjectURL
+  }
+})
 
 test('the document list can delete a record without opening it', async () => {
   const requests = []
@@ -163,19 +218,48 @@ test('editor splits a page and offers undo on the new halves', async () => {
     throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
   })
   try {
-    await click(button('Crop / split'))
-    assert.match(host.textContent, /Split position: 50%/)
-    await click(button('× Close editor'))
+    await click(button('Crop / split / rotate'))
+    await click(button('Two pages'))
+    await click(button('Cancel'))
     assert.equal(host.querySelector('form[aria-label="Edit image spread"]'), null)
-    assert.equal(requests.filter(([, method]) => method === 'POST').length, 0, 'closing a draft sends no edit')
-    await click(button('Crop / split'))
-    await click(button('Create two pages'))
+    assert.equal(requests.filter(([, method]) => method === 'POST').length, 0, 'cancelling a draft sends no edit')
+    await click(button('Crop / split / rotate'))
+    await click(button('Two pages'))
+    await click(button('Save as two pages'))
     assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/split'))[2]), { fraction: 0.5 })
     assert.equal([...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Undo split').length, 2)
     assert.equal(button('Undo split').disabled, false)
     assert.ok(host.querySelector('form[aria-label="Edit image spread-left"]'), 'saving keeps the image editor open')
     await click(button('Next image →'))
     assert.ok(host.querySelector('form[aria-label="Edit image spread-right"]'), 'the next page opens without closing the editor first')
+    assert.ok(button('Start text recognition'))
+  } finally { await cleanup() }
+})
+
+test('editor turns a saved page at once and keeps the crop and split controls available', async () => {
+  let page = { id: 12, filename: 'upside-down', position: 1, page_label: null,
+    image_key: 'before.jpg', thumbnail_url: '/page-1.jpg', rotation: 0,
+    crop_box: null, crop_base_box: null, split_id: null }
+  const requests = []
+  await mount(async (url, options = {}) => {
+    requests.push([url, options.method || 'GET', options.body])
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [] })
+    if (url === '/api/documents/7/images') return response([page])
+    if (url === '/api/ocr-jobs/7') return response({ status: 'done', pages_done: 1, pages_total: 1 })
+    if (url === '/api/locations') return response([])
+    if (url === '/api/documents/7/images/12/rotate' && options.method === 'POST') {
+      page = { ...page, rotation: 180, image_key: 'turned.jpg', ocr_text: null }
+      return response(page)
+    }
+    if (url.endsWith('/file?variant=full')) return response({}, 404)
+    throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
+  })
+  try {
+    await click(button('Crop / split / rotate'))
+    await click(host.querySelector('button[aria-label="Rotate right"]'))
+    assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/rotate'))[2]), { degrees: 90 })
+    assert.match(host.textContent, /Rotation saved/)
+    assert.ok(button('Two pages'))
     assert.ok(button('Start text recognition'))
   } finally { await cleanup() }
 })
@@ -334,7 +418,8 @@ test('transcript save retains failures, warns before switching, and reloads pers
     assert.equal(host.querySelector('textarea[id^=transcript]').value, 'Corrected voyage')
     await act(async () => resolveSave())
     await settle()
-    assert.match(host.textContent, /Transcript saved/)
+    assert.equal(host.querySelector('textarea[id^=transcript]').value, 'Corrected voyage')
+    assert.equal(button('Save transcript').disabled, true, 'The successfully saved transcript is no longer dirty')
     assert.equal(writes, 2)
     const savedLeave = new dom.window.Event('beforeunload', { cancelable: true })
     dom.window.dispatchEvent(savedLeave)

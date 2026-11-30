@@ -27,7 +27,7 @@ function usePhotoSources(sources) {
   return state?.key === key ? state.photos : {}
 }
 
-export default function PlaceFlowHero({ places, onBrowse }) {
+export default function PlaceFlowHero({ places }) {
   const photos = places.filter(place => place.thumbnail?.startsWith('/api/')).slice(0, 8).map(place => ({
     ...place, source: place.thumbnail,
   }))
@@ -58,9 +58,6 @@ export default function PlaceFlowHero({ places, onBrowse }) {
           </li>)}
         </ul>)}
       </div>
-    </div>
-    <div className={styles.actions}>
-      <button type="button" className={styles.primary} onClick={onBrowse}>Explore the places <span aria-hidden="true">↓</span></button>
     </div>
   </section>
 }

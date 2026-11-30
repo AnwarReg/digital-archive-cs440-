@@ -6,14 +6,12 @@ export default function CoordinateLookup({ place, onSelect, disabled = false }) 
   const [matches, setMatches] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
-  const [selectedId, setSelectedId] = useState(null)
   const query = geocodeQuery(place)
 
   async function find() {
     setLoading(true)
     setError(null)
     setMatches(null)
-    setSelectedId(null)
     try {
       setMatches(await searchPlaceCoordinates(place))
     } catch (failure) {
@@ -22,8 +20,8 @@ export default function CoordinateLookup({ place, onSelect, disabled = false }) 
   }
 
   function choose(match) {
-    setSelectedId(match.id)
     onSelect({ latitude: match.latitude, longitude: match.longitude })
+    setMatches(null)
   }
 
   return <div className={styles.coordinateLookup}>
@@ -35,10 +33,10 @@ export default function CoordinateLookup({ place, onSelect, disabled = false }) 
       ? <p className={styles.hint} role="status">No matches found. Try a more specific name.</p>
       : <ul className={styles.coordinateMatches} aria-label="Coordinate matches">
         {matches.map(match => <li key={match.id}>
-          <button type="button" aria-pressed={selectedId === match.id} disabled={disabled} onClick={() => choose(match)}>
+          <button type="button" disabled={disabled} onClick={() => choose(match)}>
             <strong>{match.label}</strong>
             {match.category && <span>{match.category}</span>}
-            <small>{match.latitude.toFixed(5)}, {match.longitude.toFixed(5)} · Use these coordinates</small>
+            <small>{match.latitude.toFixed(5)}, {match.longitude.toFixed(5)}</small>
           </button>
         </li>)}
       </ul>)}

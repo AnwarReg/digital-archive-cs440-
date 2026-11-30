@@ -36,7 +36,7 @@ function DocumentFilter({ value, onChange }) {
   </div>
 
 }
-function SelectedPlace({ id, onClose }) {
+function SelectedPlace({ id, onClose, backLabel }) {
   const [photoIndex, setPhotoIndex] = useState(0)
   const [viewingPhoto, setViewingPhoto] = useState(false)
   const [state, setState] = useState(null)
@@ -54,13 +54,14 @@ function SelectedPlace({ id, onClose }) {
   const photos = [...(place.images || [])].sort((a, b) => a.position - b.position || a.id - b.id)
   const photo = photos[photoIndex]
   return <article className={styles.selected}>
-    <button type="button" className={styles.closePlace} onClick={onClose}>← All places</button>
+    <button type="button" className={styles.closePlace} onClick={onClose}>← {backLabel}</button>
     {photo || place.thumbnail ? <div className={styles.photoGallery}>
       <button type="button" className={styles.openPhoto} onClick={() => setViewingPhoto(true)} aria-label={`Enlarge photograph of ${place.name}`}>
         <ProtectedImage key={photo?.id || place.thumbnail} src={photo?.image_url || place.thumbnail} alt={photo?.caption || `Photograph of ${place.name}`} />
         <span>View photo ⤢</span>
       </button>
       {viewingPhoto && <PhotoLightbox photo={photo || { image_url: place.thumbnail }} index={photoIndex} total={Math.max(1, photos.length)} name={place.name}
+        allowZoom
         onPrevious={() => setPhotoIndex(index => Math.max(0, index - 1))}
         onNext={() => setPhotoIndex(index => Math.min(Math.max(0, photos.length - 1), index + 1))}
         onClose={() => setViewingPhoto(false)} />}
@@ -91,14 +92,16 @@ export default function MapPage({ route }) {
     Promise.all([
       locationsApi.list({ signal: controller.signal, params: { ...params, has_coordinates: true } }),
       locationsApi.list({ signal: controller.signal, params }),
-    ]).then(([mapped, all]) => { if (!controller.signal.aborted) setState({ key, mapped, unmapped: all.filter(place => !hasCoordinates(place)) }) })
+    ]).then(([mapped, all]) => { if (!controller.signal.aborted) setState({ key, mapped, all, unmapped: all.filter(place => !hasCoordinates(place)) }) })
       .catch(error => { if (!controller.signal.aborted) setState({ key, error }) })
     return () => controller.abort()
   }, [key, documentId])
   const current = state?.key === key ? state : null
   const mapped = useMemo(() => filterMapPlaces(current?.mapped || [], query).filter(hasCoordinates), [current, query])
+  const searchResults = useMemo(() => filterMapPlaces(current?.all || [], query), [current, query])
   const unmapped = filterMapPlaces(current?.unmapped || [], query)
-  const selected = mapped.find(place => String(place.id) === String(route.id))
+  const selected = (current?.all || []).find(place => String(place.id) === String(route.id))
+  const selectedMapped = mapped.find(place => String(place.id) === String(route.id))
   function select(id) { window.location.hash = mapHref(id, documentId) }
   return <div className={styles.page}>
     <header className={styles.heading}><div><p className={styles.kicker}>EXPLORE BY PLACE</p><h1>Map of places</h1><p>Follow the places behind the archive’s writings.</p></div></header>
@@ -106,15 +109,24 @@ export default function MapPage({ route }) {
       <div className={styles.layout}>
         <section className={styles.mapColumn} aria-label="Map explorer">
           <div className={styles.mapToolbar}><DocumentFilter value={documentId} onChange={id => { setQuery(''); window.location.hash = mapHref(null, id) }} /><button onClick={() => { setQuery(''); setReset(reset + 1); window.location.hash = mapHref(null, documentId) }}>Show all places</button></div>
-          <PlacesMap places={mapped} selectedId={selected?.id} onSelect={select} reset={reset} />
-          {!mapped.length && <p className={styles.empty} role="status">{query ? 'No mapped places match your search.' : documentId ? 'This document has no places with coordinates yet.' : 'No places have coordinates yet. Add coordinates to a place to put it on the map.'}</p>}
+          <PlacesMap places={mapped} selectedId={selectedMapped?.id} onSelect={select} reset={reset} />
+          {!mapped.length && <p className={styles.empty} role="status">{query ? searchResults.length ? 'These matching places do not have map coordinates yet. Select one from the results to view its details.' : 'No places match your search.' : documentId ? 'This document has no places with coordinates yet.' : 'No places have coordinates yet. Add coordinates to a place to put it on the map.'}</p>}
         </section>
         <aside className={styles.sidebar} aria-label="Places explorer">
-          <h2>Places</h2><label className={styles.searchLabel} htmlFor="map-place-search">Find a place</label><input id="map-place-search" type="search" placeholder="Name, region, or modern name" value={query} onChange={event => setQuery(event.target.value)} />
-          {selected && <SelectedPlace key={selected.id} id={selected.id} onClose={() => { window.location.hash = mapHref(null, documentId) }} />}
+          <h2>Places</h2><label className={styles.searchLabel} htmlFor="map-place-search">Find a place</label><input id="map-place-search" type="search" placeholder="Name, modern name, region, type or description" value={query} onChange={event => setQuery(event.target.value)} />
+          {query.trim() && <section className={styles.placeSearchResults} aria-labelledby="place-search-results-heading">
+            <div className={styles.resultsHeading}><h3 id="place-search-results-heading">Matching places</h3><span>{searchResults.length}</span></div>
+            {searchResults.length ? <ul>{searchResults.map(place => <li key={place.id}><button type="button" aria-pressed={String(route.id) === String(place.id)} onClick={() => select(place.id)}>
+              <span>{place.name}<small>{[place.kind, place.region, place.modern_name].filter(Boolean).join(' · ') || (hasCoordinates(place) ? 'Mapped place' : 'Not yet on the map')}</small></span>
+              <span className={styles.resultArrow} aria-hidden="true">→</span>
+            </button></li>)}</ul> : <p role="status">No places match “{query}”. Try a historical or modern name, region, or place type.</p>}
+          </section>}
+          {selected && <section className={styles.selectedPanel} aria-label={`Selected place: ${selected.name}`}>
+            <SelectedPlace key={selected.id} id={selected.id} backLabel={query.trim() ? 'Back to results' : 'Clear selection'} onClose={() => { window.location.hash = mapHref(null, documentId) }} />
+          </section>}
 
           {route.id && !selected && <p role="status">The selected place is not in these map results. <a href={`#${new URLSearchParams({ view: 'location', id: route.id })}`}>Open place →</a></p>}
-          {unmapped.length > 0 && <details className={styles.unmapped}><summary>Not yet on the map ({unmapped.length})</summary><p>These places have no coordinates yet. Their archive pages are available.</p><ul>{unmapped.map(place => <li key={place.id}><a href={`#${new URLSearchParams({ view: 'location', id: place.id })}`}>{place.name} →</a></li>)}</ul></details>}
+          {unmapped.length > 0 && <details className={styles.unmapped}><summary>Places without map coordinates ({unmapped.length})</summary><p>These places can’t appear as map markers yet, but you can open their archive pages.</p><ul>{unmapped.map(place => <li key={place.id}><a href={`#${new URLSearchParams({ view: 'location', id: place.id })}`}>{place.name} →</a></li>)}</ul></details>}
         </aside>
       </div>
     </>}

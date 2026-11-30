@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import Document, DocumentImage, OcrJob
-from app.schemas.document_images import ImageCrop, ImageSplit
+from app.schemas.document_images import ImageCrop, ImageRotation, ImageSplit
 from app.services import media, ocr_jobs
 from app.services.document_images import _decode_nef, _remove_upload_files, _renumber
 
@@ -34,14 +34,38 @@ def _locked_page(db: Session, document_id: int, image_id: int) -> tuple[Document
     return document, image
 
 
-def _source(image: DocumentImage) -> Image.Image:
-    # Decode the retained upload so every edit starts at archival quality.
+def _source(image: DocumentImage, rotation: int | None = None) -> Image.Image:
+    # Rebuild from the retained upload in the orientation used by page coordinates.
     path = media.derivative_path(image.original_key)
     raw = path.read_bytes()
     if path.suffix.lower() == ".nef":
-        return _decode_nef(raw)
-    content_type = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
-    return media.decode_photo(BytesIO(raw), content_type)
+        source = _decode_nef(raw)
+    else:
+        content_type = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
+        source = media.decode_photo(BytesIO(raw), content_type)
+    turns = (image.rotation if rotation is None else rotation) % 360
+    if turns:
+        if turns in (90, 180, 270):
+            rotated = source.transpose({90: Image.Transpose.ROTATE_270, 180: Image.Transpose.ROTATE_180,
+                                        270: Image.Transpose.ROTATE_90}[turns])
+        else:
+            rotated = source.rotate(-turns, resample=Image.Resampling.BICUBIC,
+                                    expand=True, fillcolor=(255, 255, 255))
+        source.close()
+        return rotated
+    return source
+
+
+def _turn_box(box: list[int] | None, width: int, height: int, degrees: int) -> list[int] | None:
+    # Keep crop coordinates attached to the same pixels after the source turns.
+    if box is None:
+        return None
+    left, top, right, bottom = box
+    if degrees == 90:
+        return [height - bottom, left, height - top, right]
+    if degrees == -90:
+        return [top, width - right, bottom, width - left]
+    return [width - right, height - bottom, width - left, height - top]
 
 
 def _bounds(image: DocumentImage, source: Image.Image) -> list[int]:
@@ -147,6 +171,37 @@ def undo_crop(db: Session, document_id: int, image_id: int) -> DocumentImage:
     return image
 
 
+def rotate_image(db: Session, document_id: int, image_id: int, data: ImageRotation) -> DocumentImage:
+    staged: tuple[str, ...] = ()
+    try:
+        document, image = _locked_page(db, document_id, image_id)
+        if data.degrees % 90 and (image.crop_box is not None or image.split_id):
+            raise HTTPException(409, "Undo the crop or split before straightening this page")
+        with _source(image) as source:
+            width, height = source.size
+            box = _turn_box(image.crop_box, width, height, data.degrees)
+            base_box = _turn_box(image.crop_base_box, width, height, data.degrees)
+        next_rotation = (image.rotation + data.degrees) % 360
+        with _source(image, next_rotation) as turned:
+            staged = _save_derivatives(turned, box or [0, 0, turned.width, turned.height], document_id)
+        old_keys = (image.image_key, image.thumbnail_key)
+        image.rotation = next_rotation
+        image.crop_box = box
+        image.crop_base_box = base_box
+        image.image_key, image.thumbnail_key = staged
+        image.ocr_text = image.ocr_lines = image.ocr_region = None
+        image.ocr_corrected = False
+        old_pdf_key = _invalidate_recognition(db, document)
+        db.commit()
+    except Exception:
+        db.rollback()
+        _remove_upload_files(document_id, staged)
+        raise
+    _finish(document_id, old_pdf_key, old_keys)
+    db.refresh(image)
+    return image
+
+
 def split_image(db: Session, document_id: int, image_id: int, data: ImageSplit) -> list[DocumentImage]:
     staged: tuple[str, ...] = ()
     try:
@@ -174,10 +229,11 @@ def split_image(db: Session, document_id: int, image_id: int, data: ImageSplit) 
                 position=min(page.position for page in pages) - len(pages) - len(children) - 1,
                 page_label=image.page_label, original_key=image.original_key,
                 image_key=keys[0], thumbnail_key=keys[1], crop_box=box,
-                crop_base_box=box, split_id=group, split_side=side,
+                crop_base_box=box, rotation=image.rotation, split_id=group, split_side=side,
                 split_source_filename=image.filename,
                 split_source_page_label=image.page_label,
                 split_source_box=image.crop_box,
+                split_source_rotation=image.rotation,
             ))
         db.delete(image)
         db.flush()
@@ -208,7 +264,8 @@ def undo_split(db: Session, document_id: int, image_id: int) -> DocumentImage:
         )).all())
         if len(siblings) != 2 or {page.split_side for page in siblings} != {"left", "right"}:
             raise HTTPException(409, "Both split pages must exist to undo the split")
-        with _source(image) as source:
+        source_rotation = image.split_source_rotation or 0
+        with _source(image, source_rotation) as source:
             box = image.split_source_box or [0, 0, source.width, source.height]
             staged = _save_derivatives(source, box, document_id)
         old_keys = tuple(key for page in siblings for key in (page.image_key, page.thumbnail_key))
@@ -221,6 +278,7 @@ def undo_split(db: Session, document_id: int, image_id: int) -> DocumentImage:
             position=min(page.position for page in pages) - len(pages) - 1,
             page_label=image.split_source_page_label, original_key=image.original_key,
             image_key=staged[0], thumbnail_key=staged[1], crop_box=image.split_source_box,
+            rotation=source_rotation,
         )
         for page in siblings:
             db.delete(page)

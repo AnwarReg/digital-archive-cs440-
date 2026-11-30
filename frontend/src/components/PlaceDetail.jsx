@@ -2,6 +2,7 @@ import { hasCoordinates, mapHref } from '../services/mapPlaces'
 import EditFileLink from './EditFileLink'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import ProtectedImage from './ProtectedImage'
+import ScanViewer from './ScanViewer'
 import styles from './PlaceDetail.module.css'
 
 const Arrow = () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg>
@@ -17,21 +18,26 @@ function GalleryImage({ src, alt }) {
   </>
 }
 
-export function PhotoLightbox({ photo, index, total, name, onPrevious, onNext, onClose }) {
+export function PhotoLightbox({ photo, index, total, name, onPrevious, onNext, onClose, allowZoom = false }) {
   const dialog = useRef(null)
   useEffect(() => { dialog.current.showModal() }, [])
   return <dialog ref={dialog} className={styles.lightbox} aria-label={`Photographs of ${name}`} onClose={onClose}
     onClick={event => { if (event.target === dialog.current) dialog.current.close() }}
     onKeyDown={event => {
+      if (allowZoom && event.target.closest('[aria-label="Scanned page viewer"]')) return
       if (event.key === 'ArrowLeft') { event.preventDefault(); onPrevious() }
       if (event.key === 'ArrowRight') { event.preventDefault(); onNext() }
     }}>
     <header className={styles.lightboxHeader}><p>{name} <span>· {index + 1} of {total}</span></p><button type="button" onClick={() => dialog.current.close()} aria-label="Close photograph viewer">Close ×</button></header>
-    <div className={styles.lightboxStage}><GalleryImage src={photo.image_url} alt={photo.caption || `Photograph ${index + 1} of ${name}`} /></div>
+    <div className={`${styles.lightboxStage} ${allowZoom ? styles.zoomStage : ''}`}>
+      {allowZoom
+        ? <ScanViewer src={photo.image_url} alt={photo.caption || `Page ${index + 1} of ${name}`} pager={{ index, total, onPrevious, onNext }} />
+        : <GalleryImage src={photo.image_url} alt={photo.caption || `Photograph ${index + 1} of ${name}`} />}
+    </div>
     <footer className={styles.lightboxFooter}>
-      <button type="button" disabled={index === 0} onClick={onPrevious}>← Previous</button>
+      {!allowZoom && <button type="button" disabled={index === 0} onClick={onPrevious}>← Previous</button>}
       <p>{photo.caption || `Photograph ${index + 1}`}</p>
-      <button type="button" disabled={index === total - 1} onClick={onNext}>Next →</button>
+      {!allowZoom && <button type="button" disabled={index === total - 1} onClick={onNext}>Next →</button>}
     </footer>
   </dialog>
 }
@@ -85,6 +91,7 @@ function PlacePhotographs({ place, photos, onEdit }) {
 export default function PlaceDetail({ place, notice, onEdit, onDelete }) {
   const photos = [...place.images].sort((a, b) => a.position - b.position || a.id - b.id)
   const facts = [['Kind', place.kind], ['Region', place.region], ['Modern name', place.modern_name]]
+  const placeMapHref = mapHref(place.id)
   if (place.latitude != null && place.longitude != null) facts.push(['Coordinates', `${place.latitude}, ${place.longitude}`])
   return <>
     <header className={styles.header}>
@@ -92,7 +99,7 @@ export default function PlaceDetail({ place, notice, onEdit, onDelete }) {
         {place.modern_name && <p className={styles.today}>Today: {place.modern_name}</p>}
         <p className={styles.recordCount}>{photos.length} {photos.length === 1 ? 'photograph' : 'photographs'}<span aria-hidden="true"> · </span>{place.documents.length} connected {place.documents.length === 1 ? 'writing' : 'writings'}</p>
       </div>
-      <div className={styles.actions}>{hasCoordinates(place) && <a className={styles.mapLink} href={mapHref(place.id)}>View on map →</a>}{onEdit && <><button type="button" onClick={onEdit}>Edit place</button><button type="button" className={styles.delete} onClick={onDelete}>Delete place</button></>}</div>
+      <div className={styles.actions}>{hasCoordinates(place) && <a className={styles.mapLink} href={onEdit ? `/${placeMapHref}` : placeMapHref}>View on map →</a>}{onEdit && <><button type="button" onClick={onEdit}>Edit place</button><button type="button" className={styles.delete} onClick={onDelete}>Delete place</button></>}</div>
     </header>
     {notice && <p role="status" className={styles.notice}>{notice}</p>}
     <div className={styles.workspace}>

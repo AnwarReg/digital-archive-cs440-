@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { extensionOf } from '../services/uploadQueue'
+import { useRotatedImageUrl } from '../hooks/useRotatedImageUrl'
 import styles from './UploadPages.module.css'
 
 // A large view of one tray image, so similar pages can be told apart before arranging them.
@@ -12,6 +13,7 @@ export default function ImagePreview({ queue, itemKey, onShow, onClose, itemLabe
   const { items, editable } = queue
   const index = items.findIndex(item => item.key === itemKey)
   const item = items[index]
+  const previewUrl = useRotatedImageUrl(item?.url, item?.preparation?.rotation || 0)
   if (!item) return null
   const name = item.file.name
   const close = () => dialog.current?.close()
@@ -30,7 +32,7 @@ export default function ImagePreview({ queue, itemKey, onShow, onClose, itemLabe
     </div>
     <div className={styles.previewStage}>
       {item.url
-        ? <img src={item.url} alt={`${itemLabel} ${index + 1}: ${name}`} />
+        ? previewUrl && <img src={previewUrl} alt={`${itemLabel} ${index + 1}: ${name}`} />
         : <p className={styles.previewMissing}>{extensionOf(name).toUpperCase() || 'This'} files cannot be shown in the browser.<br /><small>Check the file name to tell it apart.</small></p>}
     </div>
     <div className={styles.previewControls}>

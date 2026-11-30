@@ -17,5 +17,8 @@ class SiteConfig(Base):
     # Homepage text an editor changed, by piece (e.g. "hero_title"); pieces not listed show the
     # original text written in the site, so the homepage never goes blank.
     home_text: Mapped[dict] = mapped_column(JSONB, server_default="{}", default=dict)
+    # Homepage pictures an editor replaced, by place ("hero", "footer") -> storage key; places not
+    # listed show the site's own picture.
+    home_images: Mapped[dict] = mapped_column(JSONB, server_default="{}", default=dict)
     home_updated_by: Mapped[str | None]
     home_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -4,9 +4,12 @@ Each piece has a key and a length limit. Only pieces that differ from the site's
 are stored; the frontend shows its original text for every other piece.
 """
 
-_SHORT, _TITLE, _TEXT = 80, 140, 800
+_MARK, _SHORT, _TITLE, _TEXT = 4, 80, 140, 800
 
 LIMITS: dict[str, int] = {
+    # The site's name and tagline, shown at the top and bottom of every public page.
+    "site_tagline": _SHORT, "site_mark": _MARK, "site_title": _SHORT, "site_subtitle": _SHORT,
+    "footer_credit": _SHORT,
     "hero_eyebrow": _SHORT, "hero_title": _TITLE, "hero_text": _TEXT, "hero_footnote": _SHORT,
     "welcome_eyebrow": _SHORT, "welcome_title": _TITLE, "welcome_text": _TEXT,
     "explore_eyebrow": _SHORT, "explore_title": _TITLE,

@@ -7,8 +7,8 @@ export const orderPages = pages => [...pages].sort((a, b) => a.position - b.posi
 export const pageLabel = page => page.page_label || String(page.position)
 
 // Protected derivative route; ProtectedImage attaches the bearer token when it fetches it.
-export const pageImageUrl = (documentId, imageId, variant = 'full') =>
-  `/api/documents/${encodeURIComponent(documentId)}/images/${encodeURIComponent(imageId)}/file?${new URLSearchParams({ variant })}`
+export const pageImageUrl = (documentId, imageId, variant = 'full', version) =>
+  `/api/documents/${encodeURIComponent(documentId)}/images/${encodeURIComponent(imageId)}/file?${new URLSearchParams({ variant, ...(version ? { v: version } : {}) })}`
 
 // "Pages 6–7 of T 70/30" for a spread, "Page 3 of T 70/30" otherwise (SRS Figure 4).
 export function pageSubtitle(page, reference) {

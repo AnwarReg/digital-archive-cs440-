@@ -1,6 +1,7 @@
 // The homepage text editors can change, with the site's original wording. The homepage shows an
 // editor's saved text for a piece when there is one, otherwise the original, so it never goes blank.
-// `kind`: 'line' (one short line), 'title' (a heading; each new line starts a new line), 'text'.
+// `kind`: 'line' (one short line), 'title' (a heading; each new line starts a new line), 'text',
+// 'mark' (the few letters in the circle beside the site name).
 const path = (n, label, title, text, action) => [
   { key: `path${n}_label`, label: `Card ${n}: small label`, kind: 'line', original: label },
   { key: `path${n}_title`, label: `Card ${n}: heading`, kind: 'title', original: title },
@@ -9,6 +10,13 @@ const path = (n, label, title, text, action) => [
 ]
 
 export const HOME_TEXT_SECTIONS = [
+  { title: 'Top and bottom of every page', fields: [
+    { key: 'site_tagline', label: 'Line in the red band at the top', kind: 'line', original: 'Records of the past, read with care' },
+    { key: 'site_mark', label: 'Letters in the circle', kind: 'mark', original: 'DA' },
+    { key: 'site_title', label: 'Site name', kind: 'line', original: 'Trans-Atlantic Slave Trade' },
+    { key: 'site_subtitle', label: 'Line under the site name', kind: 'line', original: 'A Digital Archive' },
+    { key: 'footer_credit', label: 'Credit line at the bottom', kind: 'line', original: 'CS 440 · Professor Traut & project team' },
+  ] },
   { title: 'Opening', fields: [
     { key: 'hero_eyebrow', label: 'Small heading', kind: 'line', original: 'FOLLOW A THREAD THROUGH THE ARCHIVE' },
     { key: 'hero_title', label: 'Main heading', kind: 'title', original: 'History lives in the places\nwe remember.' },
@@ -38,10 +46,20 @@ export const HOME_TEXT_SECTIONS = [
   ] },
 ]
 
-export const HOME_TEXT_FIELDS = HOME_TEXT_SECTIONS.flatMap(section => section.fields)
+export const HOME_TEXT_FIELDS = HOME_TEXT_SECTIONS.flatMap(section => section.fields.map(field => ({ ...field, section: section.title })))
+export const HOME_TEXT_FIELD = Object.fromEntries(HOME_TEXT_FIELDS.map(field => [field.key, field]))
 const ORIGINAL = Object.fromEntries(HOME_TEXT_FIELDS.map(field => [field.key, field.original]))
 // Must match the server's limits (backend/app/services/home_text.py).
-export const HOME_TEXT_LIMITS = { line: 80, title: 140, text: 800 }
+export const HOME_TEXT_LIMITS = { mark: 4, line: 80, title: 140, text: 800 }
+
+// Homepage pictures editors can replace; without a replacement the site's own picture shows.
+export const HOME_IMAGES = {
+  hero: { label: 'Opening picture', original: '/hero-coast.jpg' },
+  footer: { label: 'Footer picture', original: '/footer-coast.jpg' },
+}
+// Same rules as the server: JPEG or PNG, up to 20 MiB.
+export const HOME_IMAGE_TYPES = ['image/jpeg', 'image/png']
+export const HOME_IMAGE_MAX_BYTES = 20 * 1024 * 1024
 
 // The text to show for a piece: the editor's saved text, or the original.
 export const homeText = (saved, key) => (saved?.[key] || '').trim() || ORIGINAL[key]
