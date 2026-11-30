@@ -3,8 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useArchive } from '../hooks/useArchive'
 import { locationsApi } from '../services/locationsApi'
 import { buildHomeChapters } from '../services/homeChapters'
-import { homeText } from '../services/homeText'
-import { loadHomeText } from '../services/site'
+import { HomeText, PictureControl, pictureStyle, useHomeContent } from './HomeContent'
 import ProtectedImage from './ProtectedImage'
 import styles from './HomeShowcase.module.css'
 
@@ -200,44 +199,37 @@ export default function HomeShowcase({ initialQuery = '', navigation }) {
     .map(item => ({ ...item, covers: item.covers.filter(cover => cover.kind === 'place') }))
     .filter(item => item.covers.length > 0)
   const ready = !documents.loading && places !== null
-  // Text editors changed in the editor area; every other piece shows the original wording.
-  const [saved, setSaved] = useState({})
-  useEffect(() => {
-    const controller = new AbortController()
-    loadHomeText({ signal: controller.signal }).then(setSaved).catch(() => {})
-    return () => controller.abort()
-  }, [])
-  const t = key => homeText(saved, key)
-  // Headings keep the line breaks an editor typed.
-  const lines = key => t(key).split('\n').flatMap((line, index) => index ? [<br key={index} />, line] : [line])
+  // Text and pictures editors changed in the editor area; everything else is the site's own.
+  const { image } = useHomeContent()
   function retry() { documents.retry(); setPlaces(null); setAttempt(value => value + 1) }
   return <div className={styles.page}>
-    <header className={styles.introduction}>
-      <p className={styles.eyebrow}>{t('hero_eyebrow')}</p>
-      <h1>{lines('hero_title')}</h1>
-      <p className={styles.heroCopy}>{t('hero_text')}</p>
+    <header className={styles.introduction} style={pictureStyle('hero-image', image('hero'))}>
+      <PictureControl slot="hero" />
+      <p className={styles.eyebrow}><HomeText k="hero_eyebrow" /></p>
+      <h1><HomeText k="hero_title" /></h1>
+      <p className={styles.heroCopy}><HomeText k="hero_text" /></p>
       <div className={styles.heroActions}><a className={styles.openRecord} href="#view=browse">Explore the archive →</a><a href="#view=locations">Discover places ↗</a></div>
-      <p className={styles.heroFootnote}>{t('hero_footnote')}</p>
+      <p className={styles.heroFootnote}><HomeText k="hero_footnote" /></p>
     </header>
     <div className={styles.heroNavigation}>{navigation}</div>
     <section id="welcome" tabIndex={-1} className={styles.welcome} aria-labelledby="welcome-title">
-      <div><p className={styles.eyebrow}>{t('welcome_eyebrow')}</p><h2 id="welcome-title">{lines('welcome_title')}</h2></div>
-      <div><p>{t('welcome_text')}</p>
+      <div><p className={styles.eyebrow}><HomeText k="welcome_eyebrow" /></p><h2 id="welcome-title"><HomeText k="welcome_title" /></h2></div>
+      <div><p><HomeText k="welcome_text" /></p>
       <form className={styles.homeSearch} role="search" onSubmit={event => { event.preventDefault(); const query = new FormData(event.currentTarget).get('q').trim(); window.location.hash = new URLSearchParams({ view: 'browse', q: query }).toString() }}>
         <label className={styles.srOnly} htmlFor="collection-search">Search the archive</label><input id="collection-search" name="q" type="search" defaultValue={initialQuery} placeholder="Search a place, reference, or phrase…" /><button type="submit">Search →</button>
       </form></div>
     </section>
     <section id="explore" tabIndex={-1} className={styles.exploreSection} aria-labelledby="explore-title">
-      <p className={styles.eyebrow}>{t('explore_eyebrow')}</p><h2 id="explore-title">{lines('explore_title')}</h2>
+      <p className={styles.eyebrow}><HomeText k="explore_eyebrow" /></p><h2 id="explore-title"><HomeText k="explore_title" /></h2>
       <div className={styles.pathways}>
         {[[1, '#view=browse'], [2, '#view=locations'], [3, '#view=map']].map(([n, target]) => <a key={n} href={target}>
-          <span className={styles.pathNumber}>{t(`path${n}_label`)}</span><h3>{lines(`path${n}_title`)}</h3><p>{t(`path${n}_text`)}</p>
-          <span className={styles.pathAction}>{t(`path${n}_action`)} <span aria-hidden="true">↗</span></span>
+          <span className={styles.pathNumber}><HomeText k={`path${n}_label`} /></span><h3><HomeText k={`path${n}_title`} /></h3><p><HomeText k={`path${n}_text`} /></p>
+          <span className={styles.pathAction}><HomeText k={`path${n}_action`} /> <span aria-hidden="true">↗</span></span>
         </a>)}
       </div>
     </section>
     <section id="featured" tabIndex={-1} className={styles.featuredSection} aria-label="Featured writings">
-      <div className={styles.featuredHeading}><div><p className={styles.eyebrow}>{t('featured_eyebrow')}</p><h2>{lines('featured_title')}</h2></div><a href="#view=browse">Browse all writings ↗</a></div>
+      <div className={styles.featuredHeading}><div><p className={styles.eyebrow}><HomeText k="featured_eyebrow" /></p><h2><HomeText k="featured_title" /></h2></div><a href="#view=browse">Browse all writings ↗</a></div>
       {!ready && <p role="status">Opening the collection…</p>}
       {(documents.error || places?.error) && <p role="alert">Part of the collection could not be loaded. <button type="button" onClick={retry}>Try again</button></p>}
       {ready && chapters.length > 0 && <ul className={styles.featuredGrid}>
@@ -251,7 +243,7 @@ export default function HomeShowcase({ initialQuery = '', navigation }) {
       {ready && !chapters.length && !documents.error && !places?.error && <p>Featured writings will appear here when their linked places have photographs. <a href="#view=browse">Browse the archive →</a></p>}
     </section>
     <section id="geography" tabIndex={-1} className={styles.world} aria-labelledby="world-heading">
-      <div><p className={styles.eyebrow}>{t('places_eyebrow')}</p><h2 id="world-heading">{lines('places_title')}</h2><p>{t('places_text')}</p><a className={styles.openRecord} href="#view=map">Open full map ↗</a></div>
+      <div><p className={styles.eyebrow}><HomeText k="places_eyebrow" /></p><h2 id="world-heading"><HomeText k="places_title" /></h2><p><HomeText k="places_text" /></p><a className={styles.openRecord} href="#view=map">Open full map ↗</a></div>
       {places === null ? <p role="status">Loading archive places…</p> : places.error ? <p role="alert">Places could not be loaded. <button type="button" onClick={retry}>Try again</button></p> : <InteractiveGlobe
         key={places.data.map(place => `${place.id}:${place.latitude}:${place.longitude}`).join('|')}
         places={places.data.filter(place => Number.isFinite(place.latitude) && Number.isFinite(place.longitude) && Math.abs(place.latitude) <= 90 && Math.abs(place.longitude) <= 180)} /> }

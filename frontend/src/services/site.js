@@ -1,4 +1,4 @@
-import { request } from './api.js'
+import { authHeaders, request } from './api.js'
 
 const EDITOR_VIEWS = new Set(['upload', 'edit'])
 
@@ -32,17 +32,20 @@ export async function updateSite(public_read) {
   return request('/site', { method: 'PATCH', body: { public_read } })
 }
 
-// GET /api/site/home is public: the homepage pieces an editor changed ({ texts: { key: text } }).
-// Any failure shows the original text, so the homepage never depends on this request.
-export async function loadHomeText({ signal } = {}) {
+// GET /api/site/home is public: what editors changed on the homepage,
+// { texts: { key: text }, images: { slot: url } }. Any failure shows the site's own text and
+// pictures, so the homepage never depends on this request.
+export async function loadHomeContent({ signal } = {}) {
+  const nothing = { texts: {}, images: {} }
   try {
     const response = await fetch('/api/site/home', { signal })
-    if (!response.ok) return {}
+    if (!response.ok) return nothing
     const body = await response.json()
-    return body?.texts && typeof body.texts === 'object' ? body.texts : {}
+    const object = value => value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+    return { texts: object(body?.texts), images: object(body?.images) }
   } catch (error) {
     if (error.name === 'AbortError') throw error
-    return {}
+    return nothing
   }
 }
 
@@ -53,4 +56,24 @@ export async function getHomeTextConfig({ signal } = {}) {
 // Replaces the changed pieces; anything not sent goes back to the original wording.
 export async function saveHomeText(texts) {
   return request('/site/home', { method: 'PUT', body: { texts } })
+}
+
+// Replaces one homepage picture ('hero' or 'footer') with a JPEG or PNG file.
+export async function uploadHomeImage(slot, file) {
+  const body = new FormData()
+  body.append('file', file)
+  let response
+  try {
+    response = await fetch(`/api/site/home/images/${encodeURIComponent(slot)}`, { method: 'PUT', headers: await authHeaders(), body })
+  } catch { throw new Error('The archive server is unavailable. Please try again.') }
+  if (!response.ok) {
+    const detail = await response.json().then(data => data?.detail).catch(() => null)
+    throw new Error(typeof detail === 'string' ? `The picture was not saved: ${detail}.` : 'The picture was not saved. Please try again.')
+  }
+  return response.json()
+}
+
+// Puts the site's own picture back.
+export async function removeHomeImage(slot) {
+  return request(`/site/home/images/${encodeURIComponent(slot)}`, { method: 'DELETE' })
 }

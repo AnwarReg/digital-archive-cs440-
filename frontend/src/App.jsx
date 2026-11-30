@@ -4,6 +4,8 @@ import ScanViewer from './components/ScanViewer'
 import PageText from './components/PageText'
 import ProtectedImage from './components/ProtectedImage'
 import SiteNav from './components/SiteNav'
+import { NAV_ITEMS, SiteFooter, SiteHeader } from './components/SiteChrome'
+import { useHomeContent } from './components/HomeContent'
 import HomeShowcase from './components/HomeShowcase'
 import FilterCombobox from './components/FilterCombobox'
 import DocumentCardPreview from './components/DocumentCardPreview'
@@ -459,7 +461,6 @@ function Document({ route }) {
   </div>
 }
 // Keep editing on its protected page while making it reachable from the archive.
-const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archive'], ['locations', 'Places'], ['map', 'Map'], ['editor', 'Editor area', '/admin/']]
 export default function App() {
   const [route, setRoute] = useState(readRoute)
   const shown = useRef(route)
@@ -474,7 +475,9 @@ export default function App() {
     window.addEventListener('hashchange', handle)
     return () => window.removeEventListener('hashchange', handle)
   }, [])
-  useEffect(() => { document.title = `${route.view === 'document' ? 'Document viewer · ' : route.view === 'browse' ? 'Browse archive · ' : route.view === 'location' || route.view === 'locations' ? 'Places · ' : route.view === 'map' ? 'Map · ' : ''}Trans-Atlantic Slave Trade | A Digital Archive` }, [route.view])
+  const { text } = useHomeContent()
+  const siteName = `${text('site_title')} | ${text('site_subtitle')}`
+  useEffect(() => { document.title = `${route.view === 'document' ? 'Document viewer · ' : route.view === 'browse' ? 'Browse archive · ' : route.view === 'location' || route.view === 'locations' ? 'Places · ' : route.view === 'map' ? 'Map · ' : ''}${siteName}` }, [route.view, siteName])
   const view = route.view || 'home'
-  return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><header className={styles.header}><a className={styles.brand} href={href({ view: 'home' })}><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>A Digital Archive</small></span></a></header>{view !== 'home' && <SiteNav items={NAV_ITEMS} view={view === 'location' ? 'locations' : view} />}<main id="main-content" data-ui-polish tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} /> : view === 'locations' ? <LocationsList /> : view === 'map' ? <Suspense fallback={<p className={styles.notice} role="status">Opening the map…</p>}><MapPage route={route} /></Suspense> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><footer className={styles.footer}><div className={styles.footerIdentity}><strong>Trans-Atlantic Slave Trade</strong><p>A Digital Archive</p><p>CS 440 · Professor Traut & project team</p></div><nav className={styles.footerLinks} aria-label="Footer navigation">{NAV_ITEMS.filter(([key]) => key !== 'editor').map(([key, label, path]) => <a key={key} href={path || href({ view: key })}>{label}</a>)}</nav></footer></>
+  return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><SiteHeader />{view !== 'home' && <SiteNav items={NAV_ITEMS} view={view === 'location' ? 'locations' : view} />}<main id="main-content" data-ui-polish tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} /> : view === 'locations' ? <LocationsList /> : view === 'map' ? <Suspense fallback={<p className={styles.notice} role="status">Opening the map…</p>}><MapPage route={route} /></Suspense> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><SiteFooter /></>
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { SignIn, UserButton, useAuth } from '@clerk/react'
 import { request, setTokenGetter } from '../services/api'
+import { HomeText } from './HomeContent'
 import './auth.css'
 
 export default function AuthGate({ children }) {
@@ -31,5 +32,5 @@ export default function AuthGate({ children }) {
     {current?.error ? <><p role="alert">{current.error.message}</p><button onClick={() => { setAccess(null); setAttempt(attempt + 1) }}>Try again</button></> : <p role="status">Checking archive access…</p>}
   </main>
   // The signed-in bar is the archive's top chrome, per the SRS figures.
-  return <><div className="auth-account"><span className="auth-wordmark">Records of the past, read with care</span><UserButton /></div>{children}</>
+  return <><div className="auth-account"><span className="auth-wordmark"><HomeText k="site_tagline" /></span><UserButton /></div>{children}</>
 }
