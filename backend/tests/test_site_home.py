@@ -4,7 +4,7 @@ from app.main import app
 
 
 def test_the_homepage_starts_with_no_changed_text(client):
-    assert client.get("/api/site/home").json() == {"texts": {}}
+    assert client.get("/api/site/home").json() == {"texts": {}, "images": {}}
 
 
 def test_editors_save_changed_text_and_readers_see_it_without_editor_details(client):
@@ -18,7 +18,7 @@ def test_editors_save_changed_text_and_readers_see_it_without_editor_details(cli
                                      "places_text": "Follow the gold markers."}
     assert saved.json()["updated_by"] == "editor@example.test"
     public = client.get("/api/site/home").json()
-    assert public == {"texts": saved.json()["texts"]}, "readers never see who changed it"
+    assert public == {"texts": saved.json()["texts"], "images": {}}, "readers never see who changed it"
     assert client.get("/api/site/home/config").json()["updated_at"] is not None
 
 
@@ -33,7 +33,7 @@ def test_saving_replaces_the_set_and_blank_pieces_go_back_to_the_original(client
 def test_unknown_pieces_and_overlong_text_are_refused(client):
     assert client.put("/api/site/home", json={"texts": {"footer_secret": "x"}}).status_code == 422
     assert client.put("/api/site/home", json={"texts": {"hero_title": "x" * 141}}).status_code == 422
-    assert client.get("/api/site/home").json() == {"texts": {}}
+    assert client.get("/api/site/home").json() == {"texts": {}, "images": {}}
 
 
 def test_only_signed_in_editors_change_the_homepage(client):

@@ -92,10 +92,11 @@
   margin:0 0 32px;
   padding:clamp(40px,6vw,90px) clamp(24px,4vw,64px);
   min-height:620px;
+  position:relative;
   display:flex;
   flex-direction:column;
   justify-content:center;
-  background:linear-gradient(90deg,rgba(15,25,29,.84) 0%,rgba(15,25,29,.7) 48%,rgba(15,25,29,.2) 100%),url('/hero-coast.jpg') center 58% / cover no-repeat;
+  background:linear-gradient(90deg,rgba(15,25,29,.84) 0%,rgba(15,25,29,.7) 48%,rgba(15,25,29,.2) 100%),var(--hero-image,url('/hero-coast.jpg')) center 58% / cover no-repeat;
   color:var(--white);
 }
 .introduction h1{max-width:900px;color:var(--white)}
@@ -107,7 +108,7 @@
 .introduction .openRecord:hover{background:var(--red-dark)}
 .introduction a:focus-visible{outline:3px solid #fff;outline-offset:5px}
 @media(max-width:760px){
-  .introduction{min-height:560px;padding:40px 24px;background-position:60% center;background-image:linear-gradient(90deg,rgba(15,25,29,.85),rgba(15,25,29,.6)),url('/hero-coast.jpg')}
+  .introduction{min-height:560px;padding:40px 24px;background-position:60% center;background-image:linear-gradient(90deg,rgba(15,25,29,.85),rgba(15,25,29,.6)),var(--hero-image,url('/hero-coast.jpg'))}
   .introduction h1{font-size:clamp(36px,7vw,52px)}
   .heroActions{flex-wrap:wrap}
 }

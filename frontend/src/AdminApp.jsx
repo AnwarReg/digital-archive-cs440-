@@ -5,6 +5,7 @@ import UploadPages from './components/UploadPages'
 import EditFiles from './components/EditFiles'
 import LocationPage, { LocationsList } from './components/LocationPage'
 import HomepageEditor from './components/HomepageEditor'
+import { HomeText } from './components/HomeContent'
 import { getSiteConfig } from './services/site.js'
 import styles from './App.module.css'
 
@@ -49,7 +50,7 @@ export default function AdminApp() {
   useEffect(() => { document.title = `${TITLES[view] ? `${TITLES[view]} · ` : ''}Editor area | A Digital Archive` }, [view])
   return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a>
     <header className={styles.header}>
-      <a className={styles.brand} href="#view=upload"><span className={styles.brandMark} aria-hidden="true">DA</span><span>Trans-Atlantic Slave Trade<small>Editor area</small></span></a>
+      <a className={styles.brand} href="#view=upload"><span className={styles.brandMark} aria-hidden="true">DA</span><span><HomeText k="site_title" /><small>Editor area</small></span></a>
       <div className={styles.headerActions}>
         {site !== null && <span className={styles.visibilityStatus}>{site.public_read ? 'Public' : 'Private'}{site.updated_by && <small> · Last changed by {site.updated_by}</small>}</span>}
         <a className={styles.publicArchiveLink} href="/">View the public archive →</a>
@@ -64,5 +65,5 @@ export default function AdminApp() {
         : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} editable startEditing={route.edit === '1'} />
         : view === 'homepage' ? <HomepageEditor />
           : <div className={styles.empty}><h1>Page not found</h1><a href="#view=upload">Return to the editor area</a></div>}</main>
-    <footer className={styles.footer}><strong>Trans-Atlantic Slave Trade</strong><p>CS 440 · Editor area</p></footer></>
+    <footer className={styles.footer}><strong><HomeText k="site_title" /></strong><p>CS 440 · Editor area</p></footer></>
 }
