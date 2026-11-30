@@ -7,6 +7,8 @@
 .pages button[aria-pressed=true]{background:#28251f;color:#f6f0e4}
 .preview{position:relative;display:inline-block;justify-self:center;max-width:100%;line-height:0;background:#28251f;overflow:hidden;touch-action:none;user-select:none}
 .preview img{display:block;max-width:100%;max-height:520px;width:auto;height:auto;pointer-events:none}
+/* Match the photo's rotation and scale without changing the stored crop coordinates. */
+.cropLayer{position:absolute;inset:0;transform-origin:center}
 /* Everything outside the frame is dimmed, so what will be kept is obvious. */
 .cropOutline{position:absolute;box-sizing:border-box;border:3px solid #f5c84a;box-shadow:0 0 0 1px #28251f,0 0 0 9999px rgba(20,18,14,.55);cursor:move}
 .cropOutline i{position:absolute;width:18px;height:18px;border:2px solid #28251f;background:#f5c84a;border-radius:50%}

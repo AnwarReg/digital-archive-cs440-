@@ -136,10 +136,13 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initial 
       onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}>
       {local ? rotatedUrl && <img src={rotatedUrl} alt={`Preview of ${label}`} style={imageStyle} onLoad={loaded} />
         : <ProtectedImage src={pageImageUrl(documentId, image.id, 'full', image.image_version)} alt={`Preview of ${label}`} style={imageStyle} onLoad={loaded} />}
-      {!fineAngle && <span className={styles.cropOutline} data-crop="true" style={{ left: `${box.left}%`, top: `${box.top}%`, width: `${box.right - box.left}%`, height: `${box.bottom - box.top}%` }}>
-        {['top-left', 'top-right', 'bottom-left', 'bottom-right'].map(handle => <i key={handle} className={styles[handle.replace('-', '')]} data-handle={handle} />)}
-        {twoPages && <span className={styles.divider} data-handle="divider" style={{ left: `${divider}%` }} aria-hidden="true" />}
-      </span>}
+      {/* Use the image's transform on the whole overlay so the crop frame follows every angle. */}
+      <div className={styles.cropLayer} style={imageStyle}>
+        <span className={styles.cropOutline} data-crop="true" style={{ left: `${box.left}%`, top: `${box.top}%`, width: `${box.right - box.left}%`, height: `${box.bottom - box.top}%` }}>
+          {['top-left', 'top-right', 'bottom-left', 'bottom-right'].map(handle => <i key={handle} className={styles[handle.replace('-', '')]} data-handle={handle} />)}
+          {twoPages && <span className={styles.divider} data-handle="divider" style={{ left: `${divider}%` }} aria-hidden="true" />}
+        </span>
+      </div>
     </div>
 
     <div className={styles.turnRow}>

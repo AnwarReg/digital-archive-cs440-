@@ -259,6 +259,7 @@ test('drag rotation previews and saves an angle beyond the old straighten limit'
   })
   try {
     await click(button('Crop / split / rotate'))
+    await click(button('Two pages'))
     const handle = host.querySelector('button[aria-label="Drag to rotate image"]')
     const pointer = (type, x) => Object.assign(new Event(type, { bubbles: true }), { clientX: x, pointerId: 1 })
     // A long drag must remain available after the slider's former 15° limit.
@@ -268,6 +269,11 @@ test('drag rotation previews and saves an angle beyond the old straighten limit'
       handle.dispatchEvent(pointer('pointerup', 210))
     })
     assert.match(host.textContent, /Rotation: 210°/)
+    const previewImage = host.querySelector('form[aria-label="Edit image spread"] img')
+    const cropLayer = previewImage.nextElementSibling
+    assert.equal(cropLayer.style.transform, previewImage.style.transform, 'the crop frame and split line follow the photo preview')
+    assert.ok(cropLayer.querySelector('[data-crop]'), 'the crop frame stays visible while rotating')
+    assert.ok(cropLayer.querySelector('[data-handle="divider"]'), 'the split line stays inside the rotating crop frame')
     await click(button('Save angle'))
     assert.deepEqual(rotations, [-150])
   } finally { await cleanup() }
