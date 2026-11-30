@@ -3,13 +3,14 @@
 from pathlib import Path, PurePosixPath
 from hashlib import sha256
 
+from fastapi import HTTPException, status
 from pydantic import ValidationError
 
 from sqlalchemy import String, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Document, DocumentImage, DocumentLocation, Location, OcrJob
+from app.models import Document, DocumentImage, DocumentLocation, Location, OcrExample, OcrJob
 from app.services import media
 from app.services.media import MediaError
 from app.schemas.document import (
@@ -34,6 +35,8 @@ class DocumentOcrInProgressError(Exception):
 
 
 def create_document(db: Session, payload: DocumentCreate, updated_by: str) -> Document:
+    if payload.ocr_example_id is not None and db.get(OcrExample, payload.ocr_example_id) is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail="That OCR example is no longer in the library.")
     document = Document(**payload.model_dump(), updated_by=updated_by)
     db.add(document)
     try:

@@ -3,7 +3,7 @@ from fastapi import Depends, FastAPI
 
 from fastapi.responses import JSONResponse
 
-from app.routers import document_images, documents, filters, geocoding, health, locations, location_images, ocr_jobs, site
+from app.routers import document_images, documents, filters, geocoding, health, locations, location_images, ocr_examples, ocr_jobs, site
 from app.services.locations import DuplicateLocationName, LocationNotFound
 from app.services.media import MediaError
 
@@ -25,6 +25,7 @@ app.include_router(ocr_jobs.router, prefix="/api", dependencies=[Depends(allow_r
 # Editor-only routes: always require an approved session.
 # (ocr_jobs write handler uses inline require_editor)
 app.include_router(geocoding.router, prefix="/api", dependencies=[Depends(require_editor)])
+app.include_router(ocr_examples.router, prefix="/api", dependencies=[Depends(require_editor)])
 
 
 # The frontend checks backend authorization before mounting archive screens.

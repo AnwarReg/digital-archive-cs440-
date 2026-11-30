@@ -4,6 +4,7 @@ import { confirmLeave } from './hooks/useLeaveWarning'
 import UploadPages from './components/UploadPages'
 import EditFiles from './components/EditFiles'
 import LocationPage, { LocationsList } from './components/LocationPage'
+import OcrExamplesPage from './components/OcrExamplesPage'
 import HomepageEditor from './components/HomepageEditor'
 import { HomeText } from './components/HomeContent'
 import { getSiteConfig } from './services/site.js'
@@ -11,8 +12,8 @@ import styles from './App.module.css'
 
 // The editor area (/admin/) is a separate entry from the public reader, so the
 // public site can open to readers later (#74) without carrying any edit controls.
-const ADMIN_NAV = [['upload', 'Add files'], ['edit', 'Edit files'], ['add-location', 'Add places'], ['locations', 'Edit places'], ['homepage', 'Homepage']]
-const TITLES = { upload: 'Add files', edit: 'Edit files', 'add-location': 'Add places', locations: 'Edit places', location: 'Edit places', homepage: 'Homepage' }
+const ADMIN_NAV = [['upload', 'Add files'], ['edit', 'Edit files'], ['add-location', 'Add places'], ['locations', 'Edit places'], ['examples', 'OCR examples'], ['homepage', 'Homepage']]
+const TITLES = { upload: 'Add files', edit: 'Edit files', 'add-location': 'Add places', locations: 'Edit places', location: 'Edit places', examples: 'OCR examples', homepage: 'Homepage' }
 
 function readRoute() { return Object.fromEntries(new URLSearchParams(window.location.hash.slice(1))) }
 
@@ -63,6 +64,7 @@ export default function AdminApp() {
         : view === 'add-location' ? <LocationsList key="add-location" editable initialCreating />
         : view === 'locations' ? <LocationsList key="edit-locations" editable />
         : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} editable startEditing={route.edit === '1'} />
+        : view === 'examples' ? <OcrExamplesPage />
         : view === 'homepage' ? <HomepageEditor />
           : <div className={styles.empty}><h1>Page not found</h1><a href="#view=upload">Return to the editor area</a></div>}</main>
     <footer className={styles.footer}><strong><HomeText k="site_title" /></strong><p>CS 440 · Editor area</p></footer></>

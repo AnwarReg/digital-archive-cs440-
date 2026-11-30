@@ -68,7 +68,7 @@ test('the public site links to the protected editor page without opening editor 
 test('the editor area separates add and edit sections for files and places', async () => {
   await mount(AdminApp, '#view=locations')
   try {
-    assert.deepEqual(navLabels(), ['Add files', 'Edit files', 'Add places', 'Edit places', 'Homepage'])
+    assert.deepEqual(navLabels(), ['Add files', 'Edit files', 'Add places', 'Edit places', 'OCR examples', 'Homepage'])
     assert.equal(host.querySelector('nav a[aria-current=page]').textContent, 'Edit places')
     assert.ok(host.querySelector('h1').textContent.includes('Edit places'))
     assert.ok(host.querySelector('header a[href="/"]'), 'Link back to the public archive')

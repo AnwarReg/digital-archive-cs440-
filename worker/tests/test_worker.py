@@ -28,7 +28,7 @@ class _Connection:
         self.image_key = image_key
         self.document_deleted = document_deleted
         self.rows = rows
-        self.document_ocr = document_ocr or {"ocr_notes": None, "ocr_example_key": None, "ocr_example_text": None}
+        self.document_ocr = document_ocr or {"ocr_notes": None, "example_key": None, "example_text": None}
         self.writes = []
 
     def transaction(self):
@@ -39,7 +39,7 @@ class _Connection:
             return _Result(self.rows if self.rows is not None else [{"id": 11, "image_key": self.image_key, "ocr_lines": None}])
         if sql.lstrip().startswith("SELECT ocr_text FROM document_images"):
             return _Result([{"ocr_text": "A transcription of the page."}] if self.rows is None else [])
-        if sql.lstrip().startswith("SELECT ocr_notes"):
+        if sql.lstrip().startswith("SELECT d.ocr_notes"):
             return _Result([self.document_ocr])
         if sql.lstrip().startswith("SELECT deleted_at FROM documents"):
             deleted_at = object() if self.document_deleted else None
@@ -302,25 +302,25 @@ def test_corrected_pages_are_never_recognized_or_published_as_stale_pdf(tmp_path
 
 def test_engine_gets_the_documents_notes_and_example(tmp_path, monkeypatch):
     media = tmp_path / "media"
-    (media / "documents" / "7" / "ocr-example").mkdir(parents=True)
-    (media / "documents" / "7" / "ocr-example" / "hand.jpg").write_bytes(b"jpeg")
+    (media / "ocr-examples").mkdir(parents=True)
+    (media / "ocr-examples" / "hand.jpg").write_bytes(b"jpeg")
     created = []
     monkeypatch.setattr(worker, "GeminiEngine", lambda key, **options: created.append(options) or object())
     connection = _Connection("unused", document_ocr={
-        "ocr_notes": "Names: Melvil", "ocr_example_key": "documents/7/ocr-example/hand.jpg", "ocr_example_text": "Gentlemen",
+        "ocr_notes": "Names: Melvil", "example_key": "ocr-examples/hand.jpg", "example_text": "Gentlemen",
     })
 
     worker._gemini_for_document(connection, 7, media)
 
     assert created[0]["notes"] == "Names: Melvil"
-    assert created[0]["example"] == ((media / "documents/7/ocr-example/hand.jpg").resolve(), "Gentlemen")
+    assert created[0]["example"] == ((media / "ocr-examples/hand.jpg").resolve(), "Gentlemen")
 
 
 def test_a_missing_example_image_falls_back_to_the_shared_examples(tmp_path, monkeypatch):
     created = []
     monkeypatch.setattr(worker, "GeminiEngine", lambda key, **options: created.append(options) or object())
     connection = _Connection("unused", document_ocr={
-        "ocr_notes": None, "ocr_example_key": "documents/7/ocr-example/gone.jpg", "ocr_example_text": "Gentlemen",
+        "ocr_notes": None, "example_key": "ocr-examples/gone.jpg", "example_text": "Gentlemen",
     })
 
     worker._gemini_for_document(connection, 7, tmp_path)

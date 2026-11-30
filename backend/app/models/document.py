@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Index, String, Text, func, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -33,11 +33,10 @@ class Document(Base):
         ARRAY(String), default=list, server_default="{}"
     )
     ocr_pdf_key: Mapped[str | None]
-    # Optional help for text recognition, set once when the document is created: notes about the
-    # document, and an example image of its handwriting (private storage key) with its exact text.
+    # Optional notes about the document sent to text recognition with every page.
     ocr_notes: Mapped[str | None] = mapped_column(Text)
-    ocr_example_key: Mapped[str | None]
-    ocr_example_text: Mapped[str | None] = mapped_column(Text)
+    # The handwriting example from the library used when reading this document's pages, if any.
+    ocr_example_id: Mapped[int | None] = mapped_column(ForeignKey("ocr_examples.id", ondelete="SET NULL"))
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

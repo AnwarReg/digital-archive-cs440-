@@ -429,3 +429,41 @@ test('transcript save retains failures, warns before switching, and reloads pers
   try { assert.equal(host.querySelector('textarea[id^=transcript]').value, 'Corrected voyage') }
   finally { await cleanup() }
 })
+
+test('a verified transcript joins the OCR examples, stays in step when saved, and can be taken out', async () => {
+  const pages = [{ id: 12, position: 1, page_label: 'Cover', thumbnail_url: '/cover.jpg', ocr_text: 'Geo: Cockburne Esq.' }]
+  const writes = []
+  let example = null
+  const fetcher = async (url, options = {}) => {
+    if (url.startsWith('/api/ocr-examples?')) return response(example ? [example] : [])
+    if (options.method && options.method !== 'GET') {
+      writes.push([options.method, url, options.body && JSON.parse(options.body)])
+      if (url === '/api/ocr-examples/from-page') { example = { id: 3, name: 'ARCHIVE/7 · Cover', text: pages[0].ocr_text }; return response(example) }
+      if (url === '/api/documents/7/images/12/transcript') { pages[0].ocr_text = JSON.parse(options.body).ocr_text; return response(pages[0]) }
+      if (url === '/api/ocr-examples/3') { example = null; return response(null, 204) }
+    }
+    return editorFetcher(pages, () => response(null, 500))(url, options)
+  }
+  await mount(fetcher)
+  const originalConfirm = dom.window.confirm
+  const verified = () => host.querySelector('[aria-label="Edit page transcript"] input[type="checkbox"]')
+  try {
+    assert.equal(verified().checked, false)
+    await click(verified())
+    assert.deepEqual(writes.at(-1), ['POST', '/api/ocr-examples/from-page', { document_id: 7, image_id: 12 }])
+    assert.equal(verified().checked, true)
+    assert.match(host.textContent, /Added to the OCR examples/)
+
+    // Saving a verified page's transcript also updates its example.
+    await editTranscript('Geo: Cockburne Esq.\nSir')
+    await click(button('Save transcript'))
+    assert.deepEqual(writes.slice(-2).map(([method, url]) => [method, url]),
+      [['PUT', '/api/documents/7/images/12/transcript'], ['POST', '/api/ocr-examples/from-page']])
+    assert.equal(verified().checked, true, 'the page stays verified after saving')
+
+    dom.window.confirm = () => true
+    await click(verified())
+    assert.deepEqual(writes.at(-1).slice(0, 2), ['DELETE', '/api/ocr-examples/3'])
+    assert.equal(verified().checked, false)
+  } finally { dom.window.confirm = originalConfirm; await cleanup() }
+})
