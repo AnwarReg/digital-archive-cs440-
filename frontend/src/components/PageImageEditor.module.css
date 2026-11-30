@@ -1,4 +1,4 @@
-.editor{display:grid;gap:12px;padding:18px;background:#f6f0e4;border:1px solid #cfc3a8}
+.editor{display:grid;box-sizing:border-box;width:100%;min-width:0;gap:12px;padding:18px;background:#f6f0e4;border:1px solid #cfc3a8}
 .header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .header strong{font-size:14px;overflow-wrap:anywhere}
 .pages{display:inline-flex;border:1px solid #b9a988}
@@ -7,6 +7,8 @@
 .pages button[aria-pressed=true]{background:#28251f;color:#f6f0e4}
 .preview{position:relative;display:inline-block;justify-self:center;max-width:100%;line-height:0;background:#28251f;overflow:hidden;touch-action:none;user-select:none}
 .preview img{display:block;max-width:100%;max-height:520px;width:auto;height:auto;pointer-events:none}
+/* Match the photo's rotation and scale without changing the stored crop coordinates. */
+.cropLayer{position:absolute;inset:0;transform-origin:center}
 /* Everything outside the frame is dimmed, so what will be kept is obvious. */
 .cropOutline{position:absolute;box-sizing:border-box;border:3px solid #f5c84a;box-shadow:0 0 0 1px #28251f,0 0 0 9999px rgba(20,18,14,.55);cursor:move}
 .cropOutline i{position:absolute;width:18px;height:18px;border:2px solid #28251f;background:#f5c84a;border-radius:50%}
@@ -19,9 +21,10 @@
 .divider::after{content:'';position:absolute;top:0;bottom:0;left:9px;width:4px;background:#f5c84a;box-shadow:0 0 0 1px #28251f}
 .turnRow{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .iconButton{width:44px;height:44px;padding:0;font-size:22px;line-height:1}
-.straighten{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600;flex:1;min-width:220px}
-.straighten span{min-width:44px;font-weight:400;color:#5d5444}
-.straighten input{flex:1;min-width:120px}
+/* A circular drag control restores the full-angle preview without a long slider. */
+.angleLabel{font-size:13px;font-weight:600}
+.angleHandle{width:48px;height:48px;padding:0;border-radius:50%;font-size:28px;line-height:1;cursor:ew-resize;touch-action:none;user-select:none}
+.angleHint{font-size:12px;color:#5d5444}
 .hint{margin:0;font-size:12px;line-height:1.5;color:#5d5444}
 .actions,.switcher{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .actions button,.switcher button{padding:9px 14px}

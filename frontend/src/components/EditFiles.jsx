@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useArchive } from '../hooks/useArchive'
 import { useUploadQueue } from '../hooks/useUploadQueue'
 import { navigateWithoutWarning, useLeaveWarning } from '../hooks/useLeaveWarning'
@@ -337,7 +337,7 @@ export default function EditFiles({ route }) {
           </div>
           {!pagesRequest.data ? <p role={pagesRequest.error ? 'alert' : 'status'}>{pagesRequest.error?.message || 'Loading pages…'} {pagesRequest.error && <button type="button" onClick={pagesRequest.retry}>Retry loading pages</button>}</p> : pages.length === 0 ? <p>This document has no scanned pages.</p> : <>
             <p className={styles.dragHint}>Drag a whole page card to change its order.</p>
-            <ol className={styles.pageList}>{orderedPages.map((image, index) => <li key={image.id}
+            <ol className={styles.pageList}>{orderedPages.map((image, index) => <Fragment key={image.id}><li
               draggable={!busy && !pageUpload.busy && !transcriptDirty && !labelSavePending && !ocrActive}
               className={`${styles.pageCard} ${draggingPageId === image.id ? styles.draggingPage : ''} ${dropTargetPageId === image.id && draggingPageId !== image.id ? styles.pageDropTarget : ''}`}
               onDragStart={event => {
@@ -376,11 +376,13 @@ export default function EditFiles({ route }) {
                 {image.split_id && pages.filter(page => page.split_id === image.split_id).length === 2 && <button type="button" disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => undoImageEdit('split', image)}>Undo split</button>}
                 <button type="button" disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrActive} className={styles.danger} onClick={() => removePage(image)}>{deletingId === image.id ? 'Deleting…' : 'Delete page'}</button>
               </div>
-              {editingImageId === image.id && <PageImageEditor key={`${image.id}:${image.image_version}`} documentId={id} image={image} busy={busy || transcriptDirty} onApply={change => applyImageEdit(image, change)} onRotate={degrees => applyImageEdit(image, { rotate: degrees })} onClose={() => setEditingImageId(null)}
+            </li>
+              {/* Keep the editor beside its page in the grid, where it can use the full width. */}
+              {editingImageId === image.id && <li className={styles.editorRow} role="presentation"><PageImageEditor key={`${image.id}:${image.image_version}`} documentId={id} image={image} busy={busy || transcriptDirty} onApply={change => applyImageEdit(image, change)} onRotate={degrees => applyImageEdit(image, { rotate: degrees })} onClose={() => setEditingImageId(null)}
                 savedMessage={savedImageEdit?.id === image.id ? savedImageEdit.message : null}
                 onPrevious={index > 0 ? () => setEditingImageId(orderedPages[index - 1].id) : null}
-                onNext={index < orderedPages.length - 1 ? () => setEditingImageId(orderedPages[index + 1].id) : null} />}
-            </li>)}</ol>
+                onNext={index < orderedPages.length - 1 ? () => setEditingImageId(orderedPages[index + 1].id) : null} /></li>}
+            </Fragment>)}</ol>
             {hasUnsavedLabels && <button type="button" className={styles.saveLabels} disabled={busy || transcriptDirty} onClick={saveAllPageLabels}>Save all labels</button>}
             {orderChanged && <button type="button" className={styles.saveOrder} disabled={busy || transcriptDirty || labelSavePending || ocrActive} onClick={savePageOrder}>Save page order</button>}
             <EditorGallery photos={orderedPages.map(image => ({ ...image, caption: `Page ${displayPageLabel(image)}`, image_url: pageImageUrl(id, image.id, 'full', image.image_version) }))}

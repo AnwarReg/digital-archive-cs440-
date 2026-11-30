@@ -8,9 +8,9 @@ import styles from './PageImageEditor.module.css'
 
 const full = { left: 0, top: 0, right: 100, bottom: 100 }
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value))
+const wrapAngle = angle => ((angle + 180) % 360 + 360) % 360 - 180
 const percentages = crop => crop ? Object.fromEntries(Object.entries(crop).map(([edge, value]) => [edge, value * 100])) : full
 const isFull = box => box.left <= 0 && box.top <= 0 && box.right >= 100 && box.bottom >= 100
-const STRAIGHTEN_LIMIT = 15
 
 // One editor to turn, straighten, trim and split a page image. Everything is saved as real images:
 // each page of a split is shown, transcribed and searched on its own, and the upload is kept.
@@ -37,6 +37,7 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initial 
   const [rotating, setRotating] = useState(false)
   const preview = useRef(null)
   const drag = useRef(null)
+  const angleDrag = useRef(null)
   const rotatedUrl = useRotatedImageUrl(sourceUrl, localRotation)
   const rotation = local ? localRotation : image.rotation || 0
   const locked = busy || rotating
@@ -61,18 +62,24 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initial 
   // A turn changes where the frame and divider would land, so they start again.
   async function turn(degrees) {
     if (locked || !degrees) return
-    setFineAngle(0)
     setSuggestion(null)
     if (local) {
       const next = ((turnedTo.current + degrees) % 360 + 360) % 360
       turnedTo.current = next
       setLocalRotation(next)
       update(full, null, next)
+      setFineAngle(0)
       return
     }
     setRotating(true)
-    try { if (await onRotate?.(degrees)) { setBox(full); setDivider(null); setDirty(false) } }
+    try { if (await onRotate?.(degrees)) { setBox(full); setDivider(null); setDirty(false); setFineAngle(0) } }
     finally { setRotating(false) }
+  }
+
+  // Dragging the circular handle previews a full turn without changing the saved page.
+  function dragAngle(event) {
+    if (!angleDrag.current) return
+    setFineAngle(wrapAngle(Math.round(angleDrag.current.angle + event.clientX - angleDrag.current.x)))
   }
 
   function startDrag(event) {
@@ -96,12 +103,13 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initial 
 
   async function save(event) {
     event.preventDefault()
+    if (locked || fineAngle) return
     if (local) return onClose()
     const preparation = preparationOf(box, divider, rotation)
     if (await onApply?.({ crop: preparation.crop, split: preparation.split })) setDirty(false)
   }
 
-  // While straightening, the picture turns on screen only; letting go applies the angle.
+  // The preview turns immediately while the saved image changes only after Save angle.
   const radians = fineAngle * Math.PI / 180
   const fit = !fineAngle || !natural ? 1 : Math.min(1,
     natural.width / (Math.abs(natural.width * Math.cos(radians)) + Math.abs(natural.height * Math.sin(radians))),
@@ -128,20 +136,32 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initial 
       onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}>
       {local ? rotatedUrl && <img src={rotatedUrl} alt={`Preview of ${label}`} style={imageStyle} onLoad={loaded} />
         : <ProtectedImage src={pageImageUrl(documentId, image.id, 'full', image.image_version)} alt={`Preview of ${label}`} style={imageStyle} onLoad={loaded} />}
-      {!fineAngle && <span className={styles.cropOutline} data-crop="true" style={{ left: `${box.left}%`, top: `${box.top}%`, width: `${box.right - box.left}%`, height: `${box.bottom - box.top}%` }}>
-        {['top-left', 'top-right', 'bottom-left', 'bottom-right'].map(handle => <i key={handle} className={styles[handle.replace('-', '')]} data-handle={handle} />)}
-        {twoPages && <span className={styles.divider} data-handle="divider" style={{ left: `${divider}%` }} aria-hidden="true" />}
-      </span>}
+      {/* Use the image's transform on the whole overlay so the crop frame follows every angle. */}
+      <div className={styles.cropLayer} style={imageStyle}>
+        <span className={styles.cropOutline} data-crop="true" style={{ left: `${box.left}%`, top: `${box.top}%`, width: `${box.right - box.left}%`, height: `${box.bottom - box.top}%` }}>
+          {['top-left', 'top-right', 'bottom-left', 'bottom-right'].map(handle => <i key={handle} className={styles[handle.replace('-', '')]} data-handle={handle} />)}
+          {twoPages && <span className={styles.divider} data-handle="divider" style={{ left: `${divider}%` }} aria-hidden="true" />}
+        </span>
+      </div>
     </div>
 
     <div className={styles.turnRow}>
-      <button type="button" className={styles.iconButton} aria-label="Rotate left" title="Rotate left" disabled={locked} onClick={() => turn(-90)}>↶</button>
-      <button type="button" className={styles.iconButton} aria-label="Rotate right" title="Rotate right" disabled={locked} onClick={() => turn(90)}>↷</button>
-      <label className={styles.straighten}>Straighten <span aria-hidden="true">{fineAngle > 0 ? '+' : ''}{fineAngle}°</span>
-        <input type="range" min={-STRAIGHTEN_LIMIT} max={STRAIGHTEN_LIMIT} step="1" value={fineAngle} disabled={locked || previewLoading || !canStraighten}
-          onChange={event => setFineAngle(Number(event.target.value))}
-          onPointerUp={() => turn(fineAngle)} onKeyUp={() => turn(fineAngle)} onBlur={() => turn(fineAngle)} />
-      </label>
+      <button type="button" className={styles.iconButton} aria-label="Rotate left" title="Rotate left" disabled={locked || !!fineAngle} onClick={() => turn(-90)}>↶</button>
+      <button type="button" className={styles.iconButton} aria-label="Rotate right" title="Rotate right" disabled={locked || !!fineAngle} onClick={() => turn(90)}>↷</button>
+      <span className={styles.angleLabel}>Rotation: {(rotation + fineAngle + 360) % 360}°</span>
+      <button type="button" className={styles.angleHandle} aria-label="Drag to rotate image" title="Drag left or right to rotate the picture" disabled={locked || previewLoading || !canStraighten}
+        style={{ transform: `rotate(${fineAngle}deg)` }}
+        onPointerDown={event => { angleDrag.current = { x: event.clientX, angle: fineAngle }; event.currentTarget.setPointerCapture?.(event.pointerId); event.preventDefault() }}
+        onPointerMove={dragAngle} onPointerUp={() => { angleDrag.current = null }} onPointerCancel={() => { angleDrag.current = null }}
+        onKeyDown={event => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault()
+            setFineAngle(value => wrapAngle(value + (event.key === 'ArrowRight' ? 1 : -1)))
+          }
+        }}>⟳</button>
+      <span className={styles.angleHint}>Drag the icon left or right; the picture follows.</span>
+      <button type="button" disabled={locked || previewLoading || !fineAngle || !canStraighten} onClick={() => turn(fineAngle)}>Save angle</button>
+      {fineAngle !== 0 && <button type="button" disabled={locked} onClick={() => setFineAngle(0)}>Reset angle</button>}
     </div>
 
     <p className={styles.hint}>{!canStraighten ? 'To straighten this page, undo its crop or split first. '
@@ -156,17 +176,17 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initial 
       }}>Reset</button>
       <span className={styles.spacer} />
       {local
-        ? <button type="submit" className={styles.primary} disabled={locked}>Done</button>
+        ? <button type="submit" className={styles.primary} disabled={locked || !!fineAngle}>Done</button>
         : <>
           <button type="button" disabled={locked} onClick={onClose}>{dirty ? 'Cancel' : 'Close'}</button>
-          <button type="submit" className={styles.primary} disabled={locked || !dirty || (isFull(box) && !twoPages)}>{twoPages ? 'Save as two pages' : 'Save crop'}</button>
+          <button type="submit" className={styles.primary} disabled={locked || !!fineAngle || !dirty || (isFull(box) && !twoPages)}>{twoPages ? 'Save as two pages' : 'Save crop'}</button>
         </>}
     </div>
     {local && dirty && <p className={styles.hint} role="status">Kept. It is applied when the images are uploaded.</p>}
     {!local && savedMessage && !dirty && <p className={styles.hint} role="status">{savedMessage}</p>}
     {(onPrevious || onNext) && <div className={styles.switcher} aria-label="Switch image">
-      <button type="button" onClick={onPrevious} disabled={locked || !onPrevious || (!local && dirty)}>← Previous image</button>
-      <button type="button" onClick={onNext} disabled={locked || !onNext || (!local && dirty)}>Next image →</button>
+      <button type="button" onClick={onPrevious} disabled={locked || !!fineAngle || !onPrevious || (!local && dirty)}>← Previous image</button>
+      <button type="button" onClick={onNext} disabled={locked || !!fineAngle || !onNext || (!local && dirty)}>Next image →</button>
     </div>}
   </form>
 }
