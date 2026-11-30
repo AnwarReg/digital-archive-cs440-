@@ -137,6 +137,8 @@
 .pages .pageList .dragHandle{position:absolute;right:7px;bottom:7px;display:inline-flex;align-items:center;gap:4px;padding:4px 7px;background:rgba(24,18,14,.82);color:#fff;font-size:10px;letter-spacing:.4px}
 .pages .pageList .imageActions{grid-column:1/-1;width:100%;min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-start;gap:7px}
 .pages .pageList .imageActions button{box-sizing:border-box;max-width:100%;min-width:0;min-height:40px;padding:8px 10px;writing-mode:horizontal-tb;white-space:normal;overflow-wrap:normal;word-break:normal}
+/* The open editor needs the whole grid row, even when many page cards fit across it. */
+.pages .pageList>li.editorRow{grid-column:1/-1;display:block;min-width:0;padding:0;border:0;background:transparent;cursor:default}
 @media(max-width:520px){.pages .pageList{grid-template-columns:minmax(0,1fr)}}
 .fileSummary:hover strong{text-decoration:underline;text-underline-offset:3px}
 .fileSummary:focus-visible{outline:2px solid var(--gold);outline-offset:4px}

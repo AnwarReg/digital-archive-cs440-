@@ -219,6 +219,9 @@ test('editor splits a page and offers undo on the new halves', async () => {
   })
   try {
     await click(button('Crop / split / rotate'))
+    const editorRow = host.querySelector('form[aria-label="Edit image spread"]').closest('li')
+    assert.equal(editorRow.parentElement.tagName, 'OL', 'the editor is a full-width sibling of page cards')
+    assert.equal(editorRow.draggable, false, 'dragging a page must not drag its editor')
     await click(button('Two pages'))
     await click(button('Cancel'))
     assert.equal(host.querySelector('form[aria-label="Edit image spread"]'), null)
@@ -233,6 +236,40 @@ test('editor splits a page and offers undo on the new halves', async () => {
     await click(button('Next image →'))
     assert.ok(host.querySelector('form[aria-label="Edit image spread-right"]'), 'the next page opens without closing the editor first')
     assert.ok(button('Start text recognition'))
+  } finally { await cleanup() }
+})
+
+test('drag rotation previews and saves an angle beyond the old straighten limit', async () => {
+  let page = { id: 12, filename: 'spread', position: 1, page_label: null,
+    thumbnail_url: '/page-1.jpg', rotation: 0, crop_box: null, crop_base_box: null, split_id: null }
+  const rotations = []
+  await mount(async (url, options = {}) => {
+    if (url === '/api/documents/7') return response({ id: 7, reference: 'ARCHIVE/7', authors: [], subjects: [], locations: [] })
+    if (url === '/api/documents/7/images') return response([page])
+    if (url === '/api/ocr-jobs/7') return response({ status: 'done', pages_done: 1, pages_total: 1 })
+    if (url === '/api/locations') return response([])
+    if (url === '/api/documents/7/images/12/rotate' && options.method === 'POST') {
+      const { degrees } = JSON.parse(options.body)
+      rotations.push(degrees)
+      page = { ...page, rotation: degrees, ocr_text: null }
+      return response(page)
+    }
+    if (url.endsWith('/file?variant=full')) return response({}, 404)
+    throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
+  })
+  try {
+    await click(button('Crop / split / rotate'))
+    const handle = host.querySelector('button[aria-label="Drag to rotate image"]')
+    const pointer = (type, x) => Object.assign(new Event(type, { bubbles: true }), { clientX: x, pointerId: 1 })
+    // A long drag must remain available after the slider's former 15° limit.
+    await act(async () => {
+      handle.dispatchEvent(pointer('pointerdown', 0))
+      handle.dispatchEvent(pointer('pointermove', 210))
+      handle.dispatchEvent(pointer('pointerup', 210))
+    })
+    assert.match(host.textContent, /Rotation: 210°/)
+    await click(button('Save angle'))
+    assert.deepEqual(rotations, [-150])
   } finally { await cleanup() }
 })
 
