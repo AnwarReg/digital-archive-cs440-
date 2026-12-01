@@ -146,3 +146,24 @@
 .placeEditor .sectionHeading{margin-bottom:12px;padding-bottom:14px;border-bottom:1px solid var(--gold-soft)}
 .placeEditor .sectionHeading h2{color:var(--red)}
 .placeEditorHint{margin:0 0 14px;font-size:13px;line-height:1.5;color:var(--muted)}
+
+/* Match Add archives: sections sit on the paper like the add form, with no white cards,
+   the same 12px field labels, the same translucent fields and 25px section headings. */
+.catalog,.form,.pages{padding:0;border:0;background:transparent;box-shadow:none}
+.form{margin-top:8px}
+.pages{margin-top:44px;padding-top:34px;border-top:1px solid var(--stone)}
+.sectionHeading{margin-bottom:14px;padding-bottom:0;border-bottom:0}
+.sectionHeading h2,.pages .sectionHeading h2{font-size:25px}
+.editorHeading{margin:0 0 22px;padding:0 0 18px;background:transparent;border-left:0;border-bottom:1px solid var(--stone)}
+.editorHeading h2{font-size:34px;color:var(--ink)}
+.formIntro{padding-bottom:0;border-bottom:0}
+.formIntro h3{font-size:25px}
+.form>label,.form>fieldset label{font-size:12px;font-weight:600;color:var(--ink)}
+.form>label input,.form>label textarea,.pageInfo input,.search input{background:rgba(253,250,241,.8)}
+.form>fieldset{display:flex;gap:16px}
+.form>fieldset label{width:140px}
+.formPlaces{padding-top:6px;border-top:0}
+.formPlacesHeading h3{font-size:25px}
+.list li:hover{background:rgba(231,221,196,.22)}
+.addPagesPanel{background:transparent}
+@media(max-width:720px){.catalog,.form,.pages{padding:0}.pages{padding-top:26px}}
