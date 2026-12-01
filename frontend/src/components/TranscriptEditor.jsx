@@ -66,6 +66,22 @@ export default function TranscriptEditor({ documentId, page, imageUrl, pager, di
     return () => controller.abort()
   }, [page.id])
 
+  // Each line's box is as tall as its text. Its height depends on the column's width, which
+  // settles after the first layout and changes with the window, so measure again whenever it does.
+  const list = useRef(null)
+  useEffect(() => {
+    const element = list.current
+    if (!element || typeof ResizeObserver === 'undefined') return undefined
+    let width = 0
+    const observer = new ResizeObserver(([entry]) => {
+      if (Math.round(entry.contentRect.width) === width) return
+      width = Math.round(entry.contentRect.width)
+      inputs.current.forEach(fit)
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [plain])
+
   // After Enter or Backspace changes the rows, the cursor goes to the row that should have it.
   useEffect(() => {
     if (!focusNext.current) return
@@ -171,7 +187,7 @@ export default function TranscriptEditor({ documentId, page, imageUrl, pager, di
         ? <label className={styles.plain}><span className={styles.srOnly}>Page transcript</span>
           <textarea data-plain value={plain} disabled={busy} rows={18} maxLength={200000} spellCheck={false}
             onChange={event => { setPlain(event.target.value); setNotice(null) }} /></label>
-        : <ol className={styles.lines} aria-label="Transcript lines" onMouseLeave={() => setActive(null)}>
+        : <ol ref={list} className={styles.lines} aria-label="Transcript lines" onMouseLeave={() => setActive(null)}>
           {rows.map((item, index) => <li key={item.key} className={[index === active ? styles.active : '', item.bbox ? '' : styles.unplaced].join(' ')}
             onMouseEnter={() => setActive(index)}>
             <span className={styles.number} aria-hidden="true">{index + 1}</span>

@@ -167,3 +167,40 @@
 .list li:hover{background:rgba(231,221,196,.22)}
 .addPagesPanel{background:transparent}
 @media(max-width:720px){.catalog,.form,.pages{padding:0}.pages{padding-top:26px}}
+
+/* Images: a file list at the side, the selected image's tools above its scan and transcript. */
+.workspace{display:grid;grid-template-columns:minmax(190px,240px) minmax(0,1fr);gap:28px;align-items:start;margin-top:6px}
+.fileColumn{position:sticky;top:76px;display:grid;gap:10px;max-height:calc(100vh - 96px);min-width:0}
+.fileListHead{display:flex;justify-content:space-between;margin:0;font-size:11px;letter-spacing:.3px;color:var(--muted)}
+.fileList{min-height:0;margin:0;padding:0;list-style:none;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--stone)}
+.workspace .fileRow{display:block;padding:0;border-bottom:1px solid rgba(207,195,168,.7);cursor:grab}
+.workspace .fileRow:active{cursor:grabbing}
+.workspace .fileRow.draggingPage{opacity:.45}
+.workspace .fileRow.pageDropTarget{box-shadow:inset 0 2px 0 var(--red)}
+.fileOpen{display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;padding:7px 8px;border:0;border-left:3px solid transparent;background:transparent;color:var(--ink);text-align:left;letter-spacing:0;cursor:pointer}
+.fileOpen:hover:not(:disabled){background:rgba(231,221,196,.45);color:var(--ink)}
+.fileRowSelected .fileOpen,.fileRowSelected .fileOpen:hover:not(:disabled){border-left-color:var(--red);background:rgba(231,221,196,.7);color:var(--ink)}
+.fileOpen:disabled{opacity:1;cursor:default}
+.fileThumb{display:block;width:38px;height:46px;object-fit:cover;background:#28251f;border:1px solid var(--gold-soft)}
+.fileName{display:grid;min-width:0}
+.fileName strong{font-family:var(--serif);font-size:17px;font-weight:500;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fileName small{font-size:10.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fileState{font-size:9.5px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}
+.fileColumn .saveLabels,.fileColumn .saveOrder{margin:0}
+.workArea{display:grid;gap:16px;min-width:0}
+.imageBar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;padding-bottom:14px;border-bottom:1px solid var(--stone)}
+.imageBar>button{height:44px;padding:0 14px;font-size:11px}
+.imageBar>button[aria-pressed=true]{border-color:var(--red);background:var(--red);color:var(--white)}
+.imageBar .danger{border-color:#a64b3e;color:#a64b3e}
+.labelField{display:grid;gap:5px;font-size:12px;font-weight:600}
+.labelField input{width:180px;height:44px;background:rgba(253,250,241,.8);font-size:14px;font-weight:400}
+.labelField input::placeholder{color:#9c8f7a;font-style:italic}
+.imageBar .orderControls button{height:44px}
+.imageCount{margin-left:auto;align-self:center;font-family:var(--serif);font-size:16px;color:var(--muted)}
+@media(max-width:860px){
+  .workspace{grid-template-columns:minmax(0,1fr)}
+  .fileColumn{position:static;max-height:none}
+  .fileList{display:flex;overflow-x:auto;overflow-y:hidden;border-top:0}
+  .workspace .fileRow{flex:0 0 190px;border-bottom:0;border-right:1px solid rgba(207,195,168,.7)}
+  .imageCount{margin-left:0}
+}
