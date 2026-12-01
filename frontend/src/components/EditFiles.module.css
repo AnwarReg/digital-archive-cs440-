@@ -1,3 +1,4 @@
+.page{max-width:var(--shell);margin:auto;padding:48px 5% 80px}.eyebrow{font-size:12px;font-weight:700;letter-spacing:1.9px;color:var(--gold)}.lead{max-width:720px;margin:0 0 30px;font-family:var(--serif);font-size:19px;color:var(--muted)}.catalog,.form,.pages{padding:24px;border:1px solid var(--stone);background:var(--white)}.search{display:grid;gap:8px;margin-bottom:20px;font-size:13px;font-weight:600}.search>div{display:flex;gap:10px}.search input{flex:1;min-width:0}.list,.pages ul{padding:0;margin:0;list-style:none}.list li,.pages li{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid var(--stone)}.list li div{display:grid;gap:5px}.list li span{font-size:12px;color:var(--muted)}.list a,.back{white-space:nowrap}.pagination{display:flex;justify-content:space-between;align-items:center;padding-top:18px;font-size:13px}.back{display:inline-block;margin:4px 0 20px}.editorHeading{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:4px 0 16px}.editorHeading h2{overflow-wrap:anywhere}.form{display:grid;gap:18px}.form>label,.form>fieldset label,.pageInfo label{display:grid;gap:7px;font-size:13px;font-weight:600}.form small{font-size:11px;font-weight:400;color:var(--muted)}.form>fieldset{display:grid;grid-template-columns:1fr 1fr;gap:14px;border:0;padding:0;margin:0}.form>fieldset legend{font-size:13px;font-weight:600;margin-bottom:8px}.save{justify-self:start;background:var(--red);color:white;border-color:var(--red)}.danger{color:#842b21;border:1px solid #a64b3e;background:transparent}.danger:hover:not(:disabled){background:#842b21;color:white}.error,.success{margin:0;padding:12px;background:rgba(231,221,196,.42);font-size:13px}.error{color:#842b21}.success{color:#365b3e}.pages{margin-top:24px}.pages h2{margin-top:0}.pages li span{overflow-wrap:anywhere}.pageInfo{display:grid;grid-template-columns:minmax(140px,1fr) minmax(150px,1fr) auto;align-items:end;gap:12px;flex:1}.pageInfo>span{align-self:center;font-size:13px}@media(max-width:620px){.page{padding-top:32px}.catalog,.form,.pages{padding:17px}.list li,.pages li{align-items:flex-start;flex-direction:column}.pageInfo{width:100%;grid-template-columns:1fr}.editorHeading{align-items:flex-start;flex-direction:column}.form>fieldset{grid-template-columns:1fr 1fr}}
 
 /* Editor styling follows the archive's restrained paper, ink, and gold palette. */
 .lead{font-size:21px;line-height:1.5}
@@ -41,7 +42,9 @@
 .formIntro p{margin:0;font-size:12px;color:var(--muted)}
 .form>label{gap:8px;color:var(--ink)}
 .form>label:first-of-type{grid-column:1/-1}
+.form>label input,.pageInfo input{width:100%;height:44px;background:#fffdf7}
 .form>label textarea{width:100%;padding:11px 15px;border:1px solid var(--stone);background:#fffdf7;color:var(--ink);font:inherit;font-size:14px;font-weight:400;resize:vertical}
+.form>label input:focus,.form>label textarea:focus,.pageInfo input:focus{border-color:var(--gold)}
 .form>fieldset{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:18px;padding-top:2px}
 .form>fieldset legend{margin-bottom:9px;color:var(--ink)}
 .formPlaces{grid-column:1/-1;display:grid;gap:14px;padding-top:20px;border-top:1px solid var(--beige)}
@@ -63,20 +66,33 @@
 .addPagesPanel .saveOrder{justify-self:start;margin-top:0}
 .addPagesPanel .success,.addPagesPanel .error{margin:0}
 .pages li{padding:15px 0;border-bottom-color:rgba(207,195,168,.65)}
+.pageInfo{grid-template-columns:92px 62px minmax(160px,1fr) auto;align-items:center;gap:14px}
 /* The slot keeps its size while the thumbnail loads or if it fails, so the row's columns never shift. */
 .thumbSlot{display:grid;place-items:center;width:92px;height:72px;overflow:hidden;background:#28251f;border:1px solid var(--gold-soft)}
 .thumbSlot:empty::after{content:"No preview";font-size:10px;letter-spacing:.4px;color:#cdbf9f}
 .pageThumbnail{display:block;width:100%;height:100%;object-fit:contain}
+.pageNumber{display:grid;place-items:center;min-height:42px;padding:6px 8px;border:1px solid var(--gold-soft);background:rgba(231,221,196,.38);font-family:var(--serif);font-size:17px;color:var(--red)}
+.pageInfo label{font-size:11px;letter-spacing:.3px;color:var(--muted)}
+.pageInfo button{white-space:nowrap}
 .pages li>.danger{flex:none}
 .pages>button.save{margin-top:16px}
 .srOnly{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:720px){.catalog,.form,.pages{padding:21px}.sectionHeading h2{font-size:26px}.editorHeading{align-items:flex-start}.form{grid-template-columns:1fr}.formIntro,.form>label:first-of-type,.form>fieldset,.formPlaces,.save,.error,.success{grid-column:1}.form>fieldset{grid-template-columns:1fr 1fr}.formPlacesHeading{align-items:flex-start;flex-direction:column}.formPlacesHeading>p{text-align:left}.pageInfo{grid-template-columns:80px 54px minmax(100px,1fr)}.thumbSlot{width:80px;height:66px}.pageInfo button{grid-column:3}.pages li>.danger{align-self:flex-end}}
+@media(max-width:480px){.page{padding:32px 5% 56px}.catalog,.form,.pages{padding:17px}.sectionHeading{align-items:flex-start}.pageHeadingActions{flex-wrap:wrap;justify-content:flex-end}.count{font-size:10px}.search button{min-width:auto;padding:10px}.list li{gap:10px}.list li>a{padding:7px}.fileMark{width:31px;height:38px}.fileSummary strong{font-size:17px}.editorHeading{padding:17px}.editorHeading h2{font-size:27px}.form>fieldset{gap:10px}.pageInfo{grid-template-columns:64px 48px minmax(0,1fr)}.thumbSlot{width:64px;height:58px}.pageInfo label{grid-column:3}.pageInfo button{grid-column:3}}
 
 /* Page rows: the label is visually hidden (placeholder instead), so number, input and both buttons
    share one 44px line, centred on the thumbnail. */
+.pageInfo{align-items:center}
+.pageInfo .pageNumber,.pageInfo input,.pageInfo button,.pages li>.danger{box-sizing:border-box;height:44px;min-height:44px}
+.pageInfo button,.pages li>.danger{display:inline-flex;align-items:center;justify-content:center;padding:0 16px}
+.pageInfo input{font-size:14px;font-weight:400;letter-spacing:0}
+.pageInfo input::placeholder{color:#9c8f7a;font-style:italic}
+.pageList{list-style:none}
 .ocrImpact{margin:14px 0;padding:13px 16px;border-left:3px solid var(--gold);background:rgba(231,221,196,.38);font-size:13px;line-height:1.55;color:var(--ink)}
 .ocrStatus{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0;padding:12px 0;border-bottom:1px solid var(--beige);font-size:12px;color:var(--muted)}
 .ocrStatus>span:first-child{font-weight:700;color:var(--ink)}
 .ocrStatus button{padding:8px 11px;font-size:11px}
+.pageInfo{grid-template-columns:92px 62px minmax(160px,1fr) auto}
 .labelStatus{min-height:12px;font-size:10px;font-weight:400;letter-spacing:0;color:var(--muted)}
 .orderControls{display:flex;gap:5px}
 .orderControls button{width:38px;padding:0;font-size:17px}
@@ -85,56 +101,48 @@
 .saveOrder{margin-top:18px;padding:12px 19px;border-color:var(--red);background:var(--red);color:var(--white);font-size:11px;font-weight:700;letter-spacing:.7px;text-transform:uppercase}
 .saveOrder:hover:not(:disabled){background:#70251f}
 .pages .error,.pages .success{margin-top:14px}
+.imageActions{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+.imageActions button{padding:9px 12px;font-size:11px}
+.imageActions .danger{border-color:#a64b3e;color:#a64b3e}
+.pageList>li{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.pageList>li>form{flex-basis:100%}
+@media(max-width:720px){.pageInfo{grid-template-columns:80px 54px minmax(100px,1fr) auto}.orderControls{grid-column:3}.orderControls button{grid-column:auto}}
+@media(max-width:480px){.pageInfo{grid-template-columns:64px 48px minmax(0,1fr) auto}.orderControls{grid-column:3}}
+.pages .pageList>li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px}
+.pageList .pageInfo{grid-column:1/-1;min-width:0}
+.pageList>li>button{min-height:44px;white-space:normal}
+.pageList>li>button[aria-pressed=true]{border-color:var(--red);background:var(--beige)}
+.pageList{padding:0;margin:0}
+@media(max-width:480px){.pageList .pageInfo{grid-template-columns:64px minmax(0,1fr)}.pageInfo>.pageNumber{grid-column:2;grid-row:1}.pageInfo>label,.pageInfo .orderControls{grid-column:1/-1}}
 .fileMark svg{width:23px;height:27px}
 .list li>a.fileSummary{padding:0;border:0;background:transparent;white-space:normal}
 .list li>a.fileSummary:hover{border-color:transparent;background:transparent}
 
 .dragHint{margin:8px 0 12px;color:var(--muted);font-size:12px}
+.pages .pageList{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:12px;margin:0;padding:0;list-style:none}
+.pages .pageList>li{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:10px;min-width:0;padding:12px;border:1px solid rgba(207,195,168,.8);background:#fffdf7;cursor:grab;transition:border-color .15s ease,background .15s ease,opacity .15s ease}
+.pages .pageList>li:active{cursor:grabbing}
+.pages .pageList>li.draggingPage{opacity:.45}
+.pages .pageList>li.pageDropTarget{border-color:var(--red);background:rgba(231,221,196,.45)}
+.pages .pageList .pageInfo{display:grid;grid-column:auto;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:8px;min-width:0}
+.pages .pageList .thumbSlot{position:relative;grid-column:1/-1;grid-row:1;width:100%;height:138px;cursor:grab;background:#28251f}
+.pages .pageList .thumbSlot{padding:0;border:1px solid var(--gold-soft);color:var(--white);overflow:hidden}
+.pages .pageList .thumbSlot[aria-pressed=true]{outline:3px solid var(--red);outline-offset:2px}
+.pages .pageList .thumbSlot:disabled{opacity:1;cursor:default}
+.pages .pageList .thumbSlot:active{cursor:grabbing}
+.pages .pageList .pageThumbnail{width:100%;height:100%;object-fit:contain}
+.pages .pageList .pageNumber{z-index:1;grid-column:2;grid-row:1;align-self:start;justify-self:end;min-height:34px;padding:5px 9px;background:var(--white);font-size:15px}
+.pages .pageList .pageInfo>label{grid-column:1/-1;min-width:0}
+.pages .pageList .orderControls{grid-column:1/-1;justify-content:flex-end}
+.pages .pageList .dragHandle{position:absolute;right:7px;bottom:7px;display:inline-flex;align-items:center;gap:4px;padding:4px 7px;background:rgba(24,18,14,.82);color:#fff;font-size:10px;letter-spacing:.4px}
+.pages .pageList .imageActions{grid-column:1/-1;width:100%;min-width:0;display:flex;flex-wrap:wrap;justify-content:flex-start;gap:7px}
+.pages .pageList .imageActions button{box-sizing:border-box;max-width:100%;min-width:0;min-height:40px;padding:8px 10px;writing-mode:horizontal-tb;white-space:normal;overflow-wrap:normal;word-break:normal}
+/* The open editor needs the whole grid row, even when many page cards fit across it. */
+.pages .pageList>li.editorRow{grid-column:1/-1;display:block;min-width:0;padding:0;border:0;background:transparent;cursor:default}
+@media(max-width:520px){.pages .pageList{grid-template-columns:minmax(0,1fr)}}
 .fileSummary:hover strong{text-decoration:underline;text-underline-offset:3px}
 .fileSummary:focus-visible{outline:2px solid var(--gold);outline-offset:4px}
 .placeEditor{border-left:4px solid var(--gold);background:rgba(231,221,196,.2)}
 .placeEditor .sectionHeading{margin-bottom:12px;padding-bottom:14px;border-bottom:1px solid var(--gold-soft)}
 .placeEditor .sectionHeading h2{color:var(--red)}
 .placeEditorHint{margin:0 0 14px;font-size:13px;line-height:1.5;color:var(--muted)}
-
-/* Pages at the side, the selected page's work area beside them (like the document view). */
-.workspace{display:grid;grid-template-columns:minmax(150px,200px) minmax(0,1fr);gap:24px;align-items:start;margin-top:8px}
-.stripColumn{position:sticky;top:76px;display:grid;gap:10px;max-height:calc(100vh - 96px);min-width:0}
-.pageStrip{display:grid;gap:10px;margin:0;padding:2px 6px 2px 2px;list-style:none;overflow-y:auto;overscroll-behavior:contain}
-.workspace .stripCard{display:grid;gap:6px;padding:8px;border:1px solid rgba(207,195,168,.8);background:#fffdf7;cursor:grab;transition:border-color .15s ease,background .15s ease,opacity .15s ease}
-.workspace .stripCard:active{cursor:grabbing}
-.workspace .stripCard.selectedCard{border-color:var(--red);background:rgba(231,221,196,.55);box-shadow:inset 3px 0 0 var(--red)}
-.workspace .stripCard.draggingPage{opacity:.45}
-.workspace .stripCard.pageDropTarget{border-color:var(--red);background:rgba(231,221,196,.45)}
-.thumbSlot{display:block;width:100%;height:150px;padding:0;border:1px solid var(--gold-soft);background:#28251f;overflow:hidden;cursor:pointer}
-.thumbSlot:disabled{opacity:1;cursor:default}
-.pageThumbnail{display:block;width:100%;height:100%;object-fit:contain}
-.stripMeta{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 6px}
-.stripLabel{font-family:var(--serif);font-size:17px;overflow-wrap:anywhere}
-.stripState{grid-row:2;font-size:10px;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}
-.stripMeta .orderControls{grid-column:2;grid-row:1/3}
-.stripMeta .orderControls button{width:30px;height:30px;padding:0;font-size:15px}
-.stripColumn .saveLabels,.stripColumn .saveOrder{margin:0}
-.workArea{display:grid;gap:16px;min-width:0;scroll-margin-top:84px}
-.workHead{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px 24px;padding-bottom:14px;border-bottom:1px solid var(--gold-soft)}
-.workHead h3{margin:0;font-size:30px}
-.workHead .sectionKicker{margin-bottom:4px}
-.workLabel{display:grid;gap:4px;font-size:12px;font-weight:600}
-.workLabel input{width:150px}
-.workNav{display:flex;gap:8px;margin-left:auto}
-.workNav button{padding:9px 13px;font-size:12px}
-.toolBar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
-.tools{display:inline-flex;border:1px solid var(--stone)}
-.tools button{border:0;padding:10px 16px;font-size:12px}
-.tools button[aria-pressed=true]{background:var(--red);color:var(--white)}
-.pageActions{display:flex;flex-wrap:wrap;gap:8px}
-.pageActions button{padding:9px 12px;font-size:11px}
-.pageActions .danger{border-color:#a64b3e;color:#a64b3e}
-@media(max-width:860px){
-  .workspace{grid-template-columns:minmax(0,1fr)}
-  .stripColumn{position:static;max-height:none}
-  .pageStrip{display:flex;overflow-x:auto;overflow-y:hidden;padding-bottom:6px}
-  .workspace .stripCard{flex:0 0 150px}
-  .thumbSlot{height:120px}
-  .workNav{margin-left:0}
-}

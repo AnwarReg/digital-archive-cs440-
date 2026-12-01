@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useArchive } from '../hooks/useArchive'
 import { useUploadQueue } from '../hooks/useUploadQueue'
 import { navigateWithoutWarning, useLeaveWarning } from '../hooks/useLeaveWarning'
@@ -39,9 +39,7 @@ export default function EditFiles({ route }) {
   const [listNotice, setListNotice] = useState(null)
   const [listBusyId, setListBusyId] = useState(null)
   const [pageNotice, setPageNotice] = useState(null)
-  // What the work area shows for the selected page: its transcript or the image editor.
-  const [tool, setTool] = useState('text')
-  const panel = useRef(null)
+  const [editingImageId, setEditingImageId] = useState(null)
   const [savedImageEdit, setSavedImageEdit] = useState(null)
   const [busy, setBusy] = useState(false)
   const ocrJobWasActive = useRef(false)
@@ -72,9 +70,6 @@ export default function EditFiles({ route }) {
     if (imageId === selectedPage?.id) return
     if (transcriptDirty && !window.confirm('Discard unsaved transcript changes and open another image?')) return
     setTranscriptDirty(false); setSelectedId(imageId)
-    // The strip stays in view; bring the work area back to the top if it was scrolled past.
-    const top = panel.current?.getBoundingClientRect().top
-    if (top != null && top < 0) panel.current.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
   }
   const savedOrder = pages.map(image => image.id)
   const orderChanged = orderedPages.length === pages.length && orderedPages.some((image, index) => image.id !== savedOrder[index])
@@ -150,7 +145,7 @@ export default function EditFiles({ route }) {
       const result = kind === 'rotate' ? await documentsApi.rotateImage(id, image.id, change.rotate)
         : await applyPagePreparation(id, image.id, change)
       const nextId = Array.isArray(result) ? result[0].id : image.id
-      setSelectedId(nextId)
+      setEditingImageId(nextId)
       // The old transcript belongs to the previous pixels, not the edited page.
       setPageOverrides(current => { const next = { ...current }; delete next[image.id]; return next })
       setSavedImageEdit({ id: nextId, message: kind === 'split' ? 'Split saved. Review the two new images, then continue.'
@@ -172,6 +167,7 @@ export default function EditFiles({ route }) {
     try {
       if (kind === 'split') await documentsApi.undoSplit(id, image.id)
       else await documentsApi.undoCrop(id, image.id)
+      setEditingImageId(null)
       setPageOverrides(current => { const next = { ...current }; delete next[image.id]; return next })
       setPageOrder(null)
       setPageNotice({ kind: 'success', text: 'Image edit undone. Start OCR when the images are ready.' })
@@ -281,7 +277,7 @@ export default function EditFiles({ route }) {
     {!id ? <section className={styles.catalog} aria-label="Choose an archive">
       <div className={styles.sectionHeading}><div><p className={styles.sectionKicker}>COLLECTION</p><h2>Choose an archive</h2></div><span className={styles.count}>{listing.data?.total ?? '—'} archives</span></div>
       <form className={styles.search} onSubmit={event => { event.preventDefault(); setSearch(query.trim()); setPageNumber(1) }}>
-        <label className={styles.srOnly} htmlFor="edit-search">Find an archive</label><div><span className={styles.searchIcon} aria-hidden="true">⌕</span><input id="edit-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search references and metadata" /><button type="submit">Search archive <span aria-hidden="true">→</span></button></div>
+        <label className={styles.srOnly} htmlFor="edit-search">Find an archive</label><div><span className={styles.searchIcon} aria-hidden="true">⌕</span><input id="edit-search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search references and metadata" /><button type="submit">Search archives <span aria-hidden="true">→</span></button></div>
       </form>
       {listNotice && <p className={listNotice.kind === 'error' ? styles.error : styles.success} role={listNotice.kind === 'error' ? 'alert' : 'status'}>{listNotice.text}</p>}
       {!listing.data ? <p role={listing.error ? 'alert' : 'status'}>{listing.error?.message || 'Loading archives…'} {listing.error && <button onClick={listing.retry}>Try again</button>}</p> : listing.data.items.length === 0 ? <p>No archives found.</p> : <>
@@ -339,104 +335,70 @@ export default function EditFiles({ route }) {
             {jobRequest.error && <button type="button" onClick={jobRequest.retry}>Check status again</button>}
           </div>
           {!pagesRequest.data ? <p role={pagesRequest.error ? 'alert' : 'status'}>{pagesRequest.error?.message || 'Loading images…'} {pagesRequest.error && <button type="button" onClick={pagesRequest.retry}>Retry loading images</button>}</p> : pages.length === 0 ? <p>This archive has no images.</p> : <>
-            <div className={styles.workspace}>
-              {/* The pages stay in view at the side; the selected page opens in the work area. */}
-              <div className={styles.stripColumn}>
-                <p className={styles.dragHint}>Click an image to open it. Drag to reorder.</p>
-                <ol className={styles.pageStrip} aria-label="Images">{orderedPages.map((image, index) => <li key={image.id}
-                  draggable={!busy && !pageUpload.busy && !transcriptDirty && !labelSavePending && !ocrActive}
-                  className={[styles.stripCard, selectedPage?.id === image.id ? styles.selectedCard : '', draggingPageId === image.id ? styles.draggingPage : '', dropTargetPageId === image.id && draggingPageId !== image.id ? styles.pageDropTarget : ''].join(' ')}
-                  onDragStart={event => {
-                    if (event.target.closest('input,textarea,select,a,[contenteditable="true"]')) { event.preventDefault(); return }
-                    draggingPageRef.current = image.id
-                    event.dataTransfer.effectAllowed = 'move'
-                    event.dataTransfer.setData('text/plain', String(image.id))
-                    event.dataTransfer.setData('text/x-archive-page', String(image.id))
-                    setDraggingPageId(image.id)
-                  }}
-                  onDragEnd={() => { draggingPageRef.current = null; setDraggingPageId(null); setDropTargetPageId(null) }}
-                  onDragOver={event => {
-                    const sourceId = draggingPageRef.current
-                    if (sourceId === null || sourceId === image.id) return
-                    event.preventDefault()
-                    event.dataTransfer.dropEffect = 'move'
-                    setDropTargetPageId(image.id)
-                  }}
-                  onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDropTargetPageId(null) }}
-                  onDrop={event => {
-                    event.preventDefault()
-                    const source = Number(event.dataTransfer.getData('text/x-archive-page') || event.dataTransfer.getData('text/plain') || draggingPageRef.current)
-                    const bounds = event.currentTarget.getBoundingClientRect()
-                    const after = event.clientY > bounds.top + bounds.height / 2
-                    if (Number.isFinite(source)) movePageTo(source, image.id, after)
-                    draggingPageRef.current = null
-                    setDraggingPageId(null)
-                    setDropTargetPageId(null)
-                  }}>
-                  <button type="button" className={styles.thumbSlot} aria-label={`Preview Image ${displayPageLabel(image)}`} aria-pressed={selectedPage?.id === image.id} disabled={busy || transcriptSaving} onClick={() => selectPage(image.id)} title="Open this image; drag to reorder">
-                    <ProtectedImage draggable="false" className={styles.pageThumbnail} src={image.thumbnail_url} alt={`Thumbnail of ${displayPageLabel(image)}`} loading="lazy" />
-                  </button>
-                  <div className={styles.stripMeta}>
-                    <span className={styles.stripLabel}>{displayPageLabel(image)}</span>
-                    <span className={styles.stripState}>{image.ocr_corrected ? 'Checked' : image.ocr_text == null ? 'No text' : ''}</span>
-                    <div className={styles.orderControls} aria-label={`Reorder ${displayPageLabel(image)}`}>
-                      <button type="button" aria-label={`Move ${displayPageLabel(image)} earlier`} disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrActive || index === 0} onClick={() => movePage(image.id, -1)}>↑</button>
-                      <button type="button" aria-label={`Move ${displayPageLabel(image)} later`} disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrActive || index === orderedPages.length - 1} onClick={() => movePage(image.id, 1)}>↓</button>
-                    </div>
-                  </div>
-                </li>)}</ol>
-                {hasUnsavedLabels && <button type="button" className={styles.saveLabels} disabled={busy || transcriptDirty} onClick={saveAllPageLabels}>Save all labels</button>}
-                {orderChanged && <button type="button" className={styles.saveOrder} disabled={busy || transcriptDirty || labelSavePending || ocrActive} onClick={savePageOrder}>Save image order</button>}
+            <p className={styles.dragHint}>Drag a whole image card to change its order.</p>
+            <ol className={styles.pageList}>{orderedPages.map((image, index) => <Fragment key={image.id}><li
+              draggable={!busy && !pageUpload.busy && !transcriptDirty && !labelSavePending && !ocrActive}
+              className={`${styles.pageCard} ${draggingPageId === image.id ? styles.draggingPage : ''} ${dropTargetPageId === image.id && draggingPageId !== image.id ? styles.pageDropTarget : ''}`}
+              onDragStart={event => {
+                if (event.target.closest('button,input,textarea,select,a,[contenteditable="true"]')) { event.preventDefault(); return }
+                draggingPageRef.current = image.id
+                event.dataTransfer.effectAllowed = 'move'
+                event.dataTransfer.setData('text/plain', String(image.id))
+                event.dataTransfer.setData('text/x-archive-page', String(image.id))
+                setDraggingPageId(image.id)
+              }}
+              onDragEnd={() => { draggingPageRef.current = null; setDraggingPageId(null); setDropTargetPageId(null) }}
+              onDragOver={event => {
+                const sourceId = draggingPageRef.current
+                if (sourceId === null) return
+                if (sourceId === image.id) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                setDropTargetPageId(image.id)
+              }}
+              onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDropTargetPageId(null) }}
+              onDrop={event => {
+                event.preventDefault()
+                const source = Number(event.dataTransfer.getData('text/x-archive-page') || event.dataTransfer.getData('text/plain') || draggingPageRef.current)
+                const bounds = event.currentTarget.getBoundingClientRect()
+                const after = event.clientY > bounds.top + bounds.height / 2
+                if (Number.isFinite(source)) movePageTo(source, image.id, after)
+                draggingPageRef.current = null
+                setDraggingPageId(null)
+                setDropTargetPageId(null)
+              }}>
+              <div className={styles.pageInfo}><button type="button" className={styles.thumbSlot} aria-label={`Preview Image ${displayPageLabel(image)}`} aria-pressed={selectedPage?.id === image.id} disabled={busy || transcriptSaving} onClick={() => selectPage(image.id)} title="Select this image; drag elsewhere on the card to reorder"><ProtectedImage draggable="false" className={styles.pageThumbnail} src={image.thumbnail_url} alt={`Thumbnail of ${displayPageLabel(image)}`} loading="lazy" /><span className={styles.dragHandle} aria-hidden="true">Select image · drag card to reorder</span></button><span className={styles.pageNumber}>{displayPageLabel(image)}</span><label><span className={styles.srOnly}>Page label</span><input placeholder="Page label, e.g. 6–7" disabled={labelStatuses[image.id] === 'Saving…'} value={pageLabels[image.id] ?? image.page_label ?? ''} onChange={event => { setPageLabels(current => ({ ...current, [image.id]: event.target.value })); setLabelStatuses(current => ({ ...current, [image.id]: 'Unsaved · saves when you leave this field' })) }} onBlur={event => savePageLabel(image, event.currentTarget.value)} /><span className={styles.labelStatus} aria-live="polite">{labelStatuses[image.id] || 'Auto-saves when you leave this field'}</span></label>
+                <div className={styles.orderControls} aria-label={`Reorder ${displayPageLabel(image)}`}><button type="button" aria-label={`Move ${displayPageLabel(image)} earlier`} disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrActive || index === 0} onClick={() => movePage(image.id, -1)}>↑</button><button type="button" aria-label={`Move ${displayPageLabel(image)} later`} disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrActive || index === orderedPages.length - 1} onClick={() => movePage(image.id, 1)}>↓</button></div>
+              </div><div className={styles.imageActions}>
+                <button type="button" disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => setEditingImageId(current => current === image.id ? null : image.id)}>Crop / split / rotate</button>
+                {image.crop_box && JSON.stringify(image.crop_box) !== JSON.stringify(image.crop_base_box) && <button type="button" disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => undoImageEdit('crop', image)}>Undo crop</button>}
+                {image.split_id && pages.filter(page => page.split_id === image.split_id).length === 2 && <button type="button" disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrProcessing} onClick={() => undoImageEdit('split', image)}>Undo split</button>}
+                <button type="button" disabled={busy || pageUpload.busy || transcriptDirty || labelSavePending || ocrActive} className={styles.danger} onClick={() => removePage(image)}>{deletingId === image.id ? 'Deleting…' : 'Delete image'}</button>
               </div>
-
-              {selectedPage && (() => {
-                const image = selectedPage
-                const index = orderedPages.indexOf(image)
-                const step = offset => { const next = orderedPages[index + offset]; if (next) selectPage(next.id) }
-                const locked = busy || pageUpload.busy || transcriptDirty || labelSavePending
-                return <section className={styles.workArea} ref={panel} aria-label={`Image ${displayPageLabel(image)}`}>
-                  <div className={styles.workHead}>
-                    <div><p className={styles.sectionKicker}>IMAGE {index + 1} OF {orderedPages.length}</p><h3>Image {displayPageLabel(image)}</h3></div>
-                    <label className={styles.workLabel}><span>Page label</span>
-                      <input placeholder="Page label, e.g. 6–7" disabled={labelStatuses[image.id] === 'Saving…'} value={pageLabels[image.id] ?? image.page_label ?? ''}
-                        onChange={event => { setPageLabels(current => ({ ...current, [image.id]: event.target.value })); setLabelStatuses(current => ({ ...current, [image.id]: 'Unsaved · saves when you leave this field' })) }}
-                        onBlur={event => savePageLabel(image, event.currentTarget.value)} />
-                      <small className={styles.labelStatus} aria-live="polite">{labelStatuses[image.id] || 'Auto-saves when you leave this field'}</small>
-                    </label>
-                    <div className={styles.workNav}>
-                      <button type="button" disabled={index === 0 || busy || transcriptSaving} onClick={() => step(-1)}>← Previous image</button>
-                      <button type="button" disabled={index === orderedPages.length - 1 || busy || transcriptSaving} onClick={() => step(1)}>Next image →</button>
-                    </div>
-                  </div>
-                  <div className={styles.toolBar}>
-                    <div className={styles.tools} role="group" aria-label="Work on this image">
-                      <button type="button" aria-pressed={tool === 'text'} onClick={() => setTool('text')}>Transcript</button>
-                      <button type="button" aria-pressed={tool === 'image'} disabled={locked || ocrProcessing} onClick={() => setTool('image')}>Crop / split / rotate</button>
-                    </div>
-                    <div className={styles.pageActions}>
-                      {image.crop_box && JSON.stringify(image.crop_box) !== JSON.stringify(image.crop_base_box) && <button type="button" disabled={locked || ocrProcessing} onClick={() => undoImageEdit('crop', image)}>Undo crop</button>}
-                      {image.split_id && pages.filter(page => page.split_id === image.split_id).length === 2 && <button type="button" disabled={locked || ocrProcessing} onClick={() => undoImageEdit('split', image)}>Undo split</button>}
-                      <button type="button" disabled={locked || ocrActive} className={styles.danger} onClick={() => removePage(image)}>{deletingId === image.id ? 'Deleting…' : 'Delete image'}</button>
-                    </div>
-                  </div>
-                  {tool === 'image'
-                    ? <PageImageEditor key={`${image.id}:${image.image_version}`} documentId={id} image={image} busy={busy || transcriptDirty} onApply={change => applyImageEdit(image, change)} onRotate={degrees => applyImageEdit(image, { rotate: degrees })} onClose={() => setTool('text')}
-                      savedMessage={savedImageEdit?.id === image.id ? savedImageEdit.message : null}
-                      onPrevious={index > 0 ? () => step(-1) : null}
-                      onNext={index < orderedPages.length - 1 ? () => step(1) : null} />
-                    : <TranscriptEditor key={`${image.id}:${image.image_version}`} documentId={id} page={image}
-                      imageUrl={pageImageUrl(id, image.id, 'full', image.image_version)}
-                      pager={{ index, total: orderedPages.length, onPrevious: () => step(-1), onNext: () => step(1) }}
-                      disabled={busy || pageUpload.busy || ocrActive || jobRequest.loading || Boolean(jobRequest.error)}
-                      onDirty={setTranscriptDirty}
-                      onBusy={setTranscriptSaving}
-                      onSaved={saved => {
-                        setPageOverrides(current => ({ ...current, [saved.id]: { ocr_text: saved.ocr_text, ocr_corrected: saved.ocr_corrected, text_lines: saved.text_lines } }))
-                        jobRequest.retry()
-                      }} />}
-                </section>
-              })()}
-            </div>
+            </li>
+              {/* Keep the editor beside its page in the grid, where it can use the full width. */}
+              {editingImageId === image.id && <li className={styles.editorRow} role="presentation"><PageImageEditor key={`${image.id}:${image.image_version}`} documentId={id} image={image} busy={busy || transcriptDirty} onApply={change => applyImageEdit(image, change)} onRotate={degrees => applyImageEdit(image, { rotate: degrees })} onClose={() => setEditingImageId(null)}
+                savedMessage={savedImageEdit?.id === image.id ? savedImageEdit.message : null}
+                onPrevious={index > 0 ? () => setEditingImageId(orderedPages[index - 1].id) : null}
+                onNext={index < orderedPages.length - 1 ? () => setEditingImageId(orderedPages[index + 1].id) : null} /></li>}
+            </Fragment>)}</ol>
+            {hasUnsavedLabels && <button type="button" className={styles.saveLabels} disabled={busy || transcriptDirty} onClick={saveAllPageLabels}>Save all labels</button>}
+            {orderChanged && <button type="button" className={styles.saveOrder} disabled={busy || transcriptDirty || labelSavePending || ocrActive} onClick={savePageOrder}>Save image order</button>}
+            {/* The selected image's scan beside its transcript, edited line by line. */}
+            {selectedPage && (() => {
+              const index = orderedPages.indexOf(selectedPage)
+              const step = offset => { const next = orderedPages[index + offset]; if (next) selectPage(next.id) }
+              return <TranscriptEditor key={`${selectedPage.id}:${selectedPage.image_version}`} documentId={id} page={selectedPage}
+                imageUrl={pageImageUrl(id, selectedPage.id, 'full', selectedPage.image_version)}
+                pager={{ index, total: orderedPages.length, onPrevious: () => step(-1), onNext: () => step(1) }}
+                disabled={busy || pageUpload.busy || ocrActive || jobRequest.loading || Boolean(jobRequest.error)}
+                onDirty={setTranscriptDirty}
+                onBusy={setTranscriptSaving}
+                onSaved={image => {
+                  setPageOverrides(current => ({ ...current, [image.id]: { ocr_text: image.ocr_text, ocr_corrected: image.ocr_corrected, text_lines: image.text_lines } }))
+                  jobRequest.retry()
+                }} />
+            })()}
           </>}
           {pageNotice && <p className={pageNotice.kind === 'error' ? styles.error : styles.success} role={pageNotice.kind === 'error' ? 'alert' : 'status'}>{pageNotice.text}</p>}
         </section>
