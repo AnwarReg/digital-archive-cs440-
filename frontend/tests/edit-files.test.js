@@ -31,10 +31,10 @@ before(async () => {
   for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'File', 'getComputedStyle']) globalThis[name] = dom.window[name]
   globalThis.ResizeObserver ??= class { observe() {} disconnect() {} }
   window.matchMedia = query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })
-  // The transcript's scan viewer scrolls itself; jsdom has no layout to scroll.
-  dom.window.HTMLElement.prototype.scrollTo = () => {}
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   dom.window.confirm = message => { confirmMessages.push(message); return true }
+  // The transcript's scan viewer scrolls itself; jsdom has no layout to scroll.
+  dom.window.HTMLElement.prototype.scrollTo = () => {}
   React = await import('react'); ({ act } = React); ({ createRoot } = await import('react-dom/client'))
   server = await createServer({ configFile: false, plugins: [react()], server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
   ;({ default: EditFiles } = await server.ssrLoadModule('/src/components/EditFiles.jsx'))
@@ -113,6 +113,8 @@ test('the document list can delete a record without opening it', async () => {
     assert.equal(requests.filter(([, method]) => method === 'DELETE').length, 0)
 
     dom.window.confirm = message => { confirmMessages.push(message); return true }
+  // The transcript's scan viewer scrolls itself; jsdom has no layout to scroll.
+  dom.window.HTMLElement.prototype.scrollTo = () => {}
     await click(host.querySelector('[aria-label="Delete archive ARCHIVE/7"]'))
     assert.equal(requests.filter(([, method]) => method === 'DELETE').length, 1)
     assert.match(host.textContent, /Archive “ARCHIVE\/7” deleted/)
@@ -170,19 +172,25 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
     assert.match(host.textContent, /Saved/)
     assert.equal(button('Save label'), undefined)
 
-    const labels = host.querySelectorAll('input[placeholder="Page label, e.g. 6–7"]')
-    await act(async () => {
-      for (const [input, value] of [[labels[0], 'Front cover'], [labels[1], 'Endpaper']]) {
+    // Only the open page's label is shown; unsaved labels of other pages wait for Save all labels.
+    const typeLabel = async value => {
+      const input = host.querySelector('input[placeholder="Page label, e.g. 6–7"]')
+      await act(async () => {
         Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(input, value)
         input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-      }
-    })
+      })
+    }
+    await typeLabel('Front cover')
+    await click(host.querySelector('[aria-label="Preview Image 2"]'))
+    await typeLabel('Endpaper')
     await click(button('Save all labels'))
     assert.deepEqual(requests.filter(([url, method]) => method === 'PATCH' && url.includes('/images/')).map(([url, , body]) => [url.split('/').at(-1), JSON.parse(body).page_label]), [
       ['12', 'Cover'], ['12', 'Front cover'], ['13', 'Endpaper'],
     ])
     assert.match(host.textContent, /All page labels saved/)
 
+    // Moving works on the open image, from the toolbar above its scan.
+    await click(host.querySelector('[aria-label="Preview Image Front cover"]'))
     await click(host.querySelector('[aria-label="Move Front cover later"]'))
     await click(button('Save image order'))
     assert.match(confirmMessages.at(-1), /OCR\/PDF processing.*searchable PDF/)
@@ -196,6 +204,7 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
     assert.ok(requests.some(([url, method]) => url === '/api/documents/7/complete-upload' && method === 'POST'))
     assert.match(host.textContent, /OCR status: Queued/)
     assert.match(host.textContent, /Image order and deletion wait for OCR to finish/)
+    await click(host.querySelector('[aria-label="Preview Image Endpaper"]'))
     assert.equal(host.querySelector('[aria-label="Move Endpaper later"]').disabled, true)
     assert.equal(button('Delete image').disabled, true)
   } finally { await cleanup() }
@@ -223,9 +232,9 @@ test('editor splits a page and offers undo on the new halves', async () => {
   })
   try {
     await click(button('Crop / split / rotate'))
-    const editorRow = host.querySelector('form[aria-label="Edit image spread"]').closest('li')
-    assert.equal(editorRow.parentElement.tagName, 'OL', 'the editor is a full-width sibling of page cards')
-    assert.equal(editorRow.draggable, false, 'dragging a page must not drag its editor')
+    const editor = host.querySelector('form[aria-label="Edit image spread"]')
+    assert.equal(editor.closest('ol[aria-label="Images"]'), null, 'the editor opens in the work area, not among the page cards')
+    assert.ok(editor.closest('section[aria-label="Image 1"]'), 'the editor belongs to the open page')
     await click(button('Two pages'))
     await click(button('Cancel'))
     assert.equal(host.querySelector('form[aria-label="Edit image spread"]'), null)
@@ -234,11 +243,14 @@ test('editor splits a page and offers undo on the new halves', async () => {
     await click(button('Two pages'))
     await click(button('Save as two pages'))
     assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/split'))[2]), { fraction: 0.5 })
-    assert.equal([...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Undo split').length, 2)
+    // The open page's actions sit in the work area: one Undo split, for that half.
+    assert.equal([...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Undo split').length, 1)
     assert.equal(button('Undo split').disabled, false)
     assert.ok(host.querySelector('form[aria-label="Edit image spread-left"]'), 'saving keeps the image editor open')
     await click(button('Next image →'))
     assert.ok(host.querySelector('form[aria-label="Edit image spread-right"]'), 'the next page opens without closing the editor first')
+    assert.equal(host.querySelector('[aria-label="Preview Image 2"]').getAttribute('aria-pressed'), 'true', 'the page strip follows the editor')
+    assert.ok(button('Undo split'), 'the other half can be undone from its own page')
     assert.ok(button('Start text recognition'))
   } finally { await cleanup() }
 })
