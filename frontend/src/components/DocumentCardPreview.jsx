@@ -20,7 +20,7 @@ export default function DocumentCardPreview({ document, places, immersive = fals
     {cover && visible && <ProtectedImage src={source} alt={cover.alt} loading="eager" decoding="async"
       className={`${styles.previewImage} ${cover.kind === 'scan' ? styles.scan : styles.placePhoto} ${loaded === source ? styles.loaded : ''}`}
       onError={onError} onLoad={() => setLoaded(source)} />}
-    <span className={styles.imageLabel}>{cover?.label || 'Archival document'}</span>
+    <span className={styles.imageLabel}>{cover?.label || 'Archive'}</span>
     {document.page_count > 0 && <span className={styles.pageCount}>{document.page_count} {document.page_count === 1 ? 'page' : 'pages'}</span>}
   </div>
 }

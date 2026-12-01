@@ -20,24 +20,24 @@ export const HOME_TEXT_SECTIONS = [
   { title: 'Opening', fields: [
     { key: 'hero_eyebrow', label: 'Small heading', kind: 'line', original: 'FOLLOW A THREAD THROUGH THE ARCHIVE' },
     { key: 'hero_title', label: 'Main heading', kind: 'title', original: 'History lives in the places\nwe remember.' },
-    { key: 'hero_text', label: 'Introduction', kind: 'text', original: 'Explore writings and places connected to the trans-Atlantic slave trade. Follow the original records, discover their context, and make connections across the archive.' },
+    { key: 'hero_text', label: 'Introduction', kind: 'text', original: 'Explore archives and places connected to the trans-Atlantic slave trade. Follow the original records, discover their context, and make connections across the archive.' },
     { key: 'hero_footnote', label: 'Line under the buttons', kind: 'line', original: 'WRITINGS · PLACES · HISTORICAL CONNECTIONS' },
   ] },
   { title: 'Welcome', fields: [
     { key: 'welcome_eyebrow', label: 'Small heading', kind: 'line', original: 'WELCOME TO THE DIGITAL ARCHIVE' },
     { key: 'welcome_title', label: 'Heading', kind: 'title', original: 'Original records.\nNew connections.' },
-    { key: 'welcome_text', label: 'Text', kind: 'text', original: 'This collection brings together archival writings and the places connected to the trans-Atlantic slave trade. Read original scanned pages, explore available transcriptions, and follow the geographical connections within the records.' },
+    { key: 'welcome_text', label: 'Text', kind: 'text', original: 'This collection brings together archives and the places connected to the trans-Atlantic slave trade. Read the original images, explore available transcriptions, and follow the geographical connections within the records.' },
   ] },
   { title: 'Explore the archive', fields: [
     { key: 'explore_eyebrow', label: 'Small heading', kind: 'line', original: 'FIND YOUR STARTING POINT' },
     { key: 'explore_title', label: 'Heading', kind: 'title', original: 'Explore the archive' },
-    ...path(1, '01 / WRITINGS', 'Read the records', 'Browse archival writings, scanned pages, and available transcriptions.', 'Browse the collection'),
-    ...path(2, '02 / PLACES', 'Discover the places', 'Explore photographs and the writings connected to each location.', 'Discover places'),
+    ...path(1, '01 / ARCHIVES', 'Read the records', 'Browse archives, their images, and available transcriptions.', 'Browse the collection'),
+    ...path(2, '02 / PLACES', 'Discover the places', 'Explore photographs and the archives connected to each location.', 'Discover places'),
     ...path(3, '03 / GEOGRAPHY', 'Follow the connections', 'Navigate the map to see where the archive’s records lead.', 'Open the map'),
   ] },
-  { title: 'Featured writings', fields: [
+  { title: 'Featured archives', fields: [
     { key: 'featured_eyebrow', label: 'Small heading', kind: 'line', original: 'A CLOSER LOOK' },
-    { key: 'featured_title', label: 'Heading', kind: 'title', original: 'Featured writings' },
+    { key: 'featured_title', label: 'Heading', kind: 'title', original: 'Featured archives' },
   ] },
   { title: 'Places', fields: [
     { key: 'places_eyebrow', label: 'Small heading', kind: 'line', original: 'A CONNECTED HISTORY' },

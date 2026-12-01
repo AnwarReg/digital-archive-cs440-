@@ -61,7 +61,7 @@ export default function NewDocumentForm({ onSubmit, submitLabel, places = [], on
       <label>To<input type="number" min="1" max="9999" inputMode="numeric" {...field('year_to')} /></label>
     </fieldset>
     <PlacesPicker chosen={places} onAdd={onAddPlace} onRemove={onRemovePlace} disabled={saving}
-      hint="Places are linked when the document is created." />
+      hint="Places are linked when the archive is created." />
     {!footer && end}
   </form>
   {footer && createPortal(end, footer)}

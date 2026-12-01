@@ -61,7 +61,7 @@ export const uploadLocationPhoto = (locationId, file, options = {}) =>
 export const completeUpload = (documentId, options = {}) =>
   request(`/documents/${encodeURIComponent(documentId)}/complete-upload`, { ...options, method: 'POST' })
     .catch(error => {
-      if (error.status === 400) error.message = 'Upload at least one page before starting text recognition.'
+      if (error.status === 400) error.message = 'Upload at least one image before starting text recognition.'
       throw error
     })
 

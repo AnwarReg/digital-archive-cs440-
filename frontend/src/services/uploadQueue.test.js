@@ -78,7 +78,7 @@ test('pending and processing OCR jobs block new images, finished ones do not', (
   for (const status of ['pending', 'processing']) assert.equal(isActiveJob({ status }), true)
   for (const status of ['done', 'failed', 'cancelled']) assert.equal(isActiveJob({ status }), false)
   assert.equal(isActiveJob(null), false)
-  assert.match(describeActiveJob({ status: 'processing', pages_done: 12, pages_total: 34 }), /running .*12 of 34 pages/)
+  assert.match(describeActiveJob({ status: 'processing', pages_done: 12, pages_total: 34 }), /running .*12 of 34 images/)
   assert.match(describeActiveJob({ status: 'pending', pages_done: 0, pages_total: 34 }), /queued/)
 })
 

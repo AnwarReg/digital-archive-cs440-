@@ -38,7 +38,7 @@ export default function PlaceFlowHero({ places }) {
     <div className={styles.introduction}>
       <p className={styles.eyebrow}>THE LANDSCAPES BEHIND THE RECORDS</p>
       <h1 id="place-flow-heading">Every place holds a story.</h1>
-      <p>Explore the towns, forts, and coastlines connected to the writings in this archive.</p>
+      <p>Explore the towns, forts, and coastlines connected to the archives in this collection.</p>
     </div>
     <div className={styles.viewport}>
       <div className={styles.track}>
@@ -50,9 +50,9 @@ export default function PlaceFlowHero({ places }) {
             <figure className={styles.photo}>
               <div className={styles.imageFrame}>
                 {sources[place.source] ? <img src={sources[place.source]} alt={copy === 0 && index < photos.length ? `Photograph of ${place.name}` : ''} decoding="async" onError={event => { event.currentTarget.style.display = 'none' }} /> : null}
-                <span className={styles.imageFallback} aria-hidden="true">{sources[place.source] === null ? 'Photograph unavailable' : 'From the archive'}</span>
+                <span className={styles.imageFallback} aria-hidden="true">{sources[place.source] === null ? 'Photograph unavailable' : 'From the collection'}</span>
               </div>
-              <figcaption><span>{place.region || 'Place in the archive'}</span><strong>{place.name}</strong></figcaption>
+              <figcaption><span>{place.region || 'Place in the collection'}</span><strong>{place.name}</strong></figcaption>
             </figure>
             </a>
           </li>)}

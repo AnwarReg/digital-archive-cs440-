@@ -43,6 +43,9 @@ class DocumentImage(Base):
     ocr_lines: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
     ocr_region: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     ocr_corrected: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+    # An editor's corrected lines with the scan position each one keeps ({text, bbox, outline};
+    # bbox is null for a line the editor added). Null until the transcript is corrected.
+    ocr_corrected_lines: Mapped[list[dict] | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

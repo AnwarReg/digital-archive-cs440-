@@ -12,7 +12,7 @@ export const archiveApi = {
   },
   getFilters: (options = {}) => request('/filters', options),
   getPage: (id, options = {}) => id == null || id === ''
-    ? Promise.reject(new Error('No archive page was selected.'))
+    ? Promise.reject(new Error('No image was selected.'))
     : request(`/pages/${encodeURIComponent(id)}`, options),
   imageUrl: (id, variant = 'full') => `/api/pages/${encodeURIComponent(id)}/image?${new URLSearchParams({ variant })}`,
 }

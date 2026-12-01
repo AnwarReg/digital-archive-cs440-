@@ -2,17 +2,17 @@ import { request } from './api.js'
 
 const documentPath = (id, suffix = '') => `/documents/${encodeURIComponent(id)}${suffix}`
 // A detail route without a usable id is a missing document, not a server fault.
-const noDocument = () => Object.assign(new Error('No document was selected.'), { status: 404 })
+const noDocument = () => Object.assign(new Error('No archive was selected.'), { status: 404 })
 
 // The shared transport words 409/422 for search; a create form needs its own explanation.
 function explainCreateFailure(error) {
-  if (error.status === 409) error.message = 'A document with this reference already exists. Choose a different reference.'
+  if (error.status === 409) error.message = 'An archive with this reference already exists. Choose a different reference.'
   if (error.status === 422) error.message = 'The server could not accept these details. Check the reference and years.'
   throw error
 }
 
 function explainPlaceFailure(error) {
-  if (error.status === 404) error.message = 'This document or place no longer exists.'
+  if (error.status === 404) error.message = 'This archive or place no longer exists.'
   if (error.status === 422) error.message = 'That place could not be linked.'
   return error
 }

@@ -116,7 +116,7 @@ test('complete-upload is a POST to the document and explains an empty document',
   }
   try {
     assert.deepEqual(await completeUpload(7), { id: 3, status: 'pending' })
-    await assert.rejects(completeUpload(7), error => error.status === 400 && /at least one page/.test(error.message))
+    await assert.rejects(completeUpload(7), error => error.status === 400 && /at least one image/.test(error.message))
     assert.deepEqual(seen[0], ['/api/documents/7/complete-upload', 'POST', 'Bearer session-token'])
   } finally { globalThis.fetch = original; setTokenGetter(async () => null) }
 })

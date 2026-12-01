@@ -25,7 +25,7 @@ export default function OcrExamplesPage() {
   return <div className={styles.page}>
     <p className={styles.eyebrow}>HELP TEXT RECOGNITION</p>
     <h1>OCR examples</h1>
-    <p className={styles.lead}>Pages of handwriting with their exact text. Before reading a document, text recognition looks at the example chosen for it, so it learns that writer’s hand. Add a page by ticking “Verified” on its transcript in Edit files, or upload one when you add a document.</p>
+    <p className={styles.lead}>Images of handwriting with their exact text. Before reading an archive, text recognition looks at the example chosen for it, so it learns that writer’s hand. Add an image by ticking “Verified” on its transcript in Edit archives, or upload one when you add an archive.</p>
     {error && <p className={styles.error} role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button></p>}
     {examples === null && !error && <p role="status">Loading examples…</p>}
     {examples?.length === 0 && <p className={styles.empty}>No examples yet.</p>}
@@ -52,7 +52,7 @@ function ExampleCard({ example, onSaved, onRemoved }) {
   }
   async function remove() {
     const used = example.document_count
-    if (!window.confirm(`Remove “${example.name}” from the OCR examples?${used ? ` ${used} ${used === 1 ? 'document uses' : 'documents use'} it and will go back to the shared example pages.` : ''}`)) return
+    if (!window.confirm(`Remove “${example.name}” from the OCR examples?${used ? ` ${used} ${used === 1 ? 'archive uses' : 'archives use'} it and will go back to the shared example pages.` : ''}`)) return
     setBusy(true); setNotice(null)
     try { await ocrExamplesApi.remove(example.id); onRemoved() }
     catch (failure) { setNotice({ text: failure.message, error: true }); setBusy(false) }
@@ -64,9 +64,9 @@ function ExampleCard({ example, onSaved, onRemoved }) {
       <label>Name<input type="text" value={name} maxLength={200} disabled={busy} onChange={event => setName(event.target.value)} /></label>
       <p className={styles.meta}>
         {example.source_document_id
-          ? <>From <a href={`#view=edit&id=${example.source_document_id}`}>{example.source_reference || `document ${example.source_document_id}`}</a></>
+          ? <>From <a href={`#view=edit&id=${example.source_document_id}`}>{example.source_reference || `archive ${example.source_document_id}`}</a></>
           : 'Uploaded'}
-        {' · '}{example.document_count ? `Used by ${example.document_count} ${example.document_count === 1 ? 'document' : 'documents'}` : 'Not used yet'}
+        {' · '}{example.document_count ? `Used by ${example.document_count} ${example.document_count === 1 ? 'archive' : 'archives'}` : 'Not used yet'}
       </p>
       <label className={styles.textLabel}>Exact text <small>one line per line of writing</small>
         <textarea value={text} wrap="off" spellCheck={false} disabled={busy} onChange={event => setText(event.target.value)} />

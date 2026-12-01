@@ -46,7 +46,7 @@ export default function OcrHelp({ value, onChange, disabled = false }) {
   return <section className={styles.ocrHelp} aria-label="Help text recognition">
     <div className={styles.trayHeading}>
       <h2>Help text recognition</h2>
-      <p>Optional · set once, used whenever this document's pages are read</p>
+      <p>Optional · set once, used whenever this archive's images are read</p>
     </div>
     <fieldset className={styles.ocrHelpGrid} disabled={disabled}>
       <label className={styles.helpPane}><span>Notes for text recognition <small>names, places, abbreviations</small></span>
@@ -65,7 +65,7 @@ export default function OcrHelp({ value, onChange, disabled = false }) {
         {mode === 'library'
           ? <div className={styles.exampleBox}>
             <input type="search" className={styles.exampleSearch} value={query} onChange={event => setQuery(event.target.value)}
-              placeholder="Search examples by name or document" aria-label="Search examples" />
+              placeholder="Search examples by name or archive" aria-label="Search examples" />
             <ul className={styles.exampleList} aria-label="Examples">
               {shown.map(example => <li key={example.id}>
                 <button type="button" aria-pressed={example.id === value.exampleId}
@@ -99,7 +99,7 @@ export default function OcrHelp({ value, onChange, disabled = false }) {
               <div className={styles.examplePreview}><ProtectedImage src={ocrExamplesApi.imageUrl(chosen.id)} alt={`Example: ${chosen.name}`} /></div>
               <pre className={styles.chosenText}>{chosen.text}</pre>
             </div>
-            : <p className={styles.exampleHint}>Pick an example in the same hand as this document. Pages become examples when an editor ticks “Verified” on a transcript in Edit files.</p>}
+            : <p className={styles.exampleHint}>Pick an example in the same hand as this archive. Images become examples when an editor ticks “Verified” on a transcript in Edit archives.</p>}
         </div>
         : <label className={styles.helpPane}><span>Its exact text <small>one line per line of writing · added to the examples</small></span>
           {/* No wrapping: each line in the box stays one line of the page. */}

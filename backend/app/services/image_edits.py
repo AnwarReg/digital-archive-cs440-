@@ -20,7 +20,7 @@ def _locked_page(db: Session, document_id: int, image_id: int) -> tuple[Document
         Document.id == document_id, Document.deleted_at.is_(None)
     ).with_for_update())
     if document is None:
-        raise HTTPException(404, "Document not found")
+        raise HTTPException(404, "Archive not found")
     image = db.scalar(select(DocumentImage).where(
         DocumentImage.id == image_id, DocumentImage.document_id == document_id
     ))
@@ -30,7 +30,7 @@ def _locked_page(db: Session, document_id: int, image_id: int) -> tuple[Document
         OcrJob.document_id == document_id, OcrJob.status.in_(ocr_jobs.ACTIVE_STATUSES)
     ).with_for_update()).all()
     if any(job.status == "processing" for job in active):
-        raise HTTPException(409, "OCR is processing this document. Try again after it finishes.")
+        raise HTTPException(409, "OCR is processing this archive. Try again after it finishes.")
     return document, image
 
 
@@ -123,7 +123,7 @@ def crop_image(db: Session, document_id: int, image_id: int, data: ImageCrop) ->
             if box[2] - box[0] < 2 or box[3] - box[1] < 2:
                 raise HTTPException(422, "Crop must be at least two pixels wide and high")
             if box == _bounds(image, source):
-                raise HTTPException(422, "Crop does not change the page")
+                raise HTTPException(422, "Crop does not change the image")
             staged = _save_derivatives(source, box, document_id)
         old_keys = (image.image_key, image.thumbnail_key)
         if image.crop_box == image.crop_base_box:
@@ -134,6 +134,7 @@ def crop_image(db: Session, document_id: int, image_id: int, data: ImageCrop) ->
         # OCR selections and corrections refer to the old image pixels.
         image.ocr_region = None
         image.ocr_corrected = False
+        image.ocr_corrected_lines = None
         old_pdf_key = _invalidate_recognition(db, document)
         db.commit()
     except Exception:
@@ -150,7 +151,7 @@ def undo_crop(db: Session, document_id: int, image_id: int) -> DocumentImage:
     try:
         document, image = _locked_page(db, document_id, image_id)
         if image.crop_box == image.crop_base_box:
-            raise HTTPException(409, "This page has no crop to undo")
+            raise HTTPException(409, "This image has no crop to undo")
         with _source(image) as source:
             box = image.crop_base_box or [0, 0, source.width, source.height]
             staged = _save_derivatives(source, box, document_id)
@@ -160,6 +161,7 @@ def undo_crop(db: Session, document_id: int, image_id: int) -> DocumentImage:
         image.ocr_text = image.ocr_lines = None
         image.ocr_region = None
         image.ocr_corrected = False
+        image.ocr_corrected_lines = None
         old_pdf_key = _invalidate_recognition(db, document)
         db.commit()
     except Exception:
@@ -176,7 +178,7 @@ def rotate_image(db: Session, document_id: int, image_id: int, data: ImageRotati
     try:
         document, image = _locked_page(db, document_id, image_id)
         if data.degrees % 90 and (image.crop_box is not None or image.split_id):
-            raise HTTPException(409, "Undo the crop or split before straightening this page")
+            raise HTTPException(409, "Undo the crop or split before straightening this image")
         with _source(image) as source:
             width, height = source.size
             box = _turn_box(image.crop_box, width, height, data.degrees)
@@ -191,6 +193,7 @@ def rotate_image(db: Session, document_id: int, image_id: int, data: ImageRotati
         image.image_key, image.thumbnail_key = staged
         image.ocr_text = image.ocr_lines = image.ocr_region = None
         image.ocr_corrected = False
+        image.ocr_corrected_lines = None
         old_pdf_key = _invalidate_recognition(db, document)
         db.commit()
     except Exception:
@@ -257,13 +260,13 @@ def undo_split(db: Session, document_id: int, image_id: int) -> DocumentImage:
     try:
         document, image = _locked_page(db, document_id, image_id)
         if not image.split_id:
-            raise HTTPException(409, "This page is not part of a split")
+            raise HTTPException(409, "This image is not part of a split")
         siblings = list(db.scalars(select(DocumentImage).where(
             DocumentImage.document_id == document_id,
             DocumentImage.split_id == image.split_id
         )).all())
         if len(siblings) != 2 or {page.split_side for page in siblings} != {"left", "right"}:
-            raise HTTPException(409, "Both split pages must exist to undo the split")
+            raise HTTPException(409, "Both split images must exist to undo the split")
         source_rotation = image.split_source_rotation or 0
         with _source(image, source_rotation) as source:
             box = image.split_source_box or [0, 0, source.width, source.height]

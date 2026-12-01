@@ -29,7 +29,7 @@ export async function request(path, { params = {}, signal, blob = false, method 
   if (!response.ok) {
     const error = new Error(response.status === 501
       ? 'This archive feature is not available yet.'
-      : response.status === 404 ? 'The requested archive item was not found.'
+      : response.status === 404 ? 'The requested archive or image was not found.'
         : response.status === 422 ? 'Please check your search filters and try again.'
           : response.status === 401 || response.status === 403 ? 'You do not have access to this archive. Please sign in with an approved account.'
             : 'The archive server is unavailable. Please try again.')

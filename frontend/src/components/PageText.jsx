@@ -16,16 +16,18 @@ function savedSize() {
 
 // Why a page has no text yet, from the document's text recognition job.
 const WAITING = {
-  pending: 'Text recognition is queued for this document. The transcription will appear here when it is ready.',
-  processing: 'The pages are being read now. The transcription will appear here when it is ready.',
-  failed: 'Text recognition failed for this document, so this page has no transcription yet.',
+  pending: 'Text recognition is queued for this archive. The transcription will appear here when it is ready.',
+  processing: 'The images are being read now. The transcription will appear here when it is ready.',
+  failed: 'Text recognition failed for this archive, so this image has no transcription yet.',
 }
 
 // The page's transcription beside its scan. Pointing at a line reports it through `onHoverLine`
 // so the viewer can mark it; clicking (or Enter) pins it and asks the viewer to zoom to it.
 export default function PageText({ page, label, ocrStatus, hoverLine, pinnedLine, onHoverLine, onPickLine }) {
-  const lines = page.ocr_corrected ? [] : page.text_lines ?? []
-  const positioned = lines.length > 0
+  // An editor's corrected lines keep the place of the line each replaced; a line they added
+  // has no place (bbox null), so it is listed but cannot be pointed out on the scan.
+  const lines = page.text_lines ?? []
+  const positioned = lines.some(line => line.bbox)
   const text = positioned ? lines.map(line => line.text).join('\n') : page.ocr_text?.trim() ?? ''
   const [size, setSize] = useState(savedSize)
   const [copied, setCopied] = useState(false)
@@ -69,7 +71,9 @@ export default function PageText({ page, label, ocrStatus, hoverLine, pinnedLine
       {positioned
         ? <ol className={styles.lines} style={{ fontSize: `${size}px` }} onMouseLeave={() => onHoverLine(null)}
           onKeyDown={event => { if (event.key === 'Escape' && pinnedLine != null) onPickLine(pinnedLine) }}>
-          {lines.map((line, index) => <li key={index} tabIndex={0}
+          {lines.map((line, index) => !line.bbox
+            ? <li key={index} className={styles.unplaced} title="Added by an archive editor; not marked on the scan">{line.text}</li>
+            : <li key={index} tabIndex={0}
             className={[index === shown ? styles.active : '', index === pinnedLine ? styles.pinned : ''].join(' ')}
             aria-current={index === pinnedLine ? 'true' : undefined}
             onMouseEnter={() => onHoverLine(index)} onFocus={() => onHoverLine(index)} onBlur={() => onHoverLine(null)}
@@ -83,8 +87,8 @@ export default function PageText({ page, label, ocrStatus, hoverLine, pinnedLine
       {positioned && <p className={styles.hint}>Point at a line to find it on the scan. Click it to zoom in; Esc lets go.</p>}
     </> : <div className={styles.empty} role="status">
       <span className={styles.emptyMark} aria-hidden="true">¶</span>
-      <p className={styles.emptyTitle}>{page.ocr_corrected ? 'This page has no transcript text.' : 'No transcription yet'}</p>
-      <p>{page.ocr_corrected ? 'Checked by an archive editor.' : WAITING[ocrStatus] ?? 'This page has not been transcribed yet.'}</p>
+      <p className={styles.emptyTitle}>{page.ocr_corrected ? 'This image has no transcript text.' : 'No transcription yet'}</p>
+      <p>{page.ocr_corrected ? 'Checked by an archive editor.' : WAITING[ocrStatus] ?? 'This image has not been transcribed yet.'}</p>
     </div>}
   </section>
 }

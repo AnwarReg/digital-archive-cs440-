@@ -24,7 +24,7 @@ def _lock_parents(db: Session, document_id: int, location_id: int) -> Document:
         Document.id == document_id, Document.deleted_at.is_(None)
     ).with_for_update().execution_options(populate_existing=True))
     if document is None:
-        raise AssociationParentNotFound("Document not found")
+        raise AssociationParentNotFound("Archive not found")
     location = db.scalar(select(Location).where(
         Location.id == location_id, Location.deleted_at.is_(None)
     ).with_for_update().execution_options(populate_existing=True))

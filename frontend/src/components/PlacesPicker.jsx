@@ -80,7 +80,7 @@ export default function PlacesPicker({ chosen, onAdd, onRemove, disabled = false
     {chosen.length > 0 && <ul className={editorMode ? `${styles.chips} ${styles.editChips}` : styles.chips} aria-label="Chosen places">
       {chosen.map(place => <li key={place.id}>
         <span>{place.name}</span>
-        <button type="button" aria-label={editorMode ? `Remove ${place.name} from this file` : `Remove ${place.name}`} disabled={disabled} onClick={() => onRemove(place)}>{editorMode ? 'Remove from file' : '×'}</button>
+        <button type="button" aria-label={editorMode ? `Remove ${place.name} from this archive` : `Remove ${place.name}`} disabled={disabled} onClick={() => onRemove(place)}>{editorMode ? 'Remove from archive' : '×'}</button>
       </li>)}
     </ul>}
     <div className={styles.combo}>

@@ -50,7 +50,7 @@ def complete_upload(db: Session, document_id: int) -> tuple[OcrJob, bool]:
     )
     if document is None:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archive not found")
 
     # Reuse active work; completion is safe to repeat after a browser retry.
     existing = db.scalar(

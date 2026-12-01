@@ -87,8 +87,8 @@ export function planUploads(files, existing = [], { keep } = {}) {
 // worker checks the page count it was given, and complete-upload returns the active job.
 export const isActiveJob = job => Boolean(job && ['pending', 'processing'].includes(job.status))
 export function describeActiveJob(job) {
-  const progress = job.status === 'processing' && job.pages_total ? ` (${job.pages_done} of ${job.pages_total} pages done)` : ''
-  return `Text recognition is ${job.status === 'processing' ? 'running' : 'queued'} for this document${progress}. Add images after it finishes, so they are included.`
+  const progress = job.status === 'processing' && job.pages_total ? ` (${job.pages_done} of ${job.pages_total} images done)` : ''
+  return `Text recognition is ${job.status === 'processing' ? 'running' : 'queued'} for this archive${progress}. Add images after it finishes, so they are included.`
 }
 
 // Run `worker` over `items` with at most `limit` in flight. Workers handle their own errors;
@@ -104,7 +104,7 @@ export async function runPool(items, worker, { limit = UPLOAD_CONCURRENCY, signa
 // What a person should read when an image fails to upload.
 export function describeUploadFailure(status, detail) {
   if (status === 401 || status === 403) return 'You do not have access to upload images. Sign in again with an approved account.'
-  if (status === 404) return 'This document no longer exists.'
+  if (status === 404) return 'This archive no longer exists.'
   if (status === 409) return detail || 'An image with this position or file name already exists.'
   if (status === 413) return 'This file is larger than the server accepts.'
   if (status === 415) return 'This file type is not supported. Use JPEG, PNG or NEF.'

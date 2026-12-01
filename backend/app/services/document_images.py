@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.services import media, ocr_jobs
+from app.services import media, ocr_jobs, transcript_lines
 from app.models import Document, DocumentImage, OcrJob
 from app.schemas.document_images import DocumentImageOrder, DocumentImageUpdate, OcrRegion, TranscriptUpdate
 
@@ -115,7 +115,7 @@ def upload_image(
             .with_for_update()
         )
         if document is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archive not found")
         active_job = db.scalar(
             select(OcrJob.id).where(
                 OcrJob.document_id == document_id,
@@ -123,7 +123,7 @@ def upload_image(
             ).limit(1)
         )
         if active_job is not None:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="OCR is active for this document. Add pages after it finishes.")
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="OCR is active for this archive. Add images after it finishes.")
 
         image = DocumentImage(
             document_id=document_id,
@@ -143,9 +143,9 @@ def upload_image(
         _remove_upload_files(document_id, keys)
         detail = str(e.orig)
         if "uq_document_images_document_position" in detail:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Position {position} is already taken for this document")
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Position {position} is already taken in this archive")
         if "uq_document_images_document_filename" in detail:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"A page with filename '{stem}' already exists for this document")
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"An image with filename '{stem}' already exists in this archive")
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Conflict inserting image")
     except Exception:
         db.rollback()
@@ -161,7 +161,7 @@ def upload_image(
 def get_image_file(db: Session, document_id: int, image_id: int, variant: str) -> tuple[Path, str]:
     document = db.get(Document, document_id)
     if document is None or document.deleted_at is not None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archive not found")
 
     image = db.scalars(
         select(DocumentImage).where(
@@ -188,7 +188,7 @@ def update_image(
         .with_for_update()
     )
     if document is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archive not found")
 
     image = db.scalars(
         select(DocumentImage).where(
@@ -238,7 +238,7 @@ def update_image(
         db.rollback()
         detail = str(e.orig)
         if "uq_document_images_document_position" in detail:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Position {data.position} is already taken for this document")
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Position {data.position} is already taken in this archive")
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Conflict updating image")
     media.remove_searchable_pdf(old_pdf_key, document_id)
     db.refresh(image)
@@ -252,7 +252,7 @@ def update_ocr_region(db: Session, document_id: int, image_id: int, selection: O
         Document.id == document_id, Document.deleted_at.is_(None),
     ).with_for_update())
     if document is None:
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise HTTPException(status_code=404, detail="Archive not found")
     image = db.scalar(select(DocumentImage).where(
         DocumentImage.id == image_id, DocumentImage.document_id == document_id,
     ))
@@ -273,6 +273,7 @@ def update_ocr_region(db: Session, document_id: int, image_id: int, selection: O
     image.ocr_text = None
     image.ocr_lines = None
     image.ocr_corrected = False
+    image.ocr_corrected_lines = None
     document.ocr_pdf_key = None
     document.summary = None
     document.keywords = []
@@ -294,7 +295,7 @@ def save_transcript(db: Session, document_id: int, image_id: int, data: Transcri
         Document.id == document_id, Document.deleted_at.is_(None),
     ).with_for_update())
     if document is None:
-        raise HTTPException(404, "Document not found")
+        raise HTTPException(404, "Archive not found")
     image = db.scalar(select(DocumentImage).where(
         DocumentImage.id == image_id, DocumentImage.document_id == document_id,
     ))
@@ -312,10 +313,14 @@ def save_transcript(db: Session, document_id: int, image_id: int, data: Transcri
     if image.ocr_text == data.ocr_text:
         return image
     old_pdf_key = document.ocr_pdf_key
+    previous = (transcript_lines.corrected_lines(image.ocr_corrected_lines) if image.ocr_corrected
+                else transcript_lines.lines_from_ocr(image.ocr_lines))
     image.ocr_text = data.ocr_text
     image.ocr_corrected = True
-    # Plain text corrections have no trustworthy image coordinates. [] marks
-    # reusable completed work, but the PDF must remain unpublished (see worker).
+    # Each corrected line keeps the scan position of the line it replaces, so the reader can
+    # still point it out. The word positions are gone, so ocr_lines stays [] (reusable
+    # completed work) and the searchable PDF remains unpublished (see worker).
+    image.ocr_corrected_lines = transcript_lines.align(previous, data.ocr_text or "")
     image.ocr_lines = []
     document.ocr_pdf_key = None
     document.summary = None
@@ -350,7 +355,7 @@ def reorder_images(db: Session, document_id: int, data: DocumentImageOrder) -> l
         .with_for_update()
     )
     if document is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archive not found")
 
     pages = list(db.scalars(
         select(DocumentImage)
@@ -405,7 +410,7 @@ def delete_image(db: Session, document_id: int, image_id: int) -> None:
         .with_for_update()
     )
     if document is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archive not found")
 
     image = db.scalars(
         select(DocumentImage).where(
@@ -483,7 +488,7 @@ def delete_image(db: Session, document_id: int, image_id: int) -> None:
 def list_images(db: Session, document_id: int) -> list[DocumentImage]:
     document = db.get(Document, document_id)
     if document is None or document.deleted_at is not None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archive not found")
 
     return list(
         db.scalars(

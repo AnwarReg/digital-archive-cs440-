@@ -57,7 +57,7 @@ test('the public site links to the protected editor page without opening editor 
   for (const hash of ['#view=upload', '#view=edit', '#view=edit&id=3']) {
     await mount(App, hash)
     try {
-      assert.deepEqual(navLabels(), ['Home', 'Browse archive', 'Places', 'Map', 'Editor area'])
+      assert.deepEqual(navLabels(), ['Home', 'Browse archives', 'Places', 'Map', 'Editor area'])
       assert.equal(host.querySelector('h1').textContent, 'Page not found', hash)
       assert.equal(host.querySelector('nav a[href="/admin/"]')?.textContent, 'Editor area')
       assert.equal(host.querySelector('a[href*="view=upload"], a[href*="view=edit"]'), null, 'No editor screens on the reader')
@@ -68,7 +68,7 @@ test('the public site links to the protected editor page without opening editor 
 test('the editor area separates add and edit sections for files and places', async () => {
   await mount(AdminApp, '#view=locations')
   try {
-    assert.deepEqual(navLabels(), ['Add files', 'Edit files', 'Add places', 'Edit places', 'OCR examples', 'Homepage'])
+    assert.deepEqual(navLabels(), ['Add archives', 'Edit archives', 'Add places', 'Edit places', 'OCR examples', 'Homepage'])
     assert.equal(host.querySelector('nav a[aria-current=page]').textContent, 'Edit places')
     assert.ok(host.querySelector('h1').textContent.includes('Edit places'))
     assert.ok(host.querySelector('header a[href="/"]'), 'Link back to the public archive')
@@ -85,7 +85,7 @@ test('switching editor screens asks first when there is unsaved work', async () 
     let asked = answerLeave(true)
     await go('#view=edit')
     assert.equal(asked.length, 0, 'Nothing unsaved, no question')
-    assert.equal(currentTab(), 'Edit files')
+    assert.equal(currentTab(), 'Edit archives')
 
     await go('#view=add-location')
     await type('name', 'Unsaved place')
@@ -99,7 +99,7 @@ test('switching editor screens asks first when there is unsaved work', async () 
     asked = answerLeave(true)
     await go('#view=edit')
     assert.equal(asked.length, 1)
-    assert.equal(currentTab(), 'Edit files', 'Confirming leaves')
+    assert.equal(currentTab(), 'Edit archives', 'Confirming leaves')
   } finally { await cleanup() }
 })
 

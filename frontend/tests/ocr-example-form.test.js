@@ -95,7 +95,7 @@ test('an example chosen from the library goes with the new document, with its no
     assert.equal(body.ocr_notes, 'Names: Melvil')
     assert.equal(body.ocr_example_id, 3)
     assert.equal(posted(sent, '/api/ocr-examples').length, 0, 'nothing new is uploaded')
-    assert.match(host.textContent, /Document created/)
+    assert.match(host.textContent, /Archive created/)
   } finally { await act(async () => root.unmount()); host.remove() }
 })
 
@@ -155,7 +155,7 @@ test('the examples page lists, corrects and removes examples', async () => {
   const { host, root } = await render(OcrExamplesPage, {})
   try {
     assert.match(host.textContent, /2 examples/)
-    assert.match(host.textContent, /From T 70\/30 · Used by 1 document/)
+    assert.match(host.textContent, /From T 70\/30 · Used by 1 archive/)
     const first = host.querySelector('form[aria-label="Example T 70/30 · DSC_0164"]')
     await type(first.querySelector('textarea'), 'Geo: Cockburne Esq.\nSir, sometime ago')
     await act(async () => first.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
