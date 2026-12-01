@@ -53,10 +53,10 @@ function DocumentCard({ document, places, query = '', destination, heading = 'h3
   const years = formatYears(document)
   const Heading = heading
   if (variant === 'bento') return <article className={cardStyles.bentoCard}>
-    <a className={galleryStyles.card} href={destination || href({ view: 'document', id: document.id })} aria-label={`Read document ${document.reference}`}>
+    <a className={galleryStyles.card} href={destination || href({ view: 'document', id: document.id })} aria-label={`Open archive ${document.reference}`}>
       <DocumentCardPreview document={document} places={places} immersive />
       <div className={galleryStyles.caption}>
-        <p className={galleryStyles.region}>{years || 'Archival document'}</p>
+        <p className={galleryStyles.region}>{years || 'Archive'}</p>
         <Heading title={document.reference}><Highlight text={document.reference} query={query} /></Heading>
         <p className={galleryStyles.modernName}>{document.authors.join(', ') || document.locations.join(' · ') || document.subjects.join(' · ') || 'Explore the archival record.'}</p>
         <span className={galleryStyles.explore} aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></span>
@@ -64,7 +64,7 @@ function DocumentCard({ document, places, query = '', destination, heading = 'h3
     </a>
   </article>
   return <article className={cardStyles.card}>
-    <a className={cardStyles.link} href={destination || href({ view: 'document', id: document.id })} aria-label={`Read document ${document.reference}`}>
+    <a className={cardStyles.link} href={destination || href({ view: 'document', id: document.id })} aria-label={`Open archive ${document.reference}`}>
       <DocumentCardPreview document={document} places={places} />
       <div className={cardStyles.body}>
         {years && <p className={cardStyles.years}><Highlight text={years} query={query} /></p>}
@@ -140,12 +140,12 @@ function Browse({ route }) {
   return <div className={browseStyles.page}>
     <header className={browseStyles.heading}>
       <p className={browseStyles.eyebrow}>EXPLORE THE COLLECTION</p>
-      <h1>{route.q ? `Results for “${route.q}”` : 'Browse documents'}</h1>
-      <p className={browseStyles.introduction}>Find a writing, read its pages, and follow the places and people within the records.</p>
+      <h1>{route.q ? `Results for “${route.q}”` : 'Browse archives'}</h1>
+      <p className={browseStyles.introduction}>Find an archive, read its images, and follow the places and people within the records.</p>
       <Search route={route} />
     </header>
     <div className={browseStyles.layout}>
-      <aside className={browseStyles.filters} aria-label="Document filters">
+      <aside className={browseStyles.filters} aria-label="Archive filters">
         <button type="button" className={browseStyles.mobileToggle} aria-expanded={filtersOpen} aria-controls="browse-filter-fields" onClick={() => setFiltersOpen(value => !value)}>
           <span>Refine your search{activeKeys.length > 0 && ` (${activeKeys.length})`}</span><span aria-hidden="true">{filtersOpen ? '−' : '+'}</span>
         </button>
@@ -229,7 +229,7 @@ function Browse({ route }) {
             return <a key={key} href={href({ ...route, [key]: '', page: 1 })} aria-label={`Remove ${filterLabels[key]} filter ${value}`}><span>{filterLabels[key]}: {value}</span><span aria-hidden="true">×</span></a>
           })}</nav>}
           {!result.total ? <div className={browseStyles.empty}>
-            <h2>No matching documents</h2><p>Try broader terms or clear some filters.</p>
+            <h2>No matching archives</h2><p>Try broader terms or clear some filters.</p>
             <a href={href({ view: 'browse' })}>Clear search →</a>
           </div> : <>
             <div className={browseStyles.results}>{result.items.map(document => <DocumentCard key={document.id}
@@ -261,9 +261,9 @@ function PlacesOfFile({ locations }) {
     return () => controller.abort()
   }, [hasPlaces])
   return <section className={styles.places} aria-labelledby="places-heading">
-    <h3 id="places-heading" className={styles.cardLabel}>Places of this file</h3>
+    <h3 id="places-heading" className={styles.cardLabel}>Places in this archive</h3>
     {/* Shown even when empty, so a reader knows places were not forgotten, just not linked yet. */}
-    {!hasPlaces && <p className={styles.placesEmpty}>No places have been linked to this file yet.</p>}
+    {!hasPlaces && <p className={styles.placesEmpty}>No places have been linked to this archive yet.</p>}
     {hasPlaces && <ul>{locations.map(location => {
       const place = details[location.id]
       const meta = [place?.kind, place?.region, place?.modern_name && `today ${place.modern_name}`].filter(Boolean).join(' · ')
@@ -363,7 +363,7 @@ function Document({ route }) {
   const lineOn = line => line && line.page === selected?.id ? line.index : null
   const markedLine = lineOn(hoverLine) ?? lineOn(pinnedLine)
   const facts = [
-    ['Archival file', record.reference],
+    ['Archive', record.reference],
     ['Authors', record.authors.join(', ')],
     ['Date range', formatYears(record)],
     ['Subjects', record.subjects.join(', ')],
@@ -371,7 +371,7 @@ function Document({ route }) {
 
   return <div className={styles.document}>
     <nav className={styles.breadcrumb} aria-label="Breadcrumb"><ol>
-      <li><a href={href({ view: 'browse' })}>Archival files</a></li>
+      <li><a href={href({ view: 'browse' })}>Archives</a></li>
       <li>{selected ? <a href={href({ view: 'document', id: record.id })}>{record.reference}</a> : <span aria-current="page">{record.reference}</span>}</li>
       {selected && <li><span aria-current="page">{selected.filename}</span></li>}
     </ol></nav>
@@ -407,15 +407,15 @@ function Document({ route }) {
           outline={markedLine == null ? undefined : selected.text_lines?.[markedLine]?.outline}
           focus={zoomToLine} onShape={setScanShape}
           pager={{ index, total: pages.length, onPrevious: () => showPage(pages[index - 1]), onNext: () => showPage(pages[index + 1]) }} />
-        : <section className={styles.viewerEmpty} aria-label="Scanned page viewer">
+        : <section className={styles.viewerEmpty} aria-label="Image viewer">
           <RequestState request={pagesRequest} />
-          {pages && <p role="status">No scanned pages have been added to this document yet.</p>}
+          {pages && <p role="status">No images have been added to this archive yet.</p>}
         </section>}
       {/* The text column is as tall as the viewer, and the transcript scrolls inside it, so a
           reader can follow a long page's text without scrolling the scan out of view. Keyed by
           page, so turning the page starts its text at the top. */}
       {selected && <div className={styles.textColumn}>
-        <PageText key={selected.id} page={selected} label={`Page ${index + 1} of ${pages.length}`}
+        <PageText key={selected.id} page={selected} label={`Image ${index + 1} of ${pages.length}`}
           ocrStatus={pdfJobRequest.data?.status}
           hoverLine={lineOn(hoverLine)} pinnedLine={lineOn(pinnedLine)}
           onHoverLine={lineIndex => setHoverLine(lineIndex === null ? null : { page: selected.id, index: lineIndex })}
@@ -430,7 +430,7 @@ function Document({ route }) {
 
     <div className={styles.detailBelow}>
       <aside className={styles.detailCard}>
-        <h2>About this page</h2>
+        <h2>About this archive</h2>
         <dl className={styles.cardFacts}>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || 'Not recorded'}</dd></div>)}</dl>
         <PlacesOfFile locations={locations} />
         {pdfJobRequest.data?.status === 'done' && record.summary && <section className={styles.summary} aria-labelledby="summary-heading">
@@ -449,7 +449,7 @@ function Document({ route }) {
     </div>
 
     {pages?.length > 0 && <section className={styles.pagesSection} aria-labelledby="document-pages-heading">
-      <h2 id="document-pages-heading">All pages <small>{pages.length}</small></h2>
+      <h2 id="document-pages-heading">All images <small>{pages.length}</small></h2>
       <ol className={styles.pageThumbs}>{pages.map(page => <li key={page.id}>
         <a href={href({ ...route, image: page.id })} aria-current={page.id === selected.id ? 'page' : undefined}
           onClick={() => { revealViewer.current = true }}>
@@ -477,7 +477,7 @@ export default function App() {
   }, [])
   const { text } = useHomeContent()
   const siteName = `${text('site_title')} | ${text('site_subtitle')}`
-  useEffect(() => { document.title = `${route.view === 'document' ? 'Document viewer · ' : route.view === 'browse' ? 'Browse archive · ' : route.view === 'location' || route.view === 'locations' ? 'Places · ' : route.view === 'map' ? 'Map · ' : ''}${siteName}` }, [route.view, siteName])
+  useEffect(() => { document.title = `${route.view === 'document' ? 'Archive viewer · ' : route.view === 'browse' ? 'Browse archives · ' : route.view === 'location' || route.view === 'locations' ? 'Places · ' : route.view === 'map' ? 'Map · ' : ''}${siteName}` }, [route.view, siteName])
   const view = route.view || 'home'
   return <><a className={styles.skipLink} href="#main-content" onClick={event => { event.preventDefault(); document.getElementById('main-content').focus() }}>Skip to content</a><SiteHeader />{view !== 'home' && <SiteNav items={NAV_ITEMS} view={view === 'location' ? 'locations' : view} />}<main id="main-content" data-ui-polish tabIndex={-1}>{view === 'home' ? <Home route={route} /> : view === 'browse' ? <Browse route={route} key={window.location.hash} /> : view === 'document' ? <Document route={route} key={route.id} /> : view === 'location' ? <LocationPage id={route.id} key={route.id || 'missing'} /> : view === 'locations' ? <LocationsList /> : view === 'map' ? <Suspense fallback={<p className={styles.notice} role="status">Opening the map…</p>}><MapPage route={route} /></Suspense> : <div className={styles.empty}><h1>Page not found</h1><a href={href({ view: 'home' })}>Return home</a></div>}</main><SiteFooter /></>
 }

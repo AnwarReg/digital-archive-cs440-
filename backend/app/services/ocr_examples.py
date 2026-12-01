@@ -121,7 +121,7 @@ def from_page(db: Session, data: OcrExampleFromPage, user: str) -> dict:
         DocumentImage.id == data.image_id, DocumentImage.document_id == data.document_id,
         Document.deleted_at.is_(None)))
     if page is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Page not found")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Image not found")
     text = _clean_text(page.ocr_text or "")
     example = db.scalar(select(OcrExample).where(OcrExample.source_image_id == page.id))
     if example is not None:

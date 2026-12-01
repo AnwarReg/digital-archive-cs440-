@@ -17,21 +17,21 @@ function DocumentFilter({ value, onChange }) {
   function choose(id) { onChange(id); menu.current.open = false }
   return <div className={styles.writingFilter}>
     <details ref={menu} className={styles.documentFilter}>
-      <summary>Filter by writing</summary>
+      <summary>Filter by archive</summary>
       <div className={styles.documentMenu}>
         <form role="search" onSubmit={event => { event.preventDefault(); setQuery(draft.trim()); setPage(1) }}>
-          <label htmlFor="map-document-search">Find a writing</label>
+          <label htmlFor="map-document-search">Find an archive</label>
           <div className={styles.searchRow}><input id="map-document-search" type="search" value={draft} onChange={event => { setDraft(event.target.value); if (!event.target.value.trim()) setQuery('') }} placeholder="Reference or keyword" /><button type="submit" disabled={!draft.trim()}>Search</button></div>
         </form>
-        {!query ? <p>Search for a reference or keyword to find a writing.</p> : request.loading ? <p role="status">Searching writings…</p> : request.error ? <p role="alert">Writings could not be loaded. <button type="button" onClick={request.retry}>Retry</button></p> : <>
+        {!query ? <p>Search for a reference or keyword to find an archive.</p> : request.loading ? <p role="status">Searching archives…</p> : request.error ? <p role="alert">Writings could not be loaded. <button type="button" onClick={request.retry}>Retry</button></p> : <>
           <ul>{(request.data?.items || []).map(document => <li key={document.id}><button type="button" aria-pressed={String(value) === String(document.id)} onClick={() => choose(document.id)}>{document.reference}</button></li>)}</ul>
-          {request.data?.items.length === 0 && <p role="status">No matching writings.</p>}
-          {(request.data?.total || 0) > 10 && <nav aria-label="Writing search pages"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>← Previous</button><span>Page {page}</span><button type="button" disabled={page * 10 >= request.data.total} onClick={() => setPage(page + 1)}>Next →</button></nav>}
+          {request.data?.items.length === 0 && <p role="status">No matching archives.</p>}
+          {(request.data?.total || 0) > 10 && <nav aria-label="Archive search pages"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>← Previous</button><span>Page {page}</span><button type="button" disabled={page * 10 >= request.data.total} onClick={() => setPage(page + 1)}>Next →</button></nav>}
         </>}
       </div>
     </details>
-    {value && <button type="button" className={styles.selectedWriting} onClick={() => onChange('')} aria-label={`Remove writing filter ${selected.data?.reference || value}`}>
-      <span>{selected.data?.reference || `Writing #${value}`}</span><span aria-hidden="true">×</span>
+    {value && <button type="button" className={styles.selectedWriting} onClick={() => onChange('')} aria-label={`Remove archive filter ${selected.data?.reference || value}`}>
+      <span>{selected.data?.reference || `Archive #${value}`}</span><span aria-hidden="true">×</span>
     </button>}
   </div>
 
@@ -76,7 +76,7 @@ function SelectedPlace({ id, onClose, backLabel }) {
     <p>{[place.kind, place.region].filter(Boolean).join(' · ')}</p>
     {place.modern_name && <p>Today: {place.modern_name}</p>}
     {place.description && <p className={styles.placeDescription}>{place.description}</p>}
-    {place.documents.length > 0 && <><h3>Connected writings</h3><ul>{place.documents.map(document => <li key={document.id}><a href={`#${new URLSearchParams({ view: 'document', id: document.id })}`}>{document.reference} →</a></li>)}</ul></>}
+    {place.documents.length > 0 && <><h3>Connected archives</h3><ul>{place.documents.map(document => <li key={document.id}><a href={`#${new URLSearchParams({ view: 'document', id: document.id })}`}>{document.reference} →</a></li>)}</ul></>}
   </article>
 }
 export default function MapPage({ route }) {
@@ -104,13 +104,13 @@ export default function MapPage({ route }) {
   const selectedMapped = mapped.find(place => String(place.id) === String(route.id))
   function select(id) { window.location.hash = mapHref(id, documentId) }
   return <div className={styles.page}>
-    <header className={styles.heading}><div><p className={styles.kicker}>EXPLORE BY PLACE</p><h1>Map of places</h1><p>Follow the places behind the archive’s writings.</p></div></header>
-    {!current ? <p role="status">Loading the archive’s places…</p> : current.error ? <section role="alert"><h2>The places could not be loaded</h2><p>{current.error.message}</p><button onClick={() => setAttempt(attempt + 1)}>Try again</button></section> : <>
+    <header className={styles.heading}><div><p className={styles.kicker}>EXPLORE BY PLACE</p><h1>Map of places</h1><p>Follow the places behind the archives.</p></div></header>
+    {!current ? <p role="status">Loading the places…</p> : current.error ? <section role="alert"><h2>The places could not be loaded</h2><p>{current.error.message}</p><button onClick={() => setAttempt(attempt + 1)}>Try again</button></section> : <>
       <div className={styles.layout}>
         <section className={styles.mapColumn} aria-label="Map explorer">
           <div className={styles.mapToolbar}><DocumentFilter value={documentId} onChange={id => { setQuery(''); window.location.hash = mapHref(null, id) }} /><button onClick={() => { setQuery(''); setReset(reset + 1); window.location.hash = mapHref(null, documentId) }}>Show all places</button></div>
           <PlacesMap places={mapped} selectedId={selectedMapped?.id} onSelect={select} reset={reset} />
-          {!mapped.length && <p className={styles.empty} role="status">{query ? searchResults.length ? 'These matching places do not have map coordinates yet. Select one from the results to view its details.' : 'No places match your search.' : documentId ? 'This document has no places with coordinates yet.' : 'No places have coordinates yet. Add coordinates to a place to put it on the map.'}</p>}
+          {!mapped.length && <p className={styles.empty} role="status">{query ? searchResults.length ? 'These matching places do not have map coordinates yet. Select one from the results to view its details.' : 'No places match your search.' : documentId ? 'This archive has no places with coordinates yet.' : 'No places have coordinates yet. Add coordinates to a place to put it on the map.'}</p>}
         </section>
         <aside className={styles.sidebar} aria-label="Places explorer">
           <h2>Places</h2><label className={styles.searchLabel} htmlFor="map-place-search">Find a place</label><input id="map-place-search" type="search" placeholder="Name, modern name, region, type or description" value={query} onChange={event => setQuery(event.target.value)} />
@@ -126,7 +126,7 @@ export default function MapPage({ route }) {
           </section>}
 
           {route.id && !selected && <p role="status">The selected place is not in these map results. <a href={`#${new URLSearchParams({ view: 'location', id: route.id })}`}>Open place →</a></p>}
-          {unmapped.length > 0 && <details className={styles.unmapped}><summary>Places without map coordinates ({unmapped.length})</summary><p>These places can’t appear as map markers yet, but you can open their archive pages.</p><ul>{unmapped.map(place => <li key={place.id}><a href={`#${new URLSearchParams({ view: 'location', id: place.id })}`}>{place.name} →</a></li>)}</ul></details>}
+          {unmapped.length > 0 && <details className={styles.unmapped}><summary>Places without map coordinates ({unmapped.length})</summary><p>These places can’t appear as map markers yet, but you can open their place pages.</p><ul>{unmapped.map(place => <li key={place.id}><a href={`#${new URLSearchParams({ view: 'location', id: place.id })}`}>{place.name} →</a></li>)}</ul></details>}
         </aside>
       </div>
     </>}

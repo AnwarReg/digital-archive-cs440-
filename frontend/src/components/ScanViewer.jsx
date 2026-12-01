@@ -175,7 +175,7 @@ export default function ScanViewer({ src, alt, pager, highlight, outline, tall =
     else if (!zoomed && pager && event.key === 'ArrowRight' && pager.index < pager.total - 1) { event.preventDefault(); pager.onNext() }
   }
 
-  return <section ref={frame} className={styles.frame} aria-label="Scanned page viewer">
+  return <section ref={frame} className={styles.frame} aria-label="Image viewer">
     <div className={styles.toolbar} role="toolbar" aria-label="Zoom">
       <button aria-label="Zoom out" disabled={zoom <= MIN_ZOOM} onClick={() => zoomTo(stepZoom(zoom, -1))}>−</button>
       <output aria-live="polite" aria-label="Zoom level">{Math.round(zoom * 100)}%</output>
@@ -187,7 +187,7 @@ export default function ScanViewer({ src, alt, pager, highlight, outline, tall =
     </div>
 
     <div ref={viewport} className={`${styles.viewport} ${zoomed ? styles.zoomed : ''}`} tabIndex={0} style={height ? { height: `${height}px` } : undefined}
-      aria-label={`${alt}. Click or Ctrl and scroll to zoom; drag to move around when zoomed${pager ? '; left and right arrow keys turn the page' : ''}.`}
+      aria-label={`${alt}. Click or Ctrl and scroll to zoom; drag to move around when zoomed${pager ? '; left and right arrow keys move between images' : ''}.`}
       onKeyDown={onKeyDown}
       onClick={event => {
         if (dragMoved.current) { dragMoved.current = false; return }
@@ -198,7 +198,7 @@ export default function ScanViewer({ src, alt, pager, highlight, outline, tall =
       onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}>
       <div className={styles.stage}>
         {failed || !src ? <p className={styles.message} role="alert">This image could not be loaded. <button onClick={() => { setFailed(false); setLoaded(false) }}>Retry</button></p> : <>
-          {!loaded && <p className={styles.message} role="status">Loading page…</p>}
+          {!loaded && <p className={styles.message} role="status">Loading image…</p>}
           <div className={styles.page}>
             <ProtectedImage draggable="false" src={src} alt={alt} style={imageStyle}
               onLoad={event => {
@@ -218,10 +218,10 @@ export default function ScanViewer({ src, alt, pager, highlight, outline, tall =
       </div>
     </div>
 
-    {pager && pager.total > 0 && <nav className={styles.pager} aria-label="Page images">
-      <button aria-label="Previous page image" disabled={pager.index <= 0} onClick={pager.onPrevious}>‹</button>
-      <span>PAGE IMAGE {pager.index + 1} OF {pager.total}</span>
-      <button aria-label="Next page image" disabled={pager.index >= pager.total - 1} onClick={pager.onNext}>›</button>
+    {pager && pager.total > 0 && <nav className={styles.pager} aria-label="Images">
+      <button aria-label="Previous image" disabled={pager.index <= 0} onClick={pager.onPrevious}>‹</button>
+      <span>IMAGE {pager.index + 1} OF {pager.total}</span>
+      <button aria-label="Next image" disabled={pager.index >= pager.total - 1} onClick={pager.onNext}>›</button>
     </nav>}
   </section>
 }

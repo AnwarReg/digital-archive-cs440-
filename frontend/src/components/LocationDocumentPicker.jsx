@@ -29,12 +29,12 @@ export default function LocationDocumentPicker({ selected, onChange, disabled })
       : [...items, { id: document.id, reference: document.reference, status: 'selected', error: null }])
   }
   return <div className={styles.documentPicker}>
-    <label htmlFor={searchId}>Search documents</label>
+    <label htmlFor={searchId}>Search archives</label>
     <input id={searchId} type="search" value={query} disabled={disabled} placeholder="Search an archive reference, author, or subject…"
       onChange={event => { setQuery(event.target.value); setPage(1) }} />
     <div aria-live="polite">
-      {!current && <p role="status" className={styles.sectionHint}>Loading documents…</p>}
-      {current?.error && <div role="alert"><p>{current.error.message}</p><button type="button" disabled={disabled} onClick={() => setAttempt(value => value + 1)}>Retry document search</button></div>}
+      {!current && <p role="status" className={styles.sectionHint}>Loading archives…</p>}
+      {current?.error && <div role="alert"><p>{current.error.message}</p><button type="button" disabled={disabled} onClick={() => setAttempt(value => value + 1)}>Retry archive search</button></div>}
       {current?.data && <>
         {current.data.items.length ? <ul className={styles.documentChoices}>{current.data.items.map(document => {
           const chosen = selected.find(item => item.id === document.id)
@@ -43,8 +43,8 @@ export default function LocationDocumentPicker({ selected, onChange, disabled })
             <span><strong>{document.reference}</strong>{document.authors?.length > 0 && <small>{document.authors.join(', ')}</small>}</span>
             {chosen?.status === 'linked' && <small>Linked</small>}
           </label></li>
-        })}</ul> : <p className={styles.sectionHint}>{term ? 'No documents match this search. Try another reference or phrase.' : 'No documents are available to link yet.'}</p>}
-        {current.data.total > PAGE_SIZE && <nav className={styles.documentPages} aria-label="Document selection pages">
+        })}</ul> : <p className={styles.sectionHint}>{term ? 'No archives match this search. Try another reference or phrase.' : 'No archives are available to link yet.'}</p>}
+        {current.data.total > PAGE_SIZE && <nav className={styles.documentPages} aria-label="Archive selection pages">
           <button type="button" disabled={disabled || page <= 1} onClick={() => setPage(value => value - 1)}>← Previous</button>
           <span>Page {page} of {Math.ceil(current.data.total / PAGE_SIZE)}</span>
           <button type="button" disabled={disabled || page * PAGE_SIZE >= current.data.total} onClick={() => setPage(value => value + 1)}>Next →</button>
@@ -52,7 +52,7 @@ export default function LocationDocumentPicker({ selected, onChange, disabled })
       </>}
     </div>
     <p className={styles.selectionCount} role="status">{selected.length} {selected.length === 1 ? 'document' : 'documents'} selected</p>
-    {selected.length > 0 && <ul className={styles.selectedDocuments} aria-label="Selected documents">{selected.map(document => <li key={document.id}>
+    {selected.length > 0 && <ul className={styles.selectedDocuments} aria-label="Selected archives">{selected.map(document => <li key={document.id}>
       <div><strong>{document.reference}</strong><span>{document.status === 'linked' ? 'Linked' : document.status === 'linking' ? 'Linking…' : document.status === 'failed' ? 'Link failed' : 'Will be linked when saved'}</span>
         {document.error && <p className={styles.linkError} role="alert">{document.error}</p>}
       </div>

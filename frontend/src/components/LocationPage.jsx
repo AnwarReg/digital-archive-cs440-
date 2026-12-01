@@ -159,7 +159,7 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPhotosChange, hi
       const uploaded = await photos.upload(committed.id, options)
       if (controller.signal.aborted) return
       if (linked.failed || uploaded.failed) {
-        const failures = [linked.failed && `${linked.failed} document ${linked.failed === 1 ? 'link' : 'links'}`, uploaded.failed && `${uploaded.failed} ${uploaded.failed === 1 ? 'photo' : 'photos'}`].filter(Boolean).join(' and ')
+        const failures = [linked.failed && `${linked.failed} archive ${linked.failed === 1 ? 'link' : 'links'}`, uploaded.failed && `${uploaded.failed} ${uploaded.failed === 1 ? 'photo' : 'photos'}`].filter(Boolean).join(' and ')
         setError(`Place saved, but ${failures} need attention. Retry unfinished items, or view the saved place. Successful links and photos are retained.`)
         return
       }
@@ -227,8 +227,8 @@ function LocationForm({ location, onSave, onCancel, onDelete, onPhotosChange, hi
     <CoordinateLookup place={draft} disabled={busy || Boolean(savedPlace)} onSelect={({ latitude, longitude }) => setDraft(d => ({ ...d, latitude: String(latitude), longitude: String(longitude) }))} />
     </fieldset>
     <fieldset disabled={busy} className={styles.formSection} aria-describedby={`${formId}-documents-hint`}>
-      <legend>Linked documents <span className={styles.optional}>Optional</span></legend>
-      <p id={`${formId}-documents-hint`} className={styles.sectionHint}>Choose the archival documents associated with this place. You can select multiple records across searches and pages.</p>
+      <legend>Linked archives <span className={styles.optional}>Optional</span></legend>
+      <p id={`${formId}-documents-hint`} className={styles.sectionHint}>Choose the archives associated with this place. You can select multiple records across searches and pages.</p>
       <LocationDocumentPicker selected={documents} onChange={setDocuments} disabled={busy} />
     </fieldset>
     <fieldset disabled={busy} className={styles.formSection} aria-describedby={`${formId}-photos-hint`}>
@@ -276,7 +276,7 @@ function DeletePlace({ location, onCancel, onDeleted }) {
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby="delete-place-heading" aria-describedby="delete-place-description"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel() }}>
     <h2 id="delete-place-heading">Delete {location.name}?</h2>
-    <p id="delete-place-description">This permanently deletes the place and its photographs and removes its links to documents. The linked documents will remain. This cannot be undone.</p>
+    <p id="delete-place-description">This permanently deletes the place and its photographs and removes its links to archives. The linked archives will remain. This cannot be undone.</p>
     {error && <p role="alert" className={styles.error}>{error}</p>}
     <div className={styles.actions}><button type="button" disabled={busy} onClick={onCancel} autoFocus>Keep place</button><button type="button" disabled={busy} onClick={remove}>{busy ? 'Deleting…' : 'Confirm delete'}</button></div>
   </dialog>

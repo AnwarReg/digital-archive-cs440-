@@ -69,7 +69,7 @@ def patch_document(
             detail="The updated document metadata is invalid.",
         ) from exc
     if document is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archive not found")
     return document
 
 
@@ -82,9 +82,9 @@ def delete_document(
     try:
         deleted = delete_document_record(db, document_id, user.email)
     except DocumentOcrInProgressError as exc:
-        raise HTTPException(status_code=409, detail="OCR is processing this document. Try again after it finishes.") from exc
+        raise HTTPException(status_code=409, detail="OCR is processing this archive. Try again after it finishes.") from exc
     if not deleted:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archive not found")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -92,7 +92,7 @@ def delete_document(
 def get_document(document_id: Annotated[int, Path(gt=0)], db: DbSession):
     document = get_document_record(db, document_id)
     if document is None:
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise HTTPException(status_code=404, detail="Archive not found")
     return document
 
 
@@ -101,7 +101,7 @@ def download_searchable_pdf(document_id: Annotated[int, Path(gt=0)], db: DbSessi
     # This router's auth dependency protects the PDF just like the page images.
     pdf_path = get_searchable_pdf_record(db, document_id)
     if pdf_path is None:
-        raise HTTPException(status_code=404, detail="Searchable PDF is not ready or document was not found")
+        raise HTTPException(status_code=404, detail="Searchable PDF is not ready or the archive was not found")
     return FileResponse(
         pdf_path,
         media_type="application/pdf",

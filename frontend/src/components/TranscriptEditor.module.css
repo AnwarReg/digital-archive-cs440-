@@ -1,0 +1,33 @@
+/* The scan and its transcript side by side, like the reader's document view. */
+.editor{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px;align-items:start}
+.scan{position:sticky;top:84px;min-width:0}
+.text{display:grid;gap:12px;min-width:0}
+.head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.head h3{margin:0;font-size:24px}
+.modes{display:inline-flex;border:1px solid var(--stone)}
+.modes button{border:0;padding:7px 12px;font-size:12px}
+.modes button[aria-pressed=true]{background:var(--ink);color:var(--white)}
+.hint{margin:0;font-size:12.5px;line-height:1.5;color:var(--muted)}
+.lines{counter-reset:none;list-style:none;margin:0;padding:6px 0;max-height:min(68vh,720px);overflow:auto;border:1px solid var(--stone);background:rgba(253,250,241,.85)}
+.editor .lines li{display:grid;grid-template-columns:2.4em minmax(0,1fr) auto;align-items:start;gap:6px;padding:1px 8px 1px 0;border-left:3px solid transparent}
+.editor .lines li.active{background:rgba(242,193,78,.2);border-left-color:var(--gold-soft)}
+.number{padding-top:9px;font-size:11px;text-align:right;color:#a99b80;font-variant-numeric:tabular-nums;user-select:none}
+.lines textarea{display:block;width:100%;min-width:0;box-sizing:border-box;resize:none;overflow:hidden;border:1px solid transparent;background:transparent;padding:4px 6px;font-family:var(--serif);font-size:17px;line-height:1.35;color:var(--ink)}
+.lines textarea:hover{border-color:rgba(207,195,168,.7)}
+.lines textarea:focus{border-color:var(--gold);background:var(--white);outline:none}
+/* A line added by hand is not on the scan's line list, so it has no ⌖ and reads as an insertion. */
+.editor .lines li.unplaced textarea{font-style:italic}
+.rowTools{display:flex;gap:2px;opacity:0;transition:opacity .12s ease}
+.editor .lines li:hover .rowTools,.lines li:focus-within .rowTools{opacity:1}
+.rowTools button{width:28px;height:28px;padding:0;font-size:14px;line-height:1;letter-spacing:0;border-color:transparent;background:transparent}
+.rowTools button:hover:not(:disabled){border-color:var(--red);background:var(--red);color:var(--white)}
+.plain textarea{width:100%;box-sizing:border-box;min-height:420px;font-family:var(--serif);font-size:17px;line-height:1.5;white-space:pre;overflow:auto}
+.verified{display:flex;gap:10px;align-items:flex-start;font-size:14px}
+.verified small{display:block;color:var(--muted)}
+.actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}
+.primary{background:var(--red);color:var(--white);border-color:var(--red)}
+.error{margin:0;color:var(--red)}
+.saved{margin:0;color:#3f5a3a}
+.srOnly{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media(max-width:1100px){.editor{grid-template-columns:minmax(0,1fr)}.scan{position:static}}
+@media(hover:none){.rowTools{opacity:1}}

@@ -28,9 +28,13 @@ async function cleanup() { await act(async () => root.unmount()); host.remove() 
 
 before(async () => {
   dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
-  for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'File']) globalThis[name] = dom.window[name]
+  for (const name of ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'File', 'getComputedStyle']) globalThis[name] = dom.window[name]
+  globalThis.ResizeObserver ??= class { observe() {} disconnect() {} }
+  window.matchMedia = query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} })
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   dom.window.confirm = message => { confirmMessages.push(message); return true }
+  // The transcript's scan viewer scrolls itself; jsdom has no layout to scroll.
+  dom.window.HTMLElement.prototype.scrollTo = () => {}
   React = await import('react'); ({ act } = React); ({ createRoot } = await import('react-dom/client'))
   server = await createServer({ configFile: false, plugins: [react()], server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
   ;({ default: EditFiles } = await server.ssrLoadModule('/src/components/EditFiles.jsx'))
@@ -70,18 +74,18 @@ test('the editor accepts successive page upload batches without leaving the docu
     assert.ok(input, 'file picker is available for the next batch')
     Object.defineProperty(input, 'files', { configurable: true, value: [new File(['scan'], name)] })
     await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })))
-    await click(button('Upload 1 page'))
+    await click(button('Upload 1 image'))
     await settle()
   }
   try {
-    await click(button('Add page'))
+    await click(button('Add images'))
     await choose('first.jpg')
     assert.equal(host.querySelector('input[type="file"]'), null, 'successful batch closes the uploader')
-    assert.match(host.textContent, /1 pages/)
-    await click(button('Add page'))
+    assert.match(host.textContent, /1 images/)
+    await click(button('Add images'))
     await choose('second.jpg')
     assert.equal(requests.filter(([url, method]) => url === '/api/documents/7/images' && method === 'POST').length, 2)
-    assert.match(host.textContent, /2 pages/)
+    assert.match(host.textContent, /2 images/)
     assert.equal(host.querySelector('input[type="file"]'), null)
   } finally {
     await cleanup()
@@ -104,15 +108,17 @@ test('the document list can delete a record without opening it', async () => {
   }, {})
   try {
     dom.window.confirm = message => { confirmMessages.push(message); return false }
-    await click(host.querySelector('[aria-label="Delete document ARCHIVE/7"]'))
+    await click(host.querySelector('[aria-label="Delete archive ARCHIVE/7"]'))
     assert.match(confirmMessages.at(-1), /ARCHIVE\/7/)
     assert.equal(requests.filter(([, method]) => method === 'DELETE').length, 0)
 
     dom.window.confirm = message => { confirmMessages.push(message); return true }
-    await click(host.querySelector('[aria-label="Delete document ARCHIVE/7"]'))
+  // The transcript's scan viewer scrolls itself; jsdom has no layout to scroll.
+  dom.window.HTMLElement.prototype.scrollTo = () => {}
+    await click(host.querySelector('[aria-label="Delete archive ARCHIVE/7"]'))
     assert.equal(requests.filter(([, method]) => method === 'DELETE').length, 1)
-    assert.match(host.textContent, /Document “ARCHIVE\/7” deleted/)
-    assert.match(host.textContent, /No documents found/)
+    assert.match(host.textContent, /Archive “ARCHIVE\/7” deleted/)
+    assert.match(host.textContent, /No archives found/)
   } finally { await cleanup() }
 })
 
@@ -149,7 +155,7 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
     throw new Error(`Unexpected request: ${options.method || 'GET'} ${url}`)
   })
   try {
-    assert.match(host.textContent, /Prepare crops, splits, and page order first/)
+    assert.match(host.textContent, /Prepare crops, splits, and image order first/)
     const initialDocumentReads = requests.filter(([url, method]) => url === '/api/documents/7' && method === 'GET').length
     const initialPageReads = requests.filter(([url, method]) => url === '/api/documents/7/images' && method === 'GET').length
     const label = host.querySelector('input[placeholder="Page label, e.g. 6–7"]')
@@ -166,13 +172,17 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
     assert.match(host.textContent, /Saved/)
     assert.equal(button('Save label'), undefined)
 
-    const labels = host.querySelectorAll('input[placeholder="Page label, e.g. 6–7"]')
-    await act(async () => {
-      for (const [input, value] of [[labels[0], 'Front cover'], [labels[1], 'Endpaper']]) {
+    // Only the open page's label is shown; unsaved labels of other pages wait for Save all labels.
+    const typeLabel = async value => {
+      const input = host.querySelector('input[placeholder="Page label, e.g. 6–7"]')
+      await act(async () => {
         Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(input, value)
         input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-      }
-    })
+      })
+    }
+    await typeLabel('Front cover')
+    await click(host.querySelector('[aria-label="Preview Image 2"]'))
+    await typeLabel('Endpaper')
     await click(button('Save all labels'))
     assert.deepEqual(requests.filter(([url, method]) => method === 'PATCH' && url.includes('/images/')).map(([url, , body]) => [url.split('/').at(-1), JSON.parse(body).page_label]), [
       ['12', 'Cover'], ['12', 'Front cover'], ['13', 'Endpaper'],
@@ -180,7 +190,7 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
     assert.match(host.textContent, /All page labels saved/)
 
     await click(host.querySelector('[aria-label="Move Front cover later"]'))
-    await click(button('Save page order'))
+    await click(button('Save image order'))
     assert.match(confirmMessages.at(-1), /OCR\/PDF processing.*searchable PDF/)
     const orderRequests = requests.filter(([, method, path]) => method === 'PUT' && path)
     assert.equal(orderRequests.length, 1)
@@ -191,9 +201,9 @@ test('edit files saves a full page reorder once and retries failed OCR', async (
     await click(button('Retry OCR'))
     assert.ok(requests.some(([url, method]) => url === '/api/documents/7/complete-upload' && method === 'POST'))
     assert.match(host.textContent, /OCR status: Queued/)
-    assert.match(host.textContent, /Page order and deletion wait for OCR to finish/)
+    assert.match(host.textContent, /Image order and deletion wait for OCR to finish/)
     assert.equal(host.querySelector('[aria-label="Move Endpaper later"]').disabled, true)
-    assert.equal(button('Delete page').disabled, true)
+    assert.equal(button('Delete image').disabled, true)
   } finally { await cleanup() }
 })
 
@@ -219,9 +229,9 @@ test('editor splits a page and offers undo on the new halves', async () => {
   })
   try {
     await click(button('Crop / split / rotate'))
-    const editorRow = host.querySelector('form[aria-label="Edit image spread"]').closest('li')
-    assert.equal(editorRow.parentElement.tagName, 'OL', 'the editor is a full-width sibling of page cards')
-    assert.equal(editorRow.draggable, false, 'dragging a page must not drag its editor')
+    const editor = host.querySelector('form[aria-label="Edit image spread"]')
+    assert.equal(editor.closest('ol[aria-label="Images"]'), null, 'the editor opens in the work area, not among the page cards')
+    assert.ok(editor.closest('section[aria-label="Image 1"]'), 'the editor belongs to the open page')
     await click(button('Two pages'))
     await click(button('Cancel'))
     assert.equal(host.querySelector('form[aria-label="Edit image spread"]'), null)
@@ -230,11 +240,14 @@ test('editor splits a page and offers undo on the new halves', async () => {
     await click(button('Two pages'))
     await click(button('Save as two pages'))
     assert.deepEqual(JSON.parse(requests.find(([url]) => url.endsWith('/12/split'))[2]), { fraction: 0.5 })
-    assert.equal([...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Undo split').length, 2)
+    // The open page's actions sit in the work area: one Undo split, for that half.
+    assert.equal([...host.querySelectorAll('button')].filter(node => node.textContent.trim() === 'Undo split').length, 1)
     assert.equal(button('Undo split').disabled, false)
     assert.ok(host.querySelector('form[aria-label="Edit image spread-left"]'), 'saving keeps the image editor open')
     await click(button('Next image →'))
     assert.ok(host.querySelector('form[aria-label="Edit image spread-right"]'), 'the next page opens without closing the editor first')
+    assert.equal(host.querySelector('[aria-label="Preview Image 2"]').getAttribute('aria-pressed'), 'true', 'the page strip follows the editor')
+    assert.ok(button('Undo split'), 'the other half can be undone from its own page')
     assert.ok(button('Start text recognition'))
   } finally { await cleanup() }
 })
@@ -379,8 +392,16 @@ function editorFetcher(pages, write) {
     return response(null, 404)
   }
 }
+// The transcript as shown: the line rows, or the plain-text box when that view is open.
+function transcriptText() {
+  const editor = host.querySelector('[aria-label="Edit image transcript"]')
+  if (!editor) return null
+  const plain = editor.querySelector('textarea[data-plain]')
+  return plain ? plain.value : [...editor.querySelectorAll('ol[aria-label="Transcript lines"] textarea')].map(input => input.value).join('\n')
+}
 async function editTranscript(value) {
-  const input = host.querySelector('[aria-label="Edit page transcript"] textarea')
+  if (!host.querySelector('[aria-label="Edit image transcript"] textarea[data-plain]')) await click(button('Plain text'))
+  const input = host.querySelector('[aria-label="Edit image transcript"] textarea[data-plain]')
   await act(async () => {
     Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set.call(input, value)
     input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
@@ -403,22 +424,22 @@ test('page deletion confirms, preserves failure, updates selected preview and ha
   const originalConfirm = dom.window.confirm
   try {
     dom.window.confirm = () => false
-    await click(button('Delete page'))
+    await click(button('Delete image'))
     assert.equal(deletes, 0)
     dom.window.confirm = originalConfirm
-    await click(button('Delete page'))
-    assert.equal(host.querySelector('[aria-label="Preview Page Cover"]').getAttribute('aria-pressed'), 'true')
-    assert.match(host.textContent, /Page was not deleted.*Retry Delete page/)
-    assert.match(host.textContent, /2 pages/)
+    await click(button('Delete image'))
+    assert.equal(host.querySelector('[aria-label="Preview Image Cover"]').getAttribute('aria-pressed'), 'true')
+    assert.match(host.textContent, /Image was not deleted.*Retry Delete image/)
+    assert.match(host.textContent, /2 images/)
     fail = false
-    await click(button('Delete page'))
-    assert.match(host.textContent, /1 pages/)
-    assert.equal(host.querySelector('[aria-label="Preview Page Cover"]'), null)
-    assert.equal(host.querySelector('textarea[id^=transcript]').value, 'End text')
-    await click(button('Delete page'))
-    assert.match(host.textContent, /0 pages/)
-    assert.match(host.textContent, /no scanned pages/)
-    assert.equal(host.querySelector('textarea[id^=transcript]'), null)
+    await click(button('Delete image'))
+    assert.match(host.textContent, /1 images/)
+    assert.equal(host.querySelector('[aria-label="Preview Image Cover"]'), null)
+    assert.equal(transcriptText(), 'End text')
+    await click(button('Delete image'))
+    assert.match(host.textContent, /0 images/)
+    assert.match(host.textContent, /has no images/)
+    assert.equal(transcriptText(), null)
   } finally { dom.window.confirm = originalConfirm; await cleanup() }
 })
 
@@ -442,26 +463,26 @@ test('transcript save retains failures, warns before switching, and reloads pers
   await mount(fetcher)
   const originalConfirm = dom.window.confirm
   try {
-    assert.equal(host.querySelector('textarea[id^=transcript]').value, 'OCR draft')
+    assert.equal(transcriptText(), 'OCR draft')
     await editTranscript('Corrected voyage')
     const leave = new dom.window.Event('beforeunload', { cancelable: true })
     dom.window.dispatchEvent(leave)
     assert.equal(leave.defaultPrevented, true)
     dom.window.confirm = () => false
-    await click(host.querySelector('[aria-label="Preview Page End"]'))
-    assert.equal(host.querySelector('textarea[id^=transcript]').value, 'Corrected voyage')
+    await click(host.querySelector('[aria-label="Preview Image End"]'))
+    assert.equal(transcriptText(), 'Corrected voyage')
     await click(button('Save transcript'))
-    assert.equal(host.querySelector('textarea[id^=transcript]').value, 'Corrected voyage')
+    assert.equal(transcriptText(), 'Corrected voyage')
     assert.match(host.textContent, /Your edits are retained/)
-    assert.equal(button('Delete page').disabled, true)
+    assert.equal(button('Delete image').disabled, true)
     fail = false
     await click(button('Save transcript'))
     assert.ok(button('Saving transcript…').disabled)
-    await click(host.querySelector('[aria-label="Preview Page End"]'))
-    assert.equal(host.querySelector('textarea[id^=transcript]').value, 'Corrected voyage')
+    await click(host.querySelector('[aria-label="Preview Image End"]'))
+    assert.equal(transcriptText(), 'Corrected voyage')
     await act(async () => resolveSave())
     await settle()
-    assert.equal(host.querySelector('textarea[id^=transcript]').value, 'Corrected voyage')
+    assert.equal(transcriptText(), 'Corrected voyage')
     assert.equal(button('Save transcript').disabled, true, 'The successfully saved transcript is no longer dirty')
     assert.equal(writes, 2)
     const savedLeave = new dom.window.Event('beforeunload', { cancelable: true })
@@ -469,7 +490,7 @@ test('transcript save retains failures, warns before switching, and reloads pers
     assert.equal(savedLeave.defaultPrevented, false)
   } finally { dom.window.confirm = originalConfirm; await cleanup() }
   await mount(fetcher)
-  try { assert.equal(host.querySelector('textarea[id^=transcript]').value, 'Corrected voyage') }
+  try { assert.equal(transcriptText(), 'Corrected voyage') }
   finally { await cleanup() }
 })
 
@@ -489,7 +510,7 @@ test('a verified transcript joins the OCR examples, stays in step when saved, an
   }
   await mount(fetcher)
   const originalConfirm = dom.window.confirm
-  const verified = () => host.querySelector('[aria-label="Edit page transcript"] input[type="checkbox"]')
+  const verified = () => host.querySelector('[aria-label="Edit image transcript"] input[type="checkbox"]')
   try {
     assert.equal(verified().checked, false)
     await click(verified())

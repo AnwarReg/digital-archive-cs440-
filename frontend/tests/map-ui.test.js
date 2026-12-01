@@ -50,7 +50,7 @@ test('map groups overlapping markers, lists unmapped places, and opens real plac
   try {
     assert.ok(!host.textContent.includes('2 places on the map'))
     assert.equal(host.querySelectorAll('.leaflet-marker-icon').length, 1)
-    assert.ok(host.querySelector('summary').textContent.includes('Filter by writing'))
+    assert.ok(host.querySelector('summary').textContent.includes('Filter by archive'))
     assert.ok(link('#view=location&id=3'))
     await click(host.querySelector('.leaflet-marker-icon'))
     assert.equal(window.location.hash, '#view=map&id=1')

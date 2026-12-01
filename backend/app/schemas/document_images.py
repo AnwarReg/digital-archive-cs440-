@@ -1,6 +1,7 @@
 from datetime import datetime
 from hashlib import sha256
 
+from app.services.transcript_lines import corrected_lines, lines_from_ocr
 from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
 
 
@@ -76,7 +77,8 @@ class DocumentImageOrder(BaseModel):
 
 class OcrTextLine(BaseModel):
     text: str
-    bbox: list[int]
+    # Null for a line an editor added by hand: it is shown, but has no place on the scan.
+    bbox: list[int] | None
     # The outline of the written line ([[x, y], ...]), which follows slanted lines; null for
     # lines read before outlines were saved, which the reader highlights with `bbox`.
     outline: list[list[int]] | None = None
@@ -101,6 +103,7 @@ class DocumentImageRead(BaseModel):
     image_key: str = Field(exclude=True)
     # Saved OCR lines with word positions; only their outline is sent (text_lines).
     ocr_lines: list[dict] | None = Field(default=None, exclude=True)
+    ocr_corrected_lines: list[dict] | None = Field(default=None, exclude=True)
     created_at: datetime
 
     @computed_field
@@ -114,16 +117,9 @@ class DocumentImageRead(BaseModel):
     def text_lines(self) -> list[OcrTextLine]:
         """Each transcribed line and its box in the page image's pixels, in reading order,
         so the reader can show where a line of text was written."""
-        lines = []
-        for line in self.ocr_lines or []:
-            text = "".join((" " if word.get("space_before") else "") + word.get("text", "")
-                           for word in line.get("words", [])).strip()
-            if text and len(line.get("bbox", [])) == 4:
-                outline = line.get("outline")
-                if not (isinstance(outline, list) and len(outline) >= 3 and all(isinstance(p, list) and len(p) == 2 for p in outline)):
-                    outline = None
-                lines.append(OcrTextLine(text=text, bbox=line["bbox"], outline=outline))
-        return lines
+        # A corrected page keeps the positions its lines were matched to when it was saved.
+        lines = corrected_lines(self.ocr_corrected_lines) if self.ocr_corrected else lines_from_ocr(self.ocr_lines)
+        return [OcrTextLine(**line) for line in lines]
 
     @computed_field
     @property

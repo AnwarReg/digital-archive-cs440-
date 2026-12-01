@@ -12,8 +12,8 @@ import styles from './App.module.css'
 
 // The editor area (/admin/) is a separate entry from the public reader, so the
 // public site can open to readers later (#74) without carrying any edit controls.
-const ADMIN_NAV = [['upload', 'Add files'], ['edit', 'Edit files'], ['add-location', 'Add places'], ['locations', 'Edit places'], ['examples', 'OCR examples'], ['homepage', 'Homepage']]
-const TITLES = { upload: 'Add files', edit: 'Edit files', 'add-location': 'Add places', locations: 'Edit places', location: 'Edit places', examples: 'OCR examples', homepage: 'Homepage' }
+const ADMIN_NAV = [['upload', 'Add archives'], ['edit', 'Edit archives'], ['add-location', 'Add places'], ['locations', 'Edit places'], ['examples', 'OCR examples'], ['homepage', 'Homepage']]
+const TITLES = { upload: 'Add archives', edit: 'Edit archives', 'add-location': 'Add places', locations: 'Edit places', location: 'Edit places', examples: 'OCR examples', homepage: 'Homepage' }
 
 function readRoute() { return Object.fromEntries(new URLSearchParams(window.location.hash.slice(1))) }
 
@@ -54,7 +54,7 @@ export default function AdminApp() {
       <a className={styles.brand} href="#view=upload"><span className={styles.brandMark} aria-hidden="true">DA</span><span><HomeText k="site_title" /><small>Editor area</small></span></a>
       <div className={styles.headerActions}>
         {site !== null && <span className={styles.visibilityStatus}>{site.public_read ? 'Public' : 'Private'}{site.updated_by && <small> · Last changed by {site.updated_by}</small>}</span>}
-        <a className={styles.publicArchiveLink} href="/">View the public archive →</a>
+        <a className={styles.publicArchiveLink} href="/">View the public site →</a>
         {siteError && <span className={styles.siteError}>{siteError}</span>}
       </div>
     </header>

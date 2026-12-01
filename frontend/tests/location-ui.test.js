@@ -57,7 +57,7 @@ test('detail shows all metadata, ordered captioned photos, document links and a 
   try {
     for (const value of [place.name, place.kind, place.region, place.modern_name, place.description, '0, -1']) assert.ok(host.textContent.includes(value), value)
     assert.equal(host.querySelector('figure figcaption span').textContent, 'Earlier view')
-    assert.equal(host.querySelector('a[aria-label="Read document ARCHIVE/4"]').getAttribute('href'), '/#view=document&id=4')
+    assert.equal(host.querySelector('a[aria-label="Open archive ARCHIVE/4"]').getAttribute('href'), '/#view=document&id=4')
     const thumbs = [...host.querySelectorAll('[aria-label^="Show photograph"]')]
     assert.deepEqual(thumbs.map(node => node.getAttribute('aria-label')), ['Show photograph 1: Earlier view', 'Show photograph 2: Later view'])
     await click(thumbs[1])
@@ -109,7 +109,7 @@ test('delete requires confirmation, supports cancellation, and returns to the pl
   try {
     await click(button('Delete place'))
     assert.ok(host.querySelector('dialog[open]'))
-    assert.match(host.querySelector('dialog').textContent, /permanently deletes.*photographs.*linked documents will remain/i)
+    assert.match(host.querySelector('dialog').textContent, /permanently deletes.*photographs.*linked archives will remain/i)
     assert.equal(deletes, 0)
     await click(button('Keep place'))
     assert.equal(host.querySelector('dialog'), null)
@@ -151,7 +151,7 @@ test('the public place page shows the record without any editing controls', asyn
     assert.equal(host.querySelector('h1').textContent, place.name)
     for (const label of ['Edit place', 'Delete place', 'Add photographs', 'Link documents']) assert.equal(button(label), undefined, label)
     assert.equal(host.querySelector('a[href*="view=edit"]'), null, 'No Edit file link')
-    assert.equal(host.querySelector('a[aria-label="Read document ARCHIVE/4"]').getAttribute('href'), '/#view=document&id=4')
+    assert.equal(host.querySelector('a[aria-label="Open archive ARCHIVE/4"]').getAttribute('href'), '/#view=document&id=4')
   } finally { await cleanup() }
 })
 

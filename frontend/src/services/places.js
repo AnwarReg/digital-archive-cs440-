@@ -44,7 +44,7 @@ const parseCoordinate = (text, min, max, label) => {
 // API's rules: a trimmed name, and coordinates as a valid pair or not at all.
 export function buildPlacePayload({ name = '', kind = '', region = '', modern_name = '', description = '', latitude = '', longitude = '' }) {
   const trimmed = name.trim()
-  if (!trimmed) return { error: 'Enter the place name as it appears in the documents.' }
+  if (!trimmed) return { error: 'Enter the place name as it appears in the archives.' }
   const lat = parseCoordinate(latitude, -90, 90, 'Latitude')
   const lon = parseCoordinate(longitude, -180, 180, 'Longitude')
   if (lat.error || lon.error) return { error: lat.error || lon.error }

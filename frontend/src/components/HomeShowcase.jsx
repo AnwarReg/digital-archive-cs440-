@@ -18,7 +18,7 @@ function ChapterImage({ chapter }) {
   return <div ref={frame} className={styles.chapterImage}>
     {(!cover || loaded !== source) && <div className={styles.imagePlaceholder}>
       <span>{cover ? 'Uncovering the record…' : 'No image available yet'}</span>
-      {!cover && <small>You can still explore this {chapter.kind === 'document' ? 'writing' : 'place'}.</small>}
+      {!cover && <small>You can still explore this {chapter.kind === 'document' ? 'archive' : 'place'}.</small>}
     </div>}
     {cover && visible && <ProtectedImage src={source} alt={cover.alt} data-kind={cover.kind} decoding="async"
       className={`${styles.image} ${loaded === source ? styles.loaded : ''}`} onError={onError} onLoad={() => setLoaded(source)} />}
@@ -173,7 +173,7 @@ function InteractiveGlobe({ places }) {
       <div className={styles.previewCopy}><strong>{selected.name}</strong>
         <small>{[selected.modern_name, selected.region].filter(Boolean).join(' · ')}</small>
         {selected.description && <p>{selected.description}</p>}
-        {Number.isFinite(selected.document_count) && <span>{selected.document_count} linked {selected.document_count === 1 ? 'writing' : 'writings'}</span>}
+        {Number.isFinite(selected.document_count) && <span>{selected.document_count} linked {selected.document_count === 1 ? 'archive' : 'archives'}</span>}
         <span>Open this place ↗</span>
       </div>
       </a>
@@ -208,7 +208,7 @@ export default function HomeShowcase({ initialQuery = '', navigation }) {
       <p className={styles.eyebrow}><HomeText k="hero_eyebrow" /></p>
       <h1><HomeText k="hero_title" /></h1>
       <p className={styles.heroCopy}><HomeText k="hero_text" /></p>
-      <div className={styles.heroActions}><a className={styles.openRecord} href="#view=browse">Explore the archive →</a><a href="#view=locations">Discover places ↗</a></div>
+      <div className={styles.heroActions}><a className={styles.openRecord} href="#view=browse">Explore the archives →</a><a href="#view=locations">Discover places ↗</a></div>
       <p className={styles.heroFootnote}><HomeText k="hero_footnote" /></p>
     </header>
     <div className={styles.heroNavigation}>{navigation}</div>
@@ -216,7 +216,7 @@ export default function HomeShowcase({ initialQuery = '', navigation }) {
       <div><p className={styles.eyebrow}><HomeText k="welcome_eyebrow" /></p><h2 id="welcome-title"><HomeText k="welcome_title" /></h2></div>
       <div><p><HomeText k="welcome_text" /></p>
       <form className={styles.homeSearch} role="search" onSubmit={event => { event.preventDefault(); const query = new FormData(event.currentTarget).get('q').trim(); window.location.hash = new URLSearchParams({ view: 'browse', q: query }).toString() }}>
-        <label className={styles.srOnly} htmlFor="collection-search">Search the archive</label><input id="collection-search" name="q" type="search" defaultValue={initialQuery} placeholder="Search a place, reference, or phrase…" /><button type="submit">Search →</button>
+        <label className={styles.srOnly} htmlFor="collection-search">Search the collection</label><input id="collection-search" name="q" type="search" defaultValue={initialQuery} placeholder="Search a place, reference, or phrase…" /><button type="submit">Search →</button>
       </form></div>
     </section>
     <section id="explore" tabIndex={-1} className={styles.exploreSection} aria-labelledby="explore-title">
@@ -228,19 +228,19 @@ export default function HomeShowcase({ initialQuery = '', navigation }) {
         </a>)}
       </div>
     </section>
-    <section id="featured" tabIndex={-1} className={styles.featuredSection} aria-label="Featured writings">
+    <section id="featured" tabIndex={-1} className={styles.featuredSection} aria-label="Featured archives">
       <div className={styles.featuredHeading}><div><p className={styles.eyebrow}><HomeText k="featured_eyebrow" /></p><h2><HomeText k="featured_title" /></h2></div><a href="#view=browse">Browse all writings ↗</a></div>
       {!ready && <p role="status">Opening the collection…</p>}
       {(documents.error || places?.error) && <p role="alert">Part of the collection could not be loaded. <button type="button" onClick={retry}>Try again</button></p>}
       {ready && chapters.length > 0 && <ul className={styles.featuredGrid}>
         {chapters.map(chapter => <li key={chapter.id}>
-          <a className={styles.featuredCard} href={chapter.href} aria-label={`Explore writing ${chapter.title}`}>
+          <a className={styles.featuredCard} href={chapter.href} aria-label={`Explore archive ${chapter.title}`}>
             <div className={styles.featuredPhoto}><ChapterImage chapter={chapter} /></div>
-            <div className={styles.featuredCardFooter}><span>Explore writing</span><span aria-hidden="true">↗</span></div>
+            <div className={styles.featuredCardFooter}><span>Explore archive</span><span aria-hidden="true">↗</span></div>
           </a>
         </li>)}
       </ul>}
-      {ready && !chapters.length && !documents.error && !places?.error && <p>Featured writings will appear here when their linked places have photographs. <a href="#view=browse">Browse the archive →</a></p>}
+      {ready && !chapters.length && !documents.error && !places?.error && <p>Featured archives will appear here when their linked places have photographs. <a href="#view=browse">Browse the archive →</a></p>}
     </section>
     <section id="geography" tabIndex={-1} className={styles.world} aria-labelledby="world-heading">
       <div><p className={styles.eyebrow}><HomeText k="places_eyebrow" /></p><h2 id="world-heading"><HomeText k="places_title" /></h2><p><HomeText k="places_text" /></p><a className={styles.openRecord} href="#view=map">Open full map ↗</a></div>

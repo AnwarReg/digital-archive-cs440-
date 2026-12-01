@@ -164,9 +164,9 @@ export default function PageImageEditor({ documentId, image, sourceUrl, initial 
       {fineAngle !== 0 && <button type="button" disabled={locked} onClick={() => setFineAngle(0)}>Reset angle</button>}
     </div>
 
-    <p className={styles.hint}>{!canStraighten ? 'To straighten this page, undo its crop or split first. '
+    <p className={styles.hint}>{!canStraighten ? 'To straighten this image, undo its crop or split first. '
       : ''}{twoPages ? 'Drag the gold frame to trim, and the middle line to where the pages meet.' : 'Drag the gold frame or its corners to trim the image.'}</p>
-    {alreadySplit && <p className={styles.hint}>This page came from a split. To join the two pages again, use Undo split.</p>}
+    {alreadySplit && <p className={styles.hint}>This image came from a split. To join the two images again, use Undo split.</p>}
 
     <div className={styles.actions}>
       {suggestion && <button type="button" disabled={locked || !!fineAngle} onClick={() => update(percentages(Object.fromEntries(['left', 'top', 'right', 'bottom'].map((edge, index) => [edge, suggestion[index]]))), divider)}>Fit to paper</button>}

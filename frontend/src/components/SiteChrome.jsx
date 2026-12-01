@@ -1,7 +1,7 @@
 import { HomeText, PictureControl, pictureStyle, useHomeContent } from './HomeContent'
 import styles from '../App.module.css'
 
-export const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archive'], ['locations', 'Places'], ['map', 'Map'], ['editor', 'Editor area', '/admin/']]
+export const NAV_ITEMS = [['home', 'Home'], ['browse', 'Browse archives'], ['locations', 'Places'], ['map', 'Map'], ['editor', 'Editor area', '/admin/']]
 const viewHref = view => `#${new URLSearchParams({ view })}`
 
 // The site name at the top of every public page; editors can change its words and letters.

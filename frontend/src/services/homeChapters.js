@@ -30,7 +30,7 @@ export function buildHomeChapters(documents = [], places = [], limit = 8) {
     chapters.push({
       id, kind: 'document', title: document.reference,
       subtitle: document.authors?.join(', ') || 'An archival writing',
-      description: document.summary || 'Open this writing to read its scanned pages and available transcription.',
+      description: document.summary || 'Open this archive to read its images and available transcription.',
       facts: [['Dates', years(document)], ['Subjects', document.subjects?.join(' · ')], ['Places', document.locations?.join(' · ')]].filter(([, value]) => value),
       href: `#${new URLSearchParams({ view: 'document', id: document.id })}`,
       covers: documentCoverCandidates(document, places),

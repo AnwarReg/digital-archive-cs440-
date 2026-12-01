@@ -129,7 +129,7 @@ export function useUploadQueue({ onSettled } = {}) {
           await applyPagePreparation(documentId, pageId, item.preparation)
         } catch (failure) {
           adjustmentFailed = true
-          setError(new Error(`${item.fileName} uploaded, but its image adjustment failed: ${failure.message}. Review the saved pages below before starting text recognition.`))
+          setError(new Error(`${item.fileName} uploaded, but its image adjustment failed: ${failure.message}. Review the saved images below before starting text recognition.`))
         }
         pendingPreparation.current.delete(pageId)
       }

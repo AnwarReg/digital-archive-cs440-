@@ -5,8 +5,8 @@ export function documentCoverCandidates(document, places = [], { fullSize = fals
   const imageSource = fullSize ? fullImage : url => url
   const candidates = []
   if (document.thumbnail_url) candidates.push({
-    src: imageSource(document.thumbnail_url), kind: 'scan', label: 'Archival page',
-    alt: `First scanned page of ${document.reference}`,
+    src: imageSource(document.thumbnail_url), kind: 'scan', label: 'Archive image',
+    alt: `First image of ${document.reference}`,
   })
   for (const name of document.locations || []) {
     const place = places.find(item => item.name === name && item.thumbnail)

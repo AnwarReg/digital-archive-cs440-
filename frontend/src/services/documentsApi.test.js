@@ -175,7 +175,7 @@ test('an existing link counts as success while missing or invalid parents and ac
   try {
     globalThis.fetch = async () => ({ ok: false, status: 409 })
     assert.deepEqual(await documentsApi.linkLocation(12, 7), { document_id: 12, location_id: 7 })
-    for (const [status, message] of [[404, /document or place no longer exists/], [422, /could not be linked/], [403, /approved account/]]) {
+    for (const [status, message] of [[404, /archive or place no longer exists/], [422, /could not be linked/], [403, /approved account/]]) {
       globalThis.fetch = async () => ({ ok: false, status })
       await assert.rejects(documentsApi.linkLocation(12, 7), error => error.status === status && message.test(error.message))
     }

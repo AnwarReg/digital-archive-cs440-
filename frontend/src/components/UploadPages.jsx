@@ -46,7 +46,7 @@ function UploadOutcome({ queue, documentId, retryReady = false, children }) {
       <button onClick={() => queue.retryFailed(documentId)}>Retry {counts.failed} failed</button>
     </div>}
     {completion.state === 'saved' && <div className={styles.success} role="status">
-      <p><strong>All images saved.</strong> Review the resulting pages below. You can adjust them and start text recognition on this screen.</p>
+      <p><strong>All images saved.</strong> Review the resulting images below. You can adjust them and start text recognition on this screen.</p>
       <button type="button" onClick={() => document.getElementById('upload-page-review')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}>
         Review saved pages and start text recognition ↓
       </button>
@@ -54,8 +54,8 @@ function UploadOutcome({ queue, documentId, retryReady = false, children }) {
     </div>}
     {/* Existing uploads can be reviewed without starting recognition prematurely. */}
     {allSaved && !busy && !counts.uploaded && completion.state === 'idle' && <div className={styles.notice}>
-      <p>Every chosen image is already stored on this document.</p>
-      <p>Review the resulting pages below before starting text recognition.</p>
+      <p>Every chosen image is already stored in this archive.</p>
+      <p>Review the resulting images below before starting text recognition.</p>
     </div>}
   </>
 }
@@ -75,7 +75,7 @@ function StoredPagePreparation({ documentId, disabled = false }) {
   // Keep the OCR choice beside the review heading; full-size split pages can
   // make a control after the final page several screens away.
   const recognitionAction = pages.length > 0 && !active && !jobRequest.loading && <div className={styles.startRecognition}>
-    <p>When every displayed page looks right, start text recognition. This uses the external OCR API.</p>
+    <p>When every displayed image looks right, start text recognition. This uses the external OCR API.</p>
     <button type="button" disabled={busy || disabled || editing !== null} onClick={start}>Start text recognition</button>
   </div>
 
@@ -87,15 +87,15 @@ function StoredPagePreparation({ documentId, disabled = false }) {
         : await applyPagePreparation(documentId, page.id, change)
       const nextId = Array.isArray(result) ? result[0].id : page.id
       setEditing(nextId)
-      setSavedEdit({ id: nextId, message: change.rotate != null ? 'Rotation saved. Continue here or switch to another page.'
-        : change.split != null ? 'Saved as two pages. Check each one, then continue.' : 'Crop saved. Continue here or switch to another page.' })
+      setSavedEdit({ id: nextId, message: change.rotate != null ? 'Rotation saved. Continue here or switch to another image.'
+        : change.split != null ? 'Saved as two images, one per page. Check each one, then continue.' : 'Crop saved. Continue here or switch to another image.' })
       setRefresh(current => current + 1)
       return true
     } catch (failure) { setError(failure.message); return false } finally { setBusy(false) }
   }
 
   async function undo(kind, page) {
-    if (!window.confirm(`Undo this ${kind}? OCR for the changed pages will need to run again.`)) return
+    if (!window.confirm(`Undo this ${kind}? OCR for the changed images will need to run again.`)) return
     setBusy(true); setError('')
     try {
       if (kind === 'crop') await documentsApi.undoCrop(documentId, page.id)
@@ -110,12 +110,12 @@ function StoredPagePreparation({ documentId, disabled = false }) {
     catch (failure) { setError(failure.message) } finally { setBusy(false) }
   }
 
-  return <section id="upload-page-review" className={styles.preparation} aria-label="Prepare uploaded pages">
-    <h2>Review uploaded pages</h2>
-    <p>These are the images readers and the searchable PDF will use. Adjust any page, including NEF images decoded by the server, before starting text recognition.</p>
+  return <section id="upload-page-review" className={styles.preparation} aria-label="Prepare uploaded images">
+    <h2>Review uploaded images</h2>
+    <p>These are the images readers and the searchable PDF will use. Adjust any image, including NEF images decoded by the server, before starting text recognition.</p>
     {recognitionAction}
-    {pagesRequest.loading ? <p>Loading pages…</p> : pagesRequest.error ? <p role="alert">{pagesRequest.error.message}</p> : pages.map((page, index) => <div key={page.id} className={styles.preparedPage}>
-      <figure><ProtectedImage src={pageImageUrl(documentId, page.id, 'full', page.image_version)} alt={`Final page ${page.filename}`} /><figcaption>{page.position}. {page.filename}</figcaption></figure>
+    {pagesRequest.loading ? <p>Loading images…</p> : pagesRequest.error ? <p role="alert">{pagesRequest.error.message}</p> : pages.map((page, index) => <div key={page.id} className={styles.preparedPage}>
+      <figure><ProtectedImage src={pageImageUrl(documentId, page.id, 'full', page.image_version)} alt={`Final image ${page.filename}`} /><figcaption>{page.position}. {page.filename}</figcaption></figure>
       <button type="button" disabled={busy || processing} onClick={() => setEditing(current => current === page.id ? null : page.id)}>Crop / split / rotate</button>
       {page.crop_box && JSON.stringify(page.crop_box) !== JSON.stringify(page.crop_base_box) && <button type="button" disabled={busy || processing} onClick={() => undo('crop', page)}>Undo crop</button>}
       {page.split_id && pages.filter(other => other.split_id === page.split_id).length === 2 && <button type="button" disabled={busy || processing} onClick={() => undo('split', page)}>Undo split</button>}
@@ -205,18 +205,18 @@ function NewDocument({ onReset }) {
   }
 
   return <div className={styles.page}>
-    <EditorPageHeading eyebrow="ADD TO THE ARCHIVE" title="New document"
-      description="Describe the document and add its scanned images in reading order." />
+    <EditorPageHeading eyebrow="ADD TO THE COLLECTION" title="New archive"
+      description="Describe the archive and add its images in reading order." />
     <div className={styles.workspace}>
-      <section aria-label="Document details">
+      <section aria-label="Archive details">
         {created ? <div className={styles.success} role="status">
-          <p><strong>{usingExisting ? 'Existing document:' : 'Document created:'}</strong> {created.reference}</p>
+          <p><strong>{usingExisting ? 'Existing archive:' : 'Archive created:'}</strong> {created.reference}</p>
           {placeResult?.linked.length > 0 && <p>Places: {placeResult.linked.map(place => place.name).join(', ')}</p>}
           {!count && <>
-            <p>{usingExisting ? 'You can add more images to this document.' : 'It has no images yet.'}</p>
+            <p>{usingExisting ? 'You can add more images to this archive.' : 'It has no images yet.'}</p>
             <p className={styles.nextSteps}>
-              <a className={styles.primaryLink} href={documentHash(created.id)}>View document →</a>
-              <button onClick={onReset}>Create another document</button>
+              <a className={styles.primaryLink} href={documentHash(created.id)}>View archive →</a>
+              <button onClick={onReset}>Create another archive</button>
               <a href={uploadHash(created.id)}>Add images to it</a>
             </p>
           </>}
@@ -225,10 +225,10 @@ function NewDocument({ onReset }) {
           onAddPlace={place => setPlaces(current => sortPlaces([...current, place]))}
           onRemovePlace={place => setPlaces(current => current.filter(chosen => chosen.id !== place.id))}
           ocrHelp={ocrHelp} footer={footer}
-          submitLabel={count ? `Create document and upload ${plural(count, 'image')}` : 'Create document'} />}
+          submitLabel={count ? `Create archive and upload ${plural(count, 'image')}` : 'Create archive'} />}
         {duplicate && !created && <div className={styles.notice} role="status">
-          <p><strong>{duplicate.reference}</strong> is already in the archive. {count ? `You can add the selected ${plural(count, 'image')} to it.` : 'Open it to add images.'}</p>
-          <button type="button" onClick={addToDuplicate}>{count ? `Add ${plural(count, 'image')} to existing document` : 'Open existing document'}</button>
+          <p><strong>{duplicate.reference}</strong> is already in the collection. {count ? `You can add the selected ${plural(count, 'image')} to it.` : 'Open it to add images.'}</p>
+          <button type="button" onClick={addToDuplicate}>{count ? `Add ${plural(count, 'image')} to existing archive` : 'Open existing archive'}</button>
         </div>}
         {placeResult?.failed.length > 0 && <div className={styles.notice} role="alert">
           <p>{plural(placeResult.failed.length, 'place')} could not be linked: {placeResult.failed.map(failure => failure.place.name).join(', ')}. {placeResult.failed[0].message}</p>
@@ -237,7 +237,7 @@ function NewDocument({ onReset }) {
         {created && <UploadOutcome queue={queue} documentId={created.id} retryReady>
           <p className={styles.nextSteps}>
             <a className={styles.primaryLink} href={uploadHash(created.id)}>Review images →</a>
-            <button onClick={onReset}>Create another document</button>
+            <button onClick={onReset}>Create another archive</button>
             <a href={uploadHash(created.id)}>Add more images</a>
           </p>
         </UploadOutcome>}
@@ -260,15 +260,15 @@ function ExistingDocument({ id }) {
   const jobRequest = useArchive('ocrJob', id)
   const queue = useUploadQueue({ onSettled: () => { pagesRequest.retry(); jobRequest.retry() } })
   const record = documentRequest.data
-  if (!record) return <div className={styles.page}><a href={uploadHash()}>← Back to add documents</a><Notice request={documentRequest} /></div>
+  if (!record) return <div className={styles.page}><a href={uploadHash()}>← Back to add archives</a><Notice request={documentRequest} /></div>
   const ready = queue.counts.ready || 0
   // Images added while OCR is pending or processing would not be part of that job.
   const activeJob = isActiveJob(jobRequest.data)
 
   return <div className={styles.page}>
-    <a href={uploadHash()}>← Back to add documents</a>
+    <a href={uploadHash()}>← Back to add archives</a>
     <EditorPageHeading eyebrow="ADD IMAGES" title={record.reference} description={pagesRequest.data
-      ? `This document has ${plural(pagesRequest.data.length, 'image')} stored. New images are added after them, in the order shown.`
+      ? `This archive has ${plural(pagesRequest.data.length, 'image')} stored. New images are added after them, in the order shown.`
       : pagesRequest.error ? 'Stored images could not be counted.' : 'Counting stored images…'} />
     <div className={styles.workspace}>
       <section aria-label="Upload">
@@ -285,7 +285,7 @@ function ExistingDocument({ id }) {
         {ready > 0 && queue.editable && <button className={styles.primary} disabled={activeJob} onClick={() => queue.upload(id)}>Upload {plural(ready, 'image')}</button>}
         <UploadOutcome queue={queue} documentId={id}>
           <p className={styles.nextSteps}>
-            <a className={styles.primaryLink} href={documentHash(id)}>View document →</a>
+            <a className={styles.primaryLink} href={documentHash(id)}>View archive →</a>
             <button onClick={queue.clear}>Add more images</button>
           </p>
         </UploadOutcome>

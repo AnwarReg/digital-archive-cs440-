@@ -24,7 +24,7 @@ export function PhotoLightbox({ photo, index, total, name, onPrevious, onNext, o
   return <dialog ref={dialog} className={styles.lightbox} aria-label={`Photographs of ${name}`} onClose={onClose}
     onClick={event => { if (event.target === dialog.current) dialog.current.close() }}
     onKeyDown={event => {
-      if (allowZoom && event.target.closest('[aria-label="Scanned page viewer"]')) return
+      if (allowZoom && event.target.closest('[aria-label="Image viewer"]')) return
       if (event.key === 'ArrowLeft') { event.preventDefault(); onPrevious() }
       if (event.key === 'ArrowRight') { event.preventDefault(); onNext() }
     }}>
@@ -95,7 +95,7 @@ export default function PlaceDetail({ place, notice, onEdit, onDelete }) {
   if (place.latitude != null && place.longitude != null) facts.push(['Coordinates', `${place.latitude}, ${place.longitude}`])
   return <>
     <header className={styles.header}>
-      <div><p className={styles.eyebrow}>PLACE IN THE ARCHIVE</p><h1>{place.name}</h1>
+      <div><p className={styles.eyebrow}>PLACE IN THE COLLECTION</p><h1>{place.name}</h1>
         {place.modern_name && <p className={styles.today}>Today: {place.modern_name}</p>}
         <p className={styles.recordCount}>{photos.length} {photos.length === 1 ? 'photograph' : 'photographs'}<span aria-hidden="true"> · </span>{place.documents.length} connected {place.documents.length === 1 ? 'writing' : 'writings'}</p>
       </div>
@@ -111,17 +111,17 @@ export default function PlaceDetail({ place, notice, onEdit, onDelete }) {
       </aside>
     </div>
     <section className={styles.writings} aria-labelledby="place-documents-heading">
-      <div className={styles.sectionHeader}><div><p className={styles.eyebrow}>FOLLOW THE RECORDS</p><h2 id="place-documents-heading">Writings connected to this place <span>{place.documents.length}</span></h2></div>{onEdit && <button type="button" onClick={onEdit}>Link documents</button>}</div>
+      <div className={styles.sectionHeader}><div><p className={styles.eyebrow}>FOLLOW THE RECORDS</p><h2 id="place-documents-heading">Archives connected to this place <span>{place.documents.length}</span></h2></div>{onEdit && <button type="button" onClick={onEdit}>Link archives</button>}</div>
       {place.documents.length ? <>
-        <p className={styles.sectionIntroduction}>Open a writing to read its pages and explore the archival record.</p>
+        <p className={styles.sectionIntroduction}>Open an archive to read its images and transcriptions.</p>
         <ul className={styles.recordGrid}>{place.documents.map(document => <li key={document.id}>
-          <a href={`/#${new URLSearchParams({ view: 'document', id: document.id })}`} aria-label={`Read document ${document.reference}`}>
+          <a href={`/#${new URLSearchParams({ view: 'document', id: document.id })}`} aria-label={`Open archive ${document.reference}`}>
             <svg className={styles.documentIcon} viewBox="0 0 32 40" aria-hidden="true"><path d="M5 2h15l7 7v29H5V2Z" /><path d="M20 2v8h7M10 17h12M10 23h12M10 29h8" /></svg>
-            <p>ARCHIVAL DOCUMENT</p><h3>{document.reference}</h3><span>Open writing <Arrow /></span>
+            <p>ARCHIVE</p><h3>{document.reference}</h3><span>Open archive <Arrow /></span>
           </a>
           {onEdit && <div className={styles.editAction}><EditFileLink id={document.id} reference={document.reference} /></div>}
         </li>)}</ul>
-      </> : <div className={styles.emptyRecords}><h3>No writings linked yet</h3>{onEdit && <p>Connect documents that mention this place to help researchers follow its history through the archive.</p>}</div>}
+      </> : <div className={styles.emptyRecords}><h3>No archives linked yet</h3>{onEdit && <p>Connect archives that mention this place to help researchers follow its history through the collection.</p>}</div>}
     </section>
   </>
 }

@@ -97,7 +97,7 @@ def save_transcript(document_id: int, image_id: int, body: TranscriptUpdate, db:
     "/{document_id}/images/order",
     response_model=list[DocumentImageRead],
     responses={
-        404: {"description": "Document not found"},
+        404: {"description": "Archive not found"},
         409: {"description": "An OCR job is processing this document"},
         422: {"description": "image_ids is not exactly this document's pages"},
     },
