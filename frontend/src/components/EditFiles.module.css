@@ -170,9 +170,9 @@
 
 /* Images: a file list at the side, the selected image's tools above its scan and transcript. */
 .workspace{display:grid;grid-template-columns:minmax(190px,240px) minmax(0,1fr);gap:28px;align-items:start;margin-top:6px}
-.fileColumn{position:sticky;top:76px;display:grid;gap:10px;max-height:calc(100vh - 96px);min-width:0}
+.fileColumn{position:sticky;top:76px;display:flex;flex-direction:column;gap:10px;max-height:calc(100vh - 96px);min-width:0}
 .fileListHead{display:flex;justify-content:space-between;margin:0;font-size:11px;letter-spacing:.3px;color:var(--muted)}
-.fileList{min-height:0;margin:0;padding:0;list-style:none;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--stone)}
+.fileList{flex:1 1 auto;min-height:0;margin:0;padding:0;list-style:none;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--stone)}
 .workspace .fileRow{display:block;padding:0;border-bottom:1px solid rgba(207,195,168,.7);cursor:grab}
 .workspace .fileRow:active{cursor:grabbing}
 .workspace .fileRow.draggingPage{opacity:.45}
