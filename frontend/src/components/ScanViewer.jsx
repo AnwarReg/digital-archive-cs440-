@@ -12,7 +12,10 @@ import styles from './ScanViewer.module.css'
 // `tall` makes the viewer 80% of the window's height on wide screens, whatever the scan's shape.
 // Changing `focus` (a counter) zooms in on the highlighted region; `onShape` hears whether the
 // scan is 'wide' (an open book) or 'tall' (one page), so the layout can give it room.
+// The zoom bar and pager sit over the scan, so they fade out when the pointer rests or leaves
+// (on devices with a mouse; see the CSS) and come back as soon as it moves over the viewer.
 const TALL_SHARE = 0.8
+export const CONTROLS_IDLE_MS = 2000
 const TALL_MIN_WIDTH = 1101 // Matches the side-by-side breakpoint in App.module.css.
 
 export default function ScanViewer({ src, alt, pager, highlight, outline, tall = false, focus = 0, onShape }) {
@@ -23,11 +26,13 @@ export default function ScanViewer({ src, alt, pager, highlight, outline, tall =
   // steady while the next page loads; the fit only uses the size of the image actually shown.
   const [natural, setNatural] = useState(null)
   const [shownSrc, setShownSrc] = useState(src)
+  const [controlsHidden, setControlsHidden] = useState(false)
   if (src !== shownSrc) {
     setShownSrc(src)
     setZoom(MIN_ZOOM)
     setFailed(false)
     setLoaded(false)
+    setControlsHidden(false)
   }
   const [box, setBox] = useState(null)
   const [fullscreen, setFullscreen] = useState(false)
@@ -42,6 +47,26 @@ export default function ScanViewer({ src, alt, pager, highlight, outline, tall =
   // Event listeners outlive a render, so they read the current zoom through a ref.
   useLayoutEffect(() => { zoomRef.current = zoom }, [zoom])
   const handleError = useCallback(() => setFailed(true), [])
+
+  // Show the controls now and hide them after a pause, unless the pointer is resting on them.
+  const idleTimer = useRef(null)
+  const onControls = useRef(false)
+  const hideLater = useCallback(() => {
+    clearTimeout(idleTimer.current)
+    idleTimer.current = setTimeout(() => { if (!onControls.current) setControlsHidden(true) }, CONTROLS_IDLE_MS)
+  }, [])
+  const showControls = useCallback(() => { setControlsHidden(false); hideLater() }, [hideLater])
+  const hideControls = useCallback(() => {
+    clearTimeout(idleTimer.current)
+    if (!onControls.current) setControlsHidden(true)
+  }, [])
+  const controlHover = {
+    onPointerEnter: () => { onControls.current = true; showControls() },
+    onPointerLeave: () => { onControls.current = false; showControls() },
+  }
+  // Each new image shows where the controls are (reset above) before they step aside.
+  useEffect(() => { hideLater() }, [src, hideLater])
+  useEffect(() => () => clearTimeout(idleTimer.current), [])
 
   // Zoom to `next`, keeping the spot under the pointer (clientX, clientY) still; the viewer's centre by default.
   const zoomTo = useCallback((next, clientX, clientY) => {
@@ -175,8 +200,10 @@ export default function ScanViewer({ src, alt, pager, highlight, outline, tall =
     else if (!zoomed && pager && event.key === 'ArrowRight' && pager.index < pager.total - 1) { event.preventDefault(); pager.onNext() }
   }
 
-  return <section ref={frame} className={styles.frame} aria-label="Image viewer">
-    <div className={styles.toolbar} role="toolbar" aria-label="Zoom">
+  return <section ref={frame} className={`${styles.frame} ${controlsHidden ? styles.controlsHidden : ''}`} aria-label="Image viewer"
+    data-controls={controlsHidden ? 'hidden' : 'shown'}
+    onPointerMove={showControls} onPointerDown={showControls} onPointerLeave={hideControls} onFocus={showControls} onKeyDown={showControls}>
+    <div className={styles.toolbar} role="toolbar" aria-label="Zoom" {...controlHover}>
       <button aria-label="Zoom out" disabled={zoom <= MIN_ZOOM} onClick={() => zoomTo(stepZoom(zoom, -1))}>−</button>
       <output aria-live="polite" aria-label="Zoom level">{Math.round(zoom * 100)}%</output>
       <button aria-label="Zoom in" disabled={zoom >= MAX_ZOOM} onClick={() => zoomTo(stepZoom(zoom, +1))}>+</button>
@@ -218,7 +245,7 @@ export default function ScanViewer({ src, alt, pager, highlight, outline, tall =
       </div>
     </div>
 
-    {pager && pager.total > 0 && <nav className={styles.pager} aria-label="Images">
+    {pager && pager.total > 0 && <nav className={styles.pager} aria-label="Images" {...controlHover}>
       <button aria-label="Previous image" disabled={pager.index <= 0} onClick={pager.onPrevious}>‹</button>
       <span>IMAGE {pager.index + 1} OF {pager.total}</span>
       <button aria-label="Next image" disabled={pager.index >= pager.total - 1} onClick={pager.onNext}>›</button>
