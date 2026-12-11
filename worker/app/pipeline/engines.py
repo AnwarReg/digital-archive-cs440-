@@ -107,7 +107,7 @@ def _segment_image(image_path: Path) -> list[LineBox]:
         json_path.unlink(missing_ok=True)
 
 
-GEMINI_MODEL = 'google/gemini-2.5-pro'
+GEMINI_MODEL = settings.OCR_MODEL
 
 _DEFAULT_FONT_PATH = str(Path(__file__).parent.parent / 'fonts' / 'DejaVuSans.ttf')
 
@@ -492,7 +492,7 @@ class GeminiEngine:
                     f'Transcription:\n{text}'
                 ),
             }],
-            # Gemini 2.5 Pro always thinks first, and thinking counts against max_tokens:
+            # Gemini thinks first, and thinking counts against max_tokens:
             # with 500 in total it used ~470 thinking and cut the summary off. Cap the
             # thinking and leave room for ~200 words.
             max_tokens=1500,
@@ -511,7 +511,7 @@ class GeminiEngine:
         response = self._client.chat.completions.create(
             model=GEMINI_MODEL,
             messages=[{'role': 'user', 'content': _DESCRIBE_PROMPT + f'Transcription:\n{text}'}],
-            # Gemini 2.5 Pro thinks first, and thinking counts against max_tokens:
+            # Gemini thinks first, and thinking counts against max_tokens:
             # cap it so the answer always has room.
             max_tokens=2000,
             extra_body={'reasoning': {'max_tokens': 512}},

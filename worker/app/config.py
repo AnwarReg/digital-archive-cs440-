@@ -19,6 +19,10 @@ class _Config:
     OCR_PREPARE_PAGES = os.getenv("OCR_PREPARE_PAGES", "0") == "1"
     OCR_POLL_SECONDS = int(os.getenv("OCR_POLL_SECONDS", "15"))
 
+    # OpenRouter model for transcription, summaries and keywords. Gemini 2.5 Pro was
+    # retired on 2026-12-01; 3.8 Flash scored best for its price on the team's test pages.
+    OCR_MODEL = os.getenv("OCR_MODEL", "google/gemini-3.8-flash")
+
     # "whole_page": Gemini reads the clean page and its lines are matched to Kraken's boxes.
     # "numbered_boxes": the earlier method, Gemini transcribes numbered boxes drawn on the page.
     OCR_READING = os.getenv("OCR_READING", "whole_page")
