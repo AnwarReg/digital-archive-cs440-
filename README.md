@@ -2,6 +2,8 @@
 
 React (Vite) frontend, FastAPI backend, PostgreSQL database.
 
+New to the project? [DEVELOPMENT.md](DEVELOPMENT.md) walks through the whole cycle: setting up your machine and editor, making a change, testing it, opening a pull request, and how a merge is released.
+
 For the consolidated architecture, API, storage, OCR, and deployment plan, see [the master design](docs/master-design.md). It distinguishes running code from provisional design decisions.
 
 For the upload review, OCR start, and deleted-reference behavior, see [upload workflow and deletion](docs/upload-workflow-and-deletion.md).
@@ -91,6 +93,7 @@ cd backend
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+pip install -r ../worker/requirements-dev.txt   # one backend test runs the worker
 cp .env.example .env
 alembic upgrade head             # apply all migrations
 uvicorn app.main:app --reload --port 5001
@@ -103,11 +106,12 @@ Port 5001 is used because macOS reserves 5000 for AirPlay.
 
 ```bash
 cd frontend
-npm install
+cp .env.example .env             # set VITE_CLERK_PUBLISHABLE_KEY
+npm ci
 npm run dev                      # http://localhost:5173
 ```
 
-The home page shows "Backend status: ok" when everything is connected.
+Open http://localhost:5173 for the public archive and http://localhost:5173/admin/ for the editor area. Step-by-step instructions for beginners, including editor setup, are in [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Daily workflow
 
@@ -282,7 +286,7 @@ To close the archive again, change the value to `false` (or remove the line) and
 
 ## Git workflow
 
-Don't commit to `main` directly. Create a branch (`git checkout -b feature/short-name`), push it, and open a pull request. CI runs the backend tests and the frontend lint and build on every pull request.
+Don't commit to `main` directly. Create a branch (`git switch -c feat/short-name`, or `fix/` or `docs/`), push it, and open a pull request. CI runs the backend tests, the frontend lint, tests and build, and the worker tests on every pull request. Merging to `main` releases to the live server. [DEVELOPMENT.md](DEVELOPMENT.md) has the full steps, from branch to release.
 
 ## API routes
 
