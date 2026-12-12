@@ -43,7 +43,7 @@ Do the sections in order the first time. After that, [section 5.7](#57-every-day
 | **Backend** | The Python server (FastAPI). It talks to the database and answers requests at `/api/...`. |
 | **Frontend** | The website people see (React). It runs in the browser and calls the backend. |
 | **Worker** | A separate Python program that reads handwriting from scans (OCR) in the background. |
-| **Database** | Where documents, transcripts and users are stored. We use PostgreSQL. |
+| **Database** | Where documents, transcripts, OCR jobs and places are stored. We use PostgreSQL; Clerk manages user sign-in. |
 | **Docker / container** | Docker runs programs (like our database) in a sealed box called a container, so you don't have to install them yourself. |
 | **Virtual environment (venv)** | A private folder of Python packages for one project, so projects don't interfere with each other. |
 | **Dependency / package** | Someone else's code our project uses. `pip` installs Python packages; `npm` installs JavaScript packages. |

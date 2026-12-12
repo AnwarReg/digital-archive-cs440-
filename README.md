@@ -1,10 +1,14 @@
 # Digital Archive (CS 440)
 
-React (Vite) frontend, FastAPI backend, PostgreSQL database.
+React (Vite) frontend, FastAPI backend, PostgreSQL database, and an OCR worker.
 
 New to the project? [DEVELOPMENT.md](DEVELOPMENT.md) walks through the whole cycle: setting up your machine and editor, making a change, testing it, opening a pull request, and how a merge is released.
 
-For the consolidated architecture, API, storage, OCR, and deployment plan, see [the master design](docs/master-design.md). It distinguishes running code from provisional design decisions.
+For Reclaim Cloud and PostgreSQL setup, Clerk configuration, CI/CD, backups,
+and release recovery, follow the [deployment and release guide](deployment/README.md).
+Keep credentials, the private deployed URL, and archive scans out of the repo.
+
+For the original architecture and design decisions, see [the master design](docs/master-design.md). It is a historical design baseline; the code, migrations, and deployment guide describe the current implementation.
 
 For the upload review, OCR start, and deleted-reference behavior, see [upload workflow and deletion](docs/upload-workflow-and-deletion.md).
 
@@ -101,6 +105,8 @@ uvicorn app.main:app --reload --port 5001
 
 Check http://localhost:5001/api/health and the interactive API docs at http://localhost:5001/docs.
 Port 5001 is used because macOS reserves 5000 for AirPlay.
+Before starting, fill in `CLERK_ISSUER`, `CLERK_AUTHORIZED_PARTIES`, and
+`ARCHIVE_ALLOWED_EMAILS` in `backend/.env` using the [Clerk instructions](deployment/README.md#1-configure-clerk-and-test-locally).
 
 **3. Frontend** (in a second terminal):
 
@@ -111,7 +117,10 @@ npm ci
 npm run dev                      # http://localhost:5173
 ```
 
-Open http://localhost:5173 for the public archive and http://localhost:5173/admin/ for the editor area. Step-by-step instructions for beginners, including editor setup, are in [DEVELOPMENT.md](DEVELOPMENT.md).
+Open http://localhost:5173 for the reader and http://localhost:5173/admin/ for
+the editor area. A private archive requires an approved Clerk account.
+Step-by-step instructions for beginners, including editor setup, are in
+[DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Daily workflow
 
@@ -146,7 +155,9 @@ Without a key the worker exits at startup ("OpenRouter key are required" in its 
 
 ## Data model
 
-The database schema below is implemented in SQLAlchemy models and Alembic migrations. API and worker features that use several of these tables are still planned. See the [master design](docs/master-design.md#3-data-model) for the full rationale and open questions.
+The schema is implemented through SQLAlchemy models and Alembic migrations.
+The diagram below is an overview; the model and migration files are the source
+of truth for current columns and constraints. See the [master design](docs/master-design.md#3-data-model) for the original rationale.
 
 ```mermaid
 erDiagram
@@ -269,28 +280,22 @@ alembic revision --autogenerate -m "your message"   # regenerate yours, now afte
 
 Never edit a migration that is already on `main`; teammates' databases have already applied it. Write a new migration instead.
 
-## Going public
+## Reader access
 
-The archive is private by default — every read and write requires an approved editor session. To open it for unauthenticated reading, add one line to `backend/.env` and restart the API:
-
-```
-PUBLIC_READ_ACCESS=true
-```
-
-With the setting on:
-- `GET` endpoints (document list, detail, image files, filters, locations) are accessible without signing in.
-- Every write (`POST`, `PATCH`, `DELETE`) still requires an approved editor session and returns `401` otherwise.
-- `GET /api/site` returns `{"public_read": true}` so the frontend can adjust its UI.
-
-To close the archive again, change the value to `false` (or remove the line) and restart.
+The archive is private by default. An approved editor can use **Make public** or
+**Make private** in the editor area; this stores the reader-access flag in the
+database. Public mode permits unauthenticated reads, while editing still
+requires an approved Clerk session. `GET /api/site` reports the current flag.
 
 ## Git workflow
 
-Don't commit to `main` directly. Create a branch (`git switch -c feat/short-name`, or `fix/` or `docs/`), push it, and open a pull request. CI runs the backend tests, the frontend lint, tests and build, and the worker tests on every pull request. Merging to `main` releases to the live server. [DEVELOPMENT.md](DEVELOPMENT.md) has the full steps, from branch to release.
+Don't commit to `main` directly. Create a branch (`git switch -c feat/short-name`, or `fix/` or `docs/`), push it, and open a pull request. CI runs backend tests and migrations, frontend lint/tests/build, and worker tests. After a PR is merged to `main`, the release workflow reruns CI, builds the three application images, pushes them to GHCR, and deploys over SSH. Follow [DEVELOPMENT.md](DEVELOPMENT.md) for the contributor steps and the [release walkthrough](deployment/README.md#5-release-through-github-actions) for server details.
 
 ## API routes
 
-Invalid parameters return 422. The full endpoint list with request/response shapes is in [`docs/api_contract.xlsx`](docs/api_contract.xlsx). Below is a summary by group.
+Invalid parameters return 422. When running the API locally, open
+`http://localhost:5001/docs` for the current endpoint list and request/response
+shapes. Below is a summary by group.
 
 **Documents**
 - `POST /api/documents` — create a document through the service layer; duplicate references return 409
